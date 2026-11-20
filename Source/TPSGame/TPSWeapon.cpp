@@ -3,7 +3,7 @@
 
 #include "TPSWeapon.h"
 #include "TPSInventoryComponent.h"
-#include "Components/StaticMeshComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "Kismet/GameplayStatics.h"
@@ -21,7 +21,7 @@ ATPSWeapon::ATPSWeapon()
 	// 캐릭터의 손에 붙어 있으므로, 'Attachment' 복제로 충분함
 	SetReplicatingMovement(false);
 
-	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	Mesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Mesh"));
 
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 

@@ -7,7 +7,7 @@
 #include "TPSTypes.h"
 #include "TPSWeapon.generated.h"
 
-class UStaticMeshComponent;
+class USkeletalMeshComponent;
 class USoundBase;
 class UTPSItemData;
 class UTPSInventoryComponent;
@@ -45,7 +45,7 @@ protected:
 	virtual void BeginPlay() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
-	TObjectPtr<UStaticMeshComponent> Mesh;
+	TObjectPtr<USkeletalMeshComponent> Mesh;
 
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
