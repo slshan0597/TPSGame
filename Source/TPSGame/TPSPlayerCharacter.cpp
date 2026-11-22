@@ -119,6 +119,13 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// 낙하 중에만 중력 강화
+	//	- 서버와 클라이언트가 각자 같은 계산을 해야 위치 보정이 생기지 않으므로 'IsLocallyControlled' 검사보다 위에 둠
+	//	- 'Velocity.Z < 0'	: 낙하 중(아래로)
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+
+	MoveComp->GravityScale = (MoveComp->IsFalling() && GetVelocity().Z < 0.f) ? FallGravityScale : 1.f;
+
 	if (!IsLocallyControlled()) return;
 
 	// 조준 시 카메라 줌 보간 (본인 화면에서만)
@@ -214,7 +221,13 @@ void ATPSPlayerCharacter::UpdateRotationMode()
 {
 	const bool bStrafe = bIsAiming || bIsFiring;
 
-	bUseControllerRotationYaw = bStrafe;
+	//// 즉시 회전
+	//bUseControllerRotationYaw = bStrafe;
+
+	// 조준/사격 중에는 카메라 방향으로 "회전 속도(RotationRate)에 맞춰" 부드럽게 회전
+	bUseControllerRotationYaw = false;
+
+	GetCharacterMovement()->bUseControllerDesiredRotation = bStrafe;
 
 	// 스트레이프 모드일 때는 캐릭터가 "카메라의 방향을 바라보고" A, D를 누르면 옆걸음으로 이동
 	// 평소에는 "반대로 이동하는 방향을 바라봄"

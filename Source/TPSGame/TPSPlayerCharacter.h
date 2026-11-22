@@ -32,6 +32,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Aim")
 	bool IsAiming() const { return bIsAiming; }
 
+	UFUNCTION(BlueprintPure, Category = "Aim")
+	bool IsFiring() const { return bIsFiring; }
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	UTPSInventoryComponent* GetInventory() const { return InventoryComponent; }
 
@@ -56,6 +59,9 @@ protected:
 	// 이동
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 450.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float AimWalkSpeed	  = 220.f;
+
+	// 낙하 중 중력 배율 (1 = 기본 중력 배율), 올라갈 때는 그대로 둬서 점프 높이를 변하지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float FallGravityScale = 2.0f;
 
 	// 입력
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputMappingContext> DefaultMappingContext;
