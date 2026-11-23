@@ -28,10 +28,16 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 
-	MoveComp->bOrientRotationToMovement = true;							// 캐릭터가 움직이는 방향을 바라보도록 자동으로 회전
-	MoveComp->RotationRate				= FRotator(0.f, 600.f, 0.f);	// 회전 속도
-	MoveComp->MaxWalkSpeed				= DefaultWalkSpeed;
-	MoveComp->JumpZVelocity				= 600.f;
+	//MoveComp->bOrientRotationToMovement = true;							// 캐릭터가 움직이는 방향을 바라보도록 자동으로 회전
+
+	// 캐릭터는 항상 카메라(컨트롤러) 방향을 바라보도록 설정 (배틀그라운드 방식)
+	//	- 'bUseControllerDesiredRotation'	: 카메라 방향으로 'RotationRate' 속도로 따라서 회전 (즉시 고정보다 부드럽게 회전)
+	//	- 회전 속도는 "BP의 Character Movement -> Rotation Rate(Z)"에서 조정
+	MoveComp->bOrientRotationToMovement		= false;
+	MoveComp->bUseControllerDesiredRotation = true;
+	MoveComp->RotationRate					= FRotator(0.f, 900.f, 0.f);	// 회전 속도
+	MoveComp->MaxWalkSpeed					= DefaultWalkSpeed;
+	MoveComp->JumpZVelocity					= 600.f;
 
 	// CreateDefaultSubobject	: 생성자에서 컴포넌트를 만들 때 쓰는 언리얼 전용 함수
 	// TEXT("CameraBoom")		: 블루프린트의 Component 패널에 표시될 이름
@@ -64,8 +70,9 @@ void ATPSPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 
 	// 본인은 이미 로컬에서 적용했으므로 다른 사람에게만 전송
 	// 'COND_SkipOwner' : "본인에게는 보내지 않는다"는 조건
-	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, bIsAiming, COND_SkipOwner);
-	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, bIsFiring, COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, bIsAiming,    COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, bIsFiring,    COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, bIsSprinting, COND_SkipOwner);
 }
 
 /**
@@ -113,6 +120,8 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	EIC->BindAction(FireAction,   ETriggerEvent::Started,	this, &ATPSPlayerCharacter::OnFirePressed);
 	EIC->BindAction(FireAction,   ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnFireReleased);
 	EIC->BindAction(ReloadAction, ETriggerEvent::Started,	this, &ATPSPlayerCharacter::OnReloadPressed);
+	EIC->BindAction(SprintAction, ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnSprintPressed);
+	EIC->BindAction(SprintAction, ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnSprintReleased);
 }
 
 void ATPSPlayerCharacter::Tick(float DeltaSeconds)
@@ -125,6 +134,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 
 	MoveComp->GravityScale = (MoveComp->IsFalling() && GetVelocity().Z < 0.f) ? FallGravityScale : 1.f;
+
+	// 상태와 이동 방향에 따른 최고 속도(서버/클라이언트 모두 계산)
+	UpdateMoveSpeed();
 
 	if (!IsLocallyControlled()) return;
 
@@ -216,24 +228,29 @@ void ATPSPlayerCharacter::OnRep_CombatState()
 
 /**
  * 회전 방식과 속도 갱신
+ *	- 기존 회전 방식(방향 입력에 따라 회전) -> 생성자에서 고정(항상 카메라 방향) 방식으로 변경
+ *	- 속도는 'Tick'의 'UpdateMoveSpeed'에서 처리
+ *	- 조준/사격 상태가 바뀌는 즉시 속도에 반영되도록 여기서도 호출
  */
 void ATPSPlayerCharacter::UpdateRotationMode()
 {
-	const bool bStrafe = bIsAiming || bIsFiring;
+	//const bool bStrafe = bIsAiming || bIsFiring;
 
-	//// 즉시 회전
-	//bUseControllerRotationYaw = bStrafe;
+	////// 즉시 회전
+	////bUseControllerRotationYaw = bStrafe;
 
-	// 조준/사격 중에는 카메라 방향으로 "회전 속도(RotationRate)에 맞춰" 부드럽게 회전
-	bUseControllerRotationYaw = false;
+	//// 조준/사격 중에는 카메라 방향으로 "회전 속도(RotationRate)에 맞춰" 부드럽게 회전
+	//bUseControllerRotationYaw = false;
 
-	GetCharacterMovement()->bUseControllerDesiredRotation = bStrafe;
+	//GetCharacterMovement()->bUseControllerDesiredRotation = bStrafe;
 
-	// 스트레이프 모드일 때는 캐릭터가 "카메라의 방향을 바라보고" A, D를 누르면 옆걸음으로 이동
-	// 평소에는 "반대로 이동하는 방향을 바라봄"
-	// 두 설정은 항상 반대 값이어야 함
-	GetCharacterMovement()->bOrientRotationToMovement = !bStrafe;
-	GetCharacterMovement()->MaxWalkSpeed = bIsAiming ? AimWalkSpeed : DefaultWalkSpeed;
+	//// 스트레이프 모드일 때는 캐릭터가 "카메라의 방향을 바라보고" A, D를 누르면 옆걸음으로 이동
+	//// 평소에는 "반대로 이동하는 방향을 바라봄"
+	//// 두 설정은 항상 반대 값이어야 함
+	//GetCharacterMovement()->bOrientRotationToMovement = !bStrafe;
+	//GetCharacterMovement()->MaxWalkSpeed = bIsAiming ? AimWalkSpeed : DefaultWalkSpeed;
+
+	UpdateMoveSpeed();
 }
 
 /**
@@ -254,4 +271,52 @@ void ATPSPlayerCharacter::OnFireReleased()
 void ATPSPlayerCharacter::OnReloadPressed()
 {
 	Reload();
+}
+
+/**
+ * 달리기 입력
+ *	- 조준과 같은 방식으로 로컬 적용 + 서버 전달
+ */
+void ATPSPlayerCharacter::OnSprintPressed()  { SetSprinting(true); }
+void ATPSPlayerCharacter::OnSprintReleased() { SetSprinting(false); }
+
+void ATPSPlayerCharacter::SetSprinting(bool bSprinting)
+{
+	bIsSprinting = bSprinting;
+
+	if (!HasAuthority()) ServerSetSprinting(bSprinting);
+}
+
+void ATPSPlayerCharacter::ServerSetSprinting_Implementation(bool bSprinting)
+{
+	bIsSprinting = bSprinting;
+}
+
+/**
+ * 최고 속도 결정
+ */
+void ATPSPlayerCharacter::UpdateMoveSpeed()
+{
+	float Speed = DefaultWalkSpeed;
+
+	if		(bIsAiming)										  Speed = AimWalkSpeed;
+	else if (bIsSprinting && !bIsFiring && IsMovingForward()) Speed = SprintSpeed;
+
+	GetCharacterMovement()->MaxWalkSpeed = Speed;
+}
+
+/**
+ * 이동 입력 방향이 캐릭터 정면 기준인지 검사
+ *	- 'GetCurrentAcceleration'	: 지금 들어온 이동 입력 방향 (서버도 클라이언트 이동 정보로 알고 있음)
+ *	- 두 방향의 내적(Dot) = cos(사이 각), cos 값이 클 수록 각도가 작음
+ */
+bool ATPSPlayerCharacter::IsMovingForward() const
+{
+	const FVector InputDir = GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+
+	if (InputDir.IsNearlyZero()) return false;
+
+	const float CosAngle = FVector::DotProduct(InputDir, GetActorForwardVector().GetSafeNormal2D());
+
+	return CosAngle >= FMath::Cos(FMath::DegreesToRadians(SprintMaxAngle));
 }

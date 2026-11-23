@@ -29,22 +29,18 @@ public:
 	virtual void PawnClientRestart()													 override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	UFUNCTION(BlueprintPure, Category = "Aim")
-	bool IsAiming() const { return bIsAiming; }
+	UFUNCTION(BlueprintPure, Category = "Aim") bool IsAiming() const { return bIsAiming; }
+	UFUNCTION(BlueprintPure, Category = "Aim") bool IsFiring() const { return bIsFiring; }
 
-	UFUNCTION(BlueprintPure, Category = "Aim")
-	bool IsFiring() const { return bIsFiring; }
+	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprinting() const { return bIsSprinting;  }
 
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	UTPSInventoryComponent* GetInventory() const { return InventoryComponent; }
 
 protected:
 	// 카메라
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
-	TObjectPtr<USpringArmComponent> CameraBoom;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
-	TObjectPtr<UCameraComponent> FollowCamera;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<USpringArmComponent> CameraBoom;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<UCameraComponent>    FollowCamera;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultArmLength = 300.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimArmLength		= 150.f;
@@ -53,12 +49,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimInterpSpeed	= 12.f;
 
 	// 인벤토리
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UTPSInventoryComponent> InventoryComponent;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<UTPSInventoryComponent> InventoryComponent;
 
 	// 이동
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 450.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float AimWalkSpeed	  = 220.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 300.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float AimWalkSpeed	  = 150.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed	  = 600.f;
+
+	// 달리기가 허용되는 이동 각도 (정면 기준)
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintMaxAngle = 50.f;
 
 	// 낙하 중 중력 배율 (1 = 기본 중력 배율), 올라갈 때는 그대로 둬서 점프 높이를 변하지 않음
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float FallGravityScale = 2.0f;
@@ -71,33 +70,42 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 AimAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 ReloadAction;
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 SprintAction;
 
 private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 	void OnAimPressed();
 	void OnAimReleased();
+	void OnFirePressed();
+	void OnFireReleased();
+	void OnReloadPressed();
+	void OnSprintPressed();
+	void OnSprintReleased();
 
-	// 조준 동기화 (조준/사격 상태를 로컬에 적용하고 서버로 전송)
+	// 동기화 (상태를 로컬에 적용하고 서버로 전송)
 	void SetCombatState(bool bAiming, bool bFiring);
+	void SetSprinting(bool bSprinting);
 
 	// 조준 또는 사격 중에 카메라 방향을 바라보는 스트레이프 모드
 	void UpdateRotationMode();
 
+	// 상태와 이동 방향에 맞는 최고 속도 적용 (매 프레임)
+	void UpdateMoveSpeed();
+
+	// 앞쪽(+/- SprintMaxAngle)으로 이동 입력 중인지 확인
+	bool IsMovingForward() const;
+
 	UFUNCTION(Server, Reliable)
 	void ServerSetCombatState(bool bAiming, bool bFiring);
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetSprinting(bool bSprinting);
 
 	UFUNCTION()
 	void OnRep_CombatState();
 
-	UPROPERTY(ReplicatedUsing = OnRep_CombatState)
-	bool bIsAiming = false;
-
-	UPROPERTY(ReplicatedUsing = OnRep_CombatState)
-	bool bIsFiring = false;
-
-	// 사격, 재장전
-	void OnFirePressed();
-	void OnFireReleased();
-	void OnReloadPressed();
+	UPROPERTY(ReplicatedUsing = OnRep_CombatState) bool bIsAiming	 = false;
+	UPROPERTY(ReplicatedUsing = OnRep_CombatState) bool bIsFiring	 = false;
+	UPROPERTY(Replicated)						   bool bIsSprinting = false;
 };
