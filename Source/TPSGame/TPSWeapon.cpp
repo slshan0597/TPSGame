@@ -174,7 +174,15 @@ void ATPSWeapon::HandleShot(const FVector& ViewLocation, const FVector& ViewDIre
 	FVector    AimPoint = ViewLocation + ViewDIrection * Range;		// 카메라에서 조준 방향으로 거리만큼 트레이스 -> 화면 중앙이 가리키는 조준점
 	FHitResult ViewHit;
 
-	if (World->LineTraceSingleByChannel(ViewHit, ViewLocation, AimPoint, TPS_TRACE_WEAPON, Params))
+	// 조준점 트레이스 시작점 수정
+	//	- 트레이스 시작점을 캐릭터와 나란한 깊이까지 앞으로 이동
+	//	- 카메라와 캐릭터 사이에 오브젝트가 조준점으로 잡히지 않게 함
+	//	- '|'			: 내적, "카메라에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지"
+	//	- 'FMath""Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
+	const float   DistToPawn = FMath::Max((OwnerPawn->GetActorLocation() - ViewLocation) | ViewDIrection, 0.f);
+	const FVector TraceStart = ViewLocation + ViewDIrection * DistToPawn;
+
+	if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_WEAPON, Params))
 	{
 		// 맞으면 'FHitResult'에 결과가 채워지고, 그 위치('ImpactPoint')가 조준점이 됨
 		AimPoint = ViewHit.ImpactPoint;
