@@ -59,8 +59,9 @@ protected:
 	// 달리기가 허용되는 이동 각도 (정면 기준)
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintMaxAngle = 50.f;
 
-	// 낙하 중 중력 배율 (1 = 기본 중력 배율), 올라갈 때는 그대로 둬서 점프 높이를 변하지 않음
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float FallGravityScale = 2.0f;
+	// 점프 높이 (및 중력 배율)
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float GravityMultiplier = 2.0f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float JumpHeight		   = 183.5f;
 
 	// 입력
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputMappingContext> DefaultMappingContext;

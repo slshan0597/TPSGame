@@ -37,7 +37,12 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	MoveComp->bUseControllerDesiredRotation = true;
 	MoveComp->RotationRate					= FRotator(0.f, 900.f, 0.f);	// 회전 속도
 	MoveComp->MaxWalkSpeed					= DefaultWalkSpeed;
-	MoveComp->JumpZVelocity					= 600.f;
+
+	// 중력
+	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ());	// 월드 기본 중력 (디폴트: 980)
+
+	MoveComp->GravityScale	= GravityMultiplier;
+	MoveComp->JumpZVelocity	= FMath::Sqrt(2.f * Gravity * GravityMultiplier * JumpHeight);	// 높이 = 속도^2 / (2 * 중력)
 
 	// CreateDefaultSubobject	: 생성자에서 컴포넌트를 만들 때 쓰는 언리얼 전용 함수
 	// TEXT("CameraBoom")		: 블루프린트의 Component 패널에 표시될 이름
@@ -127,13 +132,6 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-
-	// 낙하 중에만 중력 강화
-	//	- 서버와 클라이언트가 각자 같은 계산을 해야 위치 보정이 생기지 않으므로 'IsLocallyControlled' 검사보다 위에 둠
-	//	- 'Velocity.Z < 0'	: 낙하 중(아래로)
-	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
-
-	MoveComp->GravityScale = (MoveComp->IsFalling() && GetVelocity().Z < 0.f) ? FallGravityScale : 1.f;
 
 	// 상태와 이동 방향에 따른 최고 속도(서버/클라이언트 모두 계산)
 	UpdateMoveSpeed();
