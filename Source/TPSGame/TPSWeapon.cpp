@@ -167,26 +167,29 @@ void ATPSWeapon::HandleShot(const FVector& ViewLocation, const FVector& ViewDIre
 	Params.AddIgnoredActor(this);
 	Params.AddIgnoredActor(OwnerPawn);
 
-	// 카메라에서 그 지점까지 광선을 쏴서 처음 맞는 물체를 찾음
-	//	- 실제 사격이 아닌, 조준점 탐색
-	//	- 'LineTraceSingleByChannel'	: 가장 먼저 맞는 하나만 찾음
-	//	- 'TPS_TRACE_WEAPON'			: 이전에 만든 'Weapon 트레이스 채널'로 검색
-	FVector    AimPoint = ViewLocation + ViewDIrection * Range;		// 카메라에서 조준 방향으로 거리만큼 트레이스 -> 화면 중앙이 가리키는 조준점
-	FHitResult ViewHit;
+	//// 카메라에서 그 지점까지 광선을 쏴서 처음 맞는 물체를 찾음
+	////	- 실제 사격이 아닌, 조준점 탐색
+	////	- 'LineTraceSingleByChannel'	: 가장 먼저 맞는 하나만 찾음
+	////	- 'TPS_TRACE_WEAPON'			: 이전에 만든 'Weapon 트레이스 채널'로 검색
+	//FVector    AimPoint = ViewLocation + ViewDIrection * Range;		// 카메라에서 조준 방향으로 거리만큼 트레이스 -> 화면 중앙이 가리키는 조준점
+	//FHitResult ViewHit;
 
-	// 조준점 트레이스 시작점 수정
-	//	- 트레이스 시작점을 캐릭터와 나란한 깊이까지 앞으로 이동
-	//	- 카메라와 캐릭터 사이에 오브젝트가 조준점으로 잡히지 않게 함
-	//	- '|'			: 내적, "카메라에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지"
-	//	- 'FMath""Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
-	const float   DistToPawn = FMath::Max((OwnerPawn->GetActorLocation() - ViewLocation) | ViewDIrection, 0.f);
-	const FVector TraceStart = ViewLocation + ViewDIrection * DistToPawn;
+	//// 조준점 트레이스 시작점 수정
+	////	- 트레이스 시작점을 캐릭터와 나란한 깊이까지 앞으로 이동
+	////	- 카메라와 캐릭터 사이에 오브젝트가 조준점으로 잡히지 않게 함
+	////	- '|'			: 내적, "카메라에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지"
+	////	- 'FMath""Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
+	//const float   DistToPawn = FMath::Max((OwnerPawn->GetActorLocation() - ViewLocation) | ViewDIrection, 0.f);
+	//const FVector TraceStart = ViewLocation + ViewDIrection * DistToPawn;
 
-	if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_WEAPON, Params))
-	{
-		// 맞으면 'FHitResult'에 결과가 채워지고, 그 위치('ImpactPoint')가 조준점이 됨
-		AimPoint = ViewHit.ImpactPoint;
-	}
+	//if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_WEAPON, Params))
+	//{
+	//	// 맞으면 'FHitResult'에 결과가 채워지고, 그 위치('ImpactPoint')가 조준점이 됨
+	//	AimPoint = ViewHit.ImpactPoint;
+	//}
+
+	// 조준점 (화면 중앙이 가리키는 지점), 상체 조준(GetAimPoint)과 같은 규칙으로 계산
+	const FVector AimPoint = TraceAimPoint(ViewLocation, ViewDIrection);
 
 	// 총구에서 조준점으로 실제 사격 (총구 앞 엄폐물은 여기서 막힘)
 	//	- 'AimPoint - MuzzleLocation'	: 총구에서 조준점을 향하는 방향과 거리
@@ -310,4 +313,69 @@ FVector ATPSWeapon::GetMuzzleLocation() const
 {
 	// 메시에 'Muzzle' 소켓이 있으면 그 위치를, 없으면 무기 액터의 위치(손 위치)를 반환
 	return Mesh->DoesSocketExist(MuzzleSocketName) ? Mesh->GetSocketLocation(MuzzleSocketName) : GetActorLocation();
+}
+
+/**
+ * 조준점
+ */
+// 조준점 계산 (블루프린트용)
+FVector ATPSWeapon::GetAimPoint() const
+{
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+
+	// 들고 있는 캐릭터가 없으면 총구 방향(+Y)으로 사거리만큼 앞
+	if (!OwnerPawn) return GetMuzzleLocation() + GetActorRightVector() * Range;
+
+	FVector  ViewLocation;
+	FRotator ViewRotation;
+
+	// 시점 정하기
+	//	- 'IsLocallyControlled'	: 이 컴퓨터에서 조종 중인 캐릭터인지 (내 캐릭터 + 서버의 AI)
+	//	- 'GetPlayerViewPoint'	: 플레이어는 카메라, AI는 눈 위치 + 포커스 방향 (LocalFire와 같은 기준)
+	//	- 'GetPawnViewLocation'	: 캐릭터 눈 높이 위치
+	//	- 'GetBaseAimRotation'	: 조준 각도, 다른 플레이어도 위아래 각도가 자동으로 복제됨
+	AController* Controller = OwnerPawn->GetController();
+
+	if (OwnerPawn->IsLocallyControlled() && Controller)
+	{
+		Controller->GetPlayerViewPoint(ViewLocation, ViewRotation);
+	}
+	else
+	{
+		ViewLocation = OwnerPawn->GetPawnViewLocation();
+		ViewRotation = OwnerPawn->GetBaseAimRotation();
+	}
+
+	return TraceAimPoint(ViewLocation, ViewRotation.Vector());
+}
+
+// 조준점 트레이스 (HandleShor, GetAimPoint 공용)
+//	- 시작점을 캐릭터와 나란한 깊이까지 앞으로 옮겨, 카메라와 캐릭터 사이 물체가 조준점으로 잡히지 않게 함
+//	- 아무것도 맞지 않으면 사거리 끝 지점을 조준점으로 사용
+FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const
+{
+	FVector AimPoint = ViewLocation + ViewDirection * Range;
+
+	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	UWorld*		 World	   = GetWorld();
+
+	if (!OwnerPawn || !World) return AimPoint;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TPSAimTrace), false);
+
+	Params.AddIgnoredActor(this);
+	Params.AddIgnoredActor(OwnerPawn);
+
+	// '|'				: 내적 (시점에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지"
+	//	'FMath""Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
+	const float   DistToPawn = FMath::Max((OwnerPawn->GetActorLocation() - ViewLocation) | ViewDirection, 0.f);
+	const FVector TraceStart = ViewLocation + ViewDirection * DistToPawn;
+	FHitResult	  ViewHit;
+
+	if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_WEAPON, Params))
+	{
+		AimPoint = ViewHit.ImpactPoint;
+	}
+
+	return AimPoint;
 }

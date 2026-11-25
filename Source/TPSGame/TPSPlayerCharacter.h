@@ -24,6 +24,7 @@ class TPSGAME_API ATPSPlayerCharacter : public ATPSCharacterBase
 public:
 	ATPSPlayerCharacter();
 
+	virtual void BeginPlay()															 override;
 	virtual void Tick(float DeltaSeconds)												 override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)		 override;
 	virtual void PawnClientRestart()													 override;

@@ -38,12 +38,6 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	MoveComp->RotationRate					= FRotator(0.f, 900.f, 0.f);	// 회전 속도
 	MoveComp->MaxWalkSpeed					= DefaultWalkSpeed;
 
-	// 중력
-	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ());	// 월드 기본 중력 (디폴트: 980)
-
-	MoveComp->GravityScale	= GravityMultiplier;
-	MoveComp->JumpZVelocity	= FMath::Sqrt(2.f * Gravity * GravityMultiplier * JumpHeight);	// 높이 = 속도^2 / (2 * 중력)
-
 	// CreateDefaultSubobject	: 생성자에서 컴포넌트를 만들 때 쓰는 언리얼 전용 함수
 	// TEXT("CameraBoom")		: 블루프린트의 Component 패널에 표시될 이름
 	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
@@ -62,6 +56,19 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	FollowCamera->SetFieldOfView(DefaultFOV);
 
 	InventoryComponent = CreateDefaultSubobject<UTPSInventoryComponent>(TEXT("InventoryComponent"));
+}
+
+void ATPSPlayerCharacter::BeginPlay()
+{
+	Super::BeginPlay();
+
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+
+	// 중력
+	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ());	// 월드 기본 중력 (디폴트: 980)
+
+	MoveComp->GravityScale  = GravityMultiplier;
+	MoveComp->JumpZVelocity = FMath::Sqrt(2.f * Gravity * GravityMultiplier * JumpHeight);	// 높이 = 속도^2 / (2 * 중력)
 }
 
 /**

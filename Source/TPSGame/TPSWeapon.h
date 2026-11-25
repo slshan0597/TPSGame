@@ -41,6 +41,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType  GetAmmoType()	  const { return AmmoType; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData* GetItemData()	  const { return ItemData; }
 
+	// 조준점 계산 (총알 판정/상체 조준 공용)
+	//	- 내 캐릭터(+ 서버의 AI)	: 카메라 위치/방향 기준
+	//	- 다른 플레이어				: 눈 위치 + 복제된 조준 각도 기준 (근사)
+	//	- 'BlueprintPure = false'	: 실행 핀이 있는 노드로 만듦 (호출할 때마다 트레이스가 실행되므로 한 번만 부르고 변수로 저장해서 사용)
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
+	FVector GetAimPoint() const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -81,6 +88,9 @@ private:
 	UTPSInventoryComponent* GetOwnerInventory()  const;
 	AController*			GetOwnerController() const;
 	FVector					GetMuzzleLocation()  const;
+
+	// 시전 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint와 HandleShot이 함께 사용)
+	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const;
 
 	/**
 	 * 네트워크 함수 (RPC - Remote Procedure Call)
