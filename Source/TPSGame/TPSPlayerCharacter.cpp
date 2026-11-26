@@ -4,6 +4,7 @@
 #include "TPSPlayerCharacter.h"
 #include "TPSInventoryComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
@@ -107,6 +108,9 @@ void ATPSPlayerCharacter::PawnClientRestart()
 
 			// 블루프린트에서 지정한 'IMC_Default (어떤 키가 어떤 액션인지 정해둔 표)'를 등록
 			if (DefaultMappingContext) SubSystem->AddMappingContext(DefaultMappingContext, 0);
+
+			// 카메라(위) 각도 제한
+			if (PC->PlayerCameraManager) PC->PlayerCameraManager->ViewPitchMax = CameraPitchMax;
 		}
 	}
 }

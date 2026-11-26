@@ -48,6 +48,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultFOV		= 90.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimFOV			= 65.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimInterpSpeed	= 12.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax   = 80.f;		// 카메라(위)의 최대 각도
 
 	// 인벤토리
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<UTPSInventoryComponent> InventoryComponent;
