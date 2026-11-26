@@ -96,6 +96,13 @@ void ATPSWeapon::LocalFire()
 		return;
 	}
 
+	// 사격 제한
+	//	- 총구가 장애물에 너무 가까우면 발사 금지
+	//	- 탄약을 쓰지 않고, 연사 타이머는 유지 -> 장애물에서 벗어나면 바로 다시 발사
+	FVector BlockPoint;
+
+	if (GetMuzzleBlockState(BlockPoint) == ETPSMuzzleBlockState::TooClose) return;
+
 	AController* Controller = GetOwnerController();
 
 	if (!Controller) return;
@@ -139,7 +146,7 @@ void ATPSWeapon::HandleShot(const FVector& ViewLocation, const FVector& ViewDIre
 	if (bReloading || CurrentAmmo <= 0) return;
 
 	// 무기를 든 캐릭터와 게임 월드를 가져옴
-	APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	APawn* OwnerPawn = GetOwnerPawn();
 
 	if (!OwnerPawn) return;
 
@@ -159,13 +166,7 @@ void ATPSWeapon::HandleShot(const FVector& ViewLocation, const FVector& ViewDIre
 
 	// 트레이스 준비
 	//	- 라인 트레이스(광선 검사) 설정
-	//	- 'SCENE_QUERY_STAT(TPSWeaponTrace)'	: 성능 분석 도구에서 이 트레이스를 이름으로 구분하기 위한 표시
-	//	- 'false'								: 복잡한 충돌 모양 대신 단순한 충돌 모양으로 검사, 속도가 빠름
-	//	- 'AddIgnoredActor'						: 해당 액터(무기 자신 + 쏜 사람)를 검사에서 제외함, 그렇지 않으면 총알이 자기 몸에 충돌할 수 있음
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TPSWeaponTrace), false);
-
-	Params.AddIgnoredActor(this);
-	Params.AddIgnoredActor(OwnerPawn);
+	const FCollisionQueryParams Params = MakeTraceParams(TEXT("TPSWeaponTrace"));
 
 	//// 카메라에서 그 지점까지 광선을 쏴서 처음 맞는 물체를 찾음
 	////	- 실제 사격이 아닌, 조준점 탐색
@@ -304,7 +305,7 @@ UTPSInventoryComponent* ATPSWeapon::GetOwnerInventory() const
 
 AController* ATPSWeapon::GetOwnerController() const
 {
-	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const APawn* OwnerPawn = GetOwnerPawn();
 
 	return OwnerPawn ? OwnerPawn->GetController() : nullptr;
 }
@@ -316,12 +317,34 @@ FVector ATPSWeapon::GetMuzzleLocation() const
 }
 
 /**
+ * 공용 도우미
+ */
+APawn* ATPSWeapon::GetOwnerPawn() const
+{
+	return Cast<APawn>(GetOwner());
+}
+
+// 트레이스 설정
+//	- false				: 단순한 충돌 모양으로 검사
+//	- AddIgnoredActor	: 무기 자신과 발사한 사람은 검사에서 제외
+FCollisionQueryParams ATPSWeapon::MakeTraceParams(FName TraceTag) const
+{
+	FCollisionQueryParams Params(TraceTag, false);
+
+	Params.AddIgnoredActor(this);
+
+	if (const APawn* OwnerPawn = GetOwnerPawn()) Params.AddIgnoredActor(OwnerPawn);
+
+	return Params;
+}
+
+/**
  * 조준점
  */
 // 조준점 계산 (블루프린트용)
 FVector ATPSWeapon::GetAimPoint() const
 {
-	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const APawn* OwnerPawn = GetOwnerPawn();
 
 	// 들고 있는 캐릭터가 없으면 총구 방향(+Y)으로 사거리만큼 앞
 	if (!OwnerPawn) return GetMuzzleLocation() + GetActorRightVector() * Range;
@@ -349,25 +372,22 @@ FVector ATPSWeapon::GetAimPoint() const
 	return TraceAimPoint(ViewLocation, ViewRotation.Vector());
 }
 
-// 조준점 트레이스 (HandleShor, GetAimPoint 공용)
+// 조준점 트레이스 (HandleShot, GetAimPoint 공용)
 //	- 시작점을 캐릭터와 나란한 깊이까지 앞으로 옮겨, 카메라와 캐릭터 사이 물체가 조준점으로 잡히지 않게 함
 //	- 아무것도 맞지 않으면 사거리 끝 지점을 조준점으로 사용
 FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const
 {
 	FVector AimPoint = ViewLocation + ViewDirection * Range;
 
-	const APawn* OwnerPawn = Cast<APawn>(GetOwner());
+	const APawn* OwnerPawn = GetOwnerPawn();
 	UWorld*		 World	   = GetWorld();
 
 	if (!OwnerPawn || !World) return AimPoint;
 
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TPSAimTrace), false);
+	const FCollisionQueryParams Params = MakeTraceParams(TEXT("TPSAimTrace"));
 
-	Params.AddIgnoredActor(this);
-	Params.AddIgnoredActor(OwnerPawn);
-
-	// '|'				: 내적 (시점에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지"
-	//	'FMath""Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
+	// '|'				: 내적 (시점에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지)
+	//	'FMath::Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
 	const float   DistToPawn = FMath::Max((OwnerPawn->GetActorLocation() - ViewLocation) | ViewDirection, 0.f);
 	const FVector TraceStart = ViewLocation + ViewDirection * DistToPawn;
 	FHitResult	  ViewHit;
@@ -378,4 +398,53 @@ FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& Vi
 	}
 
 	return AimPoint;
+}
+
+// 총구 가림 상태
+//	- 1. 손(무기 위치) -> 총구	: 맞으면 총신이 장애물을 뚫은 것 -> TooClose
+//	- 2. 총구 -> 조준점			: 조준점보다 앞에서 맞으면 가려진 것 -> 맞은 거리가 TooCloseDist 이하이거나 총구가 이미 안에 있으면 TooClose, 아니면 Blocked
+//	- 다른 캐릭터(Pawn)는 장애물로 보지 않음
+ETPSMuzzleBlockState ATPSWeapon::GetMuzzleBlockState(FVector& OutBlockPoint) const
+{
+	const APawn* OwnerPawn = GetOwnerPawn();
+	UWorld*		 World	   = GetWorld();
+
+	if (!OwnerPawn || !World) return ETPSMuzzleBlockState::Clear;
+
+	const FCollisionQueryParams Params = MakeTraceParams(TEXT("TPSMuzzleBlockTrace"));
+
+	const FVector MuzzleLocation = GetMuzzleLocation();
+	FHitResult	  Hit;
+
+	// 1. 총신 검사
+	if (World->LineTraceSingleByChannel(Hit, GetActorLocation(), MuzzleLocation, TPS_TRACE_WEAPON, Params)
+		&& !IsValid(Cast<APawn>(Hit.GetActor())))
+	{
+		OutBlockPoint = Hit.ImpactPoint;
+
+		return ETPSMuzzleBlockState::TooClose;
+	}
+
+	// 2. 총구 -> 조준점 검사
+	const FVector AimPoint	  = GetAimPoint();
+	const float   AimDistance = FVector::Dist(MuzzleLocation, AimPoint);
+
+	if (AimDistance <= MuzzleBlockTolerance) return ETPSMuzzleBlockState::Clear;
+
+	if (World->LineTraceSingleByChannel(Hit, MuzzleLocation, AimPoint, TPS_TRACE_WEAPON, Params)
+		&& Hit.Distance < AimDistance - MuzzleBlockTolerance
+		&& !IsValid(Cast<APawn>(Hit.GetActor())))
+	{
+		OutBlockPoint = Hit.ImpactPoint;
+
+		// 'bStartPenetrating'	: 트레이스 시작점(총구)이 이미 물체 안에 있음
+		if (Hit.bStartPenetrating || Hit.Distance <= MuzzleTooCloseDistance) return ETPSMuzzleBlockState::TooClose;
+
+		// 너무 먼 장애물은 표시하지 않음
+		if (Hit.Distance > MuzzleBlockMaxDistance) return ETPSMuzzleBlockState::Clear;
+
+		return ETPSMuzzleBlockState::Blocked;
+	}
+
+	return ETPSMuzzleBlockState::Clear;
 }

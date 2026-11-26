@@ -31,6 +31,7 @@ void ATPSHUD::DrawHUD()
 	//	'Canvas->ClipX, ClipY'	: 화면의 가로/세로 크기(픽셀) -> 절반을 곱하면 화면 정중앙 좌표
 	//							: 화면 좌표는 왼쪽 위가 (0,0), 아래로 갈 수록 Y가 증가
 	DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsAiming());
+	DrawMuzzleBlockMarker(Player);
 	DrawPlayerStatus(Player, Font);
 }
 
@@ -51,6 +52,56 @@ void ATPSHUD::DrawCrosshair(float CenterX, float CenterY, bool bAiming)
 	DrawLine(CenterX + Gap,		  CenterY,			   CenterX + Gap + Len, CenterY,			 Color, 2.f);	// 오른쪽
 	DrawLine(CenterX,			  CenterY - Gap - Len, CenterX,				CenterY - Gap,		 Color, 2.f);	// 위
 	DrawLine(CenterX,			  CenterY + Gap,	   CenterX,				CenterY + Gap + Len, Color, 2.f);	// 아래
+}
+
+// 총구 가림 표시
+//	- Blocked	: 막힌 지점에 흰색 'O'
+//	- TooClose	: 막힌 지점에 빨간색 'X'
+void ATPSHUD::DrawMuzzleBlockMarker(ATPSPlayerCharacter* Player)
+{
+	const ATPSWeapon* Weapon = Player->GetWeapon();
+
+	if (!Weapon) return;
+
+	FVector					   BlockPoint;
+	const ETPSMuzzleBlockState State = Weapon->GetMuzzleBlockState(BlockPoint);
+
+	if (State == ETPSMuzzleBlockState::Clear) return;
+
+	// 'Project'	: 월드 좌표 -> 화면 좌표, 카메라 뒤면 Z가 0
+	const FVector Screen = Project(BlockPoint);
+
+	if (Screen.Z <= 0.f) return;
+
+	const float Size = 8.f;
+
+	if (State == ETPSMuzzleBlockState::TooClose)
+	{
+		const FLinearColor Color = FLinearColor::Red;
+
+		DrawLine(Screen.X - Size, Screen.Y - Size, Screen.X + Size, Screen.Y + Size, Color, 2.f);	// '\'
+		DrawLine(Screen.X - Size, Screen.Y + Size, Screen.X + Size, Screen.Y - Size, Color, 2.f);	// '/'
+	}
+	else
+	{
+		// 원을 16개의 짧은 선으로 그림
+		const FLinearColor Color	= FLinearColor::White;
+		const int32		   Segments = 16;
+
+		for (int32 i = 0; i < Segments; ++i)
+		{
+			const float A0 = 2.f * PI * i		/ Segments;
+			const float A1 = 2.f * PI * (i + 1) / Segments;
+
+			DrawLine(
+				Screen.X + FMath::Cos(A0) * Size,
+				Screen.Y + FMath::Sin(A0) * Size,
+				Screen.X + FMath::Cos(A1) * Size,
+				Screen.Y + FMath::Sin(A1) * Size,
+				Color,
+				2.f);
+		}
+	}
 }
 
 // 글자를 화면 "가로 가운데"에 그리는 도우미 함수

@@ -7,10 +7,12 @@
 #include "TPSTypes.h"
 #include "TPSWeapon.generated.h"
 
-class USkeletalMeshComponent;
-class USoundBase;
-class UTPSItemData;
-class UTPSInventoryComponent;
+class  USkeletalMeshComponent;
+class  USoundBase;
+class  UTPSItemData;
+class  UTPSInventoryComponent;
+class  APawn;
+struct FCollisionQueryParams;
 
 /**
  * 히트스캔 무기 (서버 권한 방식)
@@ -48,6 +50,12 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
 	FVector GetAimPoint() const;
 
+	// 총구 가림 상태 (HUD 표시, 사격 제한 공용)
+	//	- Blocked / TooClose면 막힌 위치를 OutBlockPoint로 반환
+	//	- 호출할 때마다 트레이스 최대 3번 (조준점 + 총신 + 총구)
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
+	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint) const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -75,6 +83,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") TObjectPtr<USoundBase> FireSound;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = true;
 
+	// 총구 가림 판정
+	//	- Tolerance			: 조준점 표면 자체를 장애물로 판단하지 않도록 두는 여유 거리
+	//	- TooCloseDistance	: 장애물이 총구에서 이 거리 안이면 사격 불가
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockTolerance   = 10.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleTooCloseDistance = 30.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockMaxDistance = 500.f;
+
 private:
 	// 조준 방향을 계산해 서버로 보냄 (로컬 연사 타이머에서 호출)
 	void LocalFire();
@@ -89,7 +104,13 @@ private:
 	AController*			GetOwnerController() const;
 	FVector					GetMuzzleLocation()  const;
 
-	// 시전 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint와 HandleShot이 함께 사용)
+	// 공용 도우미
+	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
+	//	- MakeTraceParams	: 무기 자신과 주인을 제외한 트레이스 설정
+	APawn*				  GetOwnerPawn()				  const;
+	FCollisionQueryParams MakeTraceParams(FName TraceTag) const;
+
+	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint와 HandleShot이 함께 사용)
 	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const;
 
 	/**
