@@ -21,6 +21,18 @@ ATPSCharacterBase::ATPSCharacterBase()
 	// 메시는 무시해서 한 발이 두번 맞는 상황을 방지
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Block);
 	GetMesh()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Ignore);
+
+	// 이동 상태별 기본 규칙
+	//	- Default	: 모두 허용 (구조체 기본값)
+	//	- InAir		: 조준/사격 모두 불가 (공중 사격을 허용하려면 BP에서 체크 필요)
+	FTPSActionRules AirRules;
+
+	AirRules.bCanAim	 = false;
+	AirRules.bCanFire    = false;
+	AirRules.bUseAimPose = false;
+
+	MoveStateRules.Add(ETPSMoveState::Default, FTPSActionRules());
+	MoveStateRules.Add(ETPSMoveState::InAir,   AirRules);
 }
 
 void ATPSCharacterBase::BeginPlay()
@@ -122,4 +134,39 @@ ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> Weapo
 	}
 
 	return Weapon;
+}
+
+/**
+ * 이동 상태와 행동 규칙
+ *	- 현재 이동 상태 (공통: 공중 > 기본)
+ */
+ETPSMoveState ATPSCharacterBase::GetMoveState() const
+{
+	if (GetCharacterMovement()->IsFalling()) return ETPSMoveState::InAir;
+
+	return ETPSMoveState::Default;
+}
+
+const FTPSActionRules& ATPSCharacterBase::GetCurrentRules() const
+{
+	static const FTPSActionRules DefaultRules;		// 현재 표에 없는 상태 = 모두 허용
+
+	const FTPSActionRules* Found = MoveStateRules.Find(GetMoveState());
+
+	return Found ? *Found : DefaultRules;
+}
+
+bool ATPSCharacterBase::CanAimNow() const
+{
+	return !IsDead() && GetCurrentRules().bCanAim;
+}
+
+bool ATPSCharacterBase::CanFireNow() const
+{
+	return !IsDead() && GetCurrentRules().bCanFire;
+}
+
+bool ATPSCharacterBase::CanUseAimPose() const
+{
+	return !IsDead() && GetCurrentRules().bUseAimPose;
 }

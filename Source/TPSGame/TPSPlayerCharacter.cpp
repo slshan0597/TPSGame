@@ -57,6 +57,13 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	FollowCamera->SetFieldOfView(DefaultFOV);
 
 	InventoryComponent = CreateDefaultSubobject<UTPSInventoryComponent>(TEXT("InventoryComponent"));
+
+	// 달리기 규칙: 조준/사격은 가능(누르면 달리기가 풀림), 달리는 동안 조준 자세는 끔
+	FTPSActionRules SprintRules;
+
+	SprintRules.bUseAimPose = false;
+
+	MoveStateRules.Add(ETPSMoveState::Sprinting, SprintRules);
 }
 
 void ATPSPlayerCharacter::BeginPlay()
@@ -149,6 +156,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 
 	if (!IsLocallyControlled()) return;
 
+	// 상태가 바뀌면(점프/착지 등) 조준/사격 상태를 맞춤
+	RefreshCombatState();
+
 	// 조준 시 카메라 줌 보간 (본인 화면에서만)
 	const float TargetArm = bIsAiming ? AimArmLength : DefaultArmLength;
 	const float TargetFOV = bIsAiming ? AimFOV		 : DefaultFOV;
@@ -192,16 +202,20 @@ void ATPSPlayerCharacter::Look(const FInputActionValue& Value)
 
 /**
  * 조준 입력 처리
- *  - 사격 상태('bIsFiring')는 현재 상태를 그대로 전달
+ *  - 누름 상태만 기록하고, 실제 조준 여부는 RefreshCombatState가 현재 규칙으로 결정
  */
 void ATPSPlayerCharacter::OnAimPressed()
 {
-	SetCombatState(true, bIsFiring);
+	bAimHeld = true;
+
+	RefreshCombatState();
 }
 
 void ATPSPlayerCharacter::OnAimReleased()
 {
-	SetCombatState(false, bIsFiring);
+	bAimHeld = false;
+
+	RefreshCombatState();
 }
 
 void ATPSPlayerCharacter::SetCombatState(bool bAiming, bool bFiring)
@@ -267,14 +281,16 @@ void ATPSPlayerCharacter::UpdateRotationMode()
  */
 void ATPSPlayerCharacter::OnFirePressed()
 {
-	SetCombatState(bIsAiming, true);
-	StartFire();
+	bFireHeld = true;
+
+	RefreshCombatState();
 }
 
 void ATPSPlayerCharacter::OnFireReleased()
 {
-	SetCombatState(bIsAiming, false);
-	StopFire();
+	bFireHeld = false;
+
+	RefreshCombatState();
 }
 
 void ATPSPlayerCharacter::OnReloadPressed()
@@ -308,8 +324,8 @@ void ATPSPlayerCharacter::UpdateMoveSpeed()
 {
 	float Speed = DefaultWalkSpeed;
 
-	if		(bIsAiming)										  Speed = AimWalkSpeed;
-	else if (bIsSprinting && !bIsFiring && IsMovingForward()) Speed = SprintSpeed;
+	if		(bIsAiming)		   Speed = AimWalkSpeed;
+	else if (IsSprintActive()) Speed = SprintSpeed;
 
 	GetCharacterMovement()->MaxWalkSpeed = Speed;
 }
@@ -328,4 +344,46 @@ bool ATPSPlayerCharacter::IsMovingForward() const
 	const float CosAngle = FVector::DotProduct(InputDir, GetActorForwardVector().GetSafeNormal2D());
 
 	return CosAngle >= FMath::Cos(FMath::DegreesToRadians(SprintMaxAngle));
+}
+
+/**
+ * 조준/사격 상태 갱신
+ *	- 실제 상태 = 누름 상태 && 현재 상태 규칙상 가능
+ *	- 점프하면 자동으로 조준 해제 + 사격 중지, 착지 후 버튼을 계속 누르고 있으면 자동 복귀
+ *	- 바뀐게 없으면 아무것도 하지 않음 (서버 전송 절약)
+ */
+void ATPSPlayerCharacter::RefreshCombatState()
+{
+	const bool bWantAim  = bAimHeld  && CanAimNow();
+	const bool bWantFire = bFireHeld && CanFireNow();
+
+	if (bWantAim == bIsAiming && bWantFire == bIsFiring) return;
+
+	const bool bFireChanged = (bWantFire != bIsFiring);
+
+	SetCombatState(bWantAim, bWantFire);
+
+	if (bFireChanged)
+	{
+		if (bWantFire) StartFire();
+		else		   StopFire();
+	}
+}
+
+// 실제로 달리는 중인지 (UpdateMoveSpeed와 같은 조건)
+bool ATPSPlayerCharacter::IsSprintActive() const
+{
+	return bIsSprinting && !bIsAiming && !bIsFiring && IsMovingForward();
+}
+
+// 이동 상태 (우선순위: 공통 상태(공중) > 달리기 > 기본)
+//	- 새 상태가 생기면 우선순위에 맞는 위치에 판정 한 줄을 추가
+ETPSMoveState ATPSPlayerCharacter::GetMoveState() const
+{
+	const ETPSMoveState BaseState = Super::GetMoveState();
+
+	if (BaseState != ETPSMoveState::Default) return BaseState;
+	if (IsSprintActive())					 return ETPSMoveState::Sprinting;
+
+	return ETPSMoveState::Default;
 }

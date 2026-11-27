@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
+#include "TPSTypes.h"
 #include "TPSCharacterBase.generated.h"
 
 class UTPSHealthComponent;
@@ -40,6 +41,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	ATPSWeapon* GetWeapon() const { return CurrentWeapon; }
 
+	// 현재 이동 상태 (자식 클래스에서 상태를 덧붙임)
+	UFUNCTION(BlueprintPure, Category = "Movement")
+	virtual ETPSMoveState GetMoveState() const;
+
+	// 현재 상태의 규칙으로 판단
+	UFUNCTION(BlueprintPure, Category = "Aim") bool CanAimNow()		const;
+	UFUNCTION(BlueprintPure, Category = "Aim") bool CanFireNow()    const;
+	UFUNCTION(BlueprintPure, Category = "Aim") bool CanUseAimPose() const;	// 두 ABP가 사용
+
 	// 무기를 생성해서 손에 장착 (서버 전용)
 	ATPSWeapon* SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass);
 
@@ -63,6 +73,13 @@ protected:
 	// 무기를 붙일 스켈레탈 메시 소켓(또는 본) 이름
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	FName WeaponSocketName = TEXT("hand_r");
+
+	// 이동 상태별 행동 규칙 (Class Defaults에서 수정 가능, 표에 없는 상태는 모두 허용)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rules")
+	TMap<ETPSMoveState, FTPSActionRules> MoveStateRules;
+
+	// 현재 상태의 규칙
+	const FTPSActionRules& GetCurrentRules() const;
 
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<ATPSWeapon> CurrentWeapon;

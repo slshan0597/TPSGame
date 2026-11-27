@@ -35,6 +35,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprinting() const { return bIsSprinting;  }
 
+	// 실제로 달리는 중인지 (달리기 키 + 조준/사격 아님 + 앞으로 이동)
+	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprintActive() const;
+
+	// 플레이어 전용 상태(달리기)를 덧붙임
+	virtual ETPSMoveState GetMoveState() const override;
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	UTPSInventoryComponent* GetInventory() const { return InventoryComponent; }
 
@@ -90,6 +96,9 @@ private:
 	void SetCombatState(bool bAiming, bool bFiring);
 	void SetSprinting(bool bSprinting);
 
+	// 누름 상태 + 현재 규칙으로 실제 조준/사격 상태를 갱신 (바뀔 때만 적용)
+	void RefreshCombatState();
+
 	// 조준 또는 사격 중에 카메라 방향을 바라보는 스트레이프 모드
 	void UpdateRotationMode();
 
@@ -111,4 +120,8 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_CombatState) bool bIsAiming	 = false;
 	UPROPERTY(ReplicatedUsing = OnRep_CombatState) bool bIsFiring	 = false;
 	UPROPERTY(Replicated)						   bool bIsSprinting = false;
+
+	// 버튼 누름 상태 (본인 컴퓨터 전용, 복제 안함)
+	bool bAimHeld  = false;
+	bool bFireHeld = false;
 };

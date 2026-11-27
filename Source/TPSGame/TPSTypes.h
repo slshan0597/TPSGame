@@ -9,7 +9,6 @@
  * 무기 전용 트레이스 채널
  * Project Settings > Engine > Collision 에서 "첫 번째"로 추가한 Trace Channel(이름: Weapon)이 ECC_GameTraceChannel1 에 해당함
  */
-
 #define TPS_TRACE_WEAPON ECC_GameTraceChannel1
 
 UENUM(BlueprintType)
@@ -70,4 +69,26 @@ enum class ETPSMuzzleBlockState : uint8
 	Clear,		// 가림 없음
 	Blocked,	// 총구 앞에 장애물 (사격 가능, 'O' 표시)
 	TooClose	// 장애물이 너무 가깝거나 총신이 뚫음 (사격 불가, 'X' 표시)
+};
+
+// 캐릭터 이동 상태 (조준/사격 규칙을 정하는 기준)
+//	- 여러 상태가 겹치면 GetMoveState의 우선순위로 하나만 고름
+//	- 새 상태는 여기에 값을 추가하고, GetMoveState 판정 + MoveStateRules 규칙을 한 줄씩 추가
+UENUM(BlueprintType)
+enum class ETPSMoveState : uint8
+{
+	Default,
+	Sprinting,
+	InAir
+};
+
+// 이동 상태별 행동 규칙
+USTRUCT(BlueprintType)
+struct FTPSActionRules
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanAim		= true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanFire	= true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bUseAimPose = true;
 };
