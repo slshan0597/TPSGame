@@ -1,0 +1,94 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "TPSCharacterAnimInstance.h"
+#include "TPSCharacterBase.h"
+#include "TPSPlayerCharacter.h"
+#include "TPSWeapon.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "KismetAnimationLibrary.h"
+
+void UTPSCharacterAnimInstance::NativeInitializeAnimation()
+{
+	Super::NativeInitializeAnimation();
+
+	CacheReferences();
+}
+
+void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
+{
+	Super::NativeUpdateAnimation(DeltaSeconds);
+
+	// 초기화 시점에 캐릭터가 없었으면 다시 시도 (에디터 미리보기에서는 계속 없음)
+	if (!Character)						  CacheReferences();
+	if (!Character || !MovementComponent) return;
+
+	UpdateMovement();
+	UpdateAimPitch(DeltaSeconds);
+	UpdateAimAlpha(DeltaSeconds);
+}
+
+void UTPSCharacterAnimInstance::CacheReferences()
+{
+	Character		  = Cast<ACharacter>(TryGetPawnOwner());
+	MovementComponent = Character ? Character->GetCharacterMovement() : nullptr;
+}
+
+/**
+ * 이동 값
+ *	- 'Size2D'					: 수평 속도 (위아래 제외)
+ *	- 'GetCurrentAcceleration'	: 지금 들어온 이동 입력, 0이면 입력 없음 (미끄러지며 멈추는 중)
+ *	- 'CalculateDirection'		: 캐릭터 정면 기준 이동 방향 (-180 ~ 180)
+ */
+void UTPSCharacterAnimInstance::UpdateMovement()
+{
+	Velocity	= MovementComponent->Velocity;
+	GroundSpeed = Velocity.Size2D();
+	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero();
+	bIsFalling  = MovementComponent->IsFalling();
+	Direction   = UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
+}
+
+/**
+ * 위아래 조준 각도 (AO 입력)
+ *	- 무기 있음	: 가슴 -> 조준점 방향의 위아래 각도, 조준 자세 불가 상태면 0, 부드럽게 따라감
+ *	- 무기 없음	: 카메라 각도 그대로 (조준 방향 - 캐릭터 방향의 Pitch)
+ */
+void UTPSCharacterAnimInstance::UpdateAimPitch(float DeltaSeconds)
+{
+	const ATPSCharacterBase* TPSCharacter = Cast<ATPSCharacterBase>(Character);
+	const ATPSWeapon*		 Weapon		  = TPSCharacter ? TPSCharacter->GetWeapon() : nullptr;
+
+	if (!Weapon)
+	{
+		AimPitch = (Character->GetBaseAimRotation() - Character->GetActorRotation()).GetNormalized().Pitch;
+
+		return;
+	}
+
+	// 가슴 -> 조준점 방향을 캐릭터 기준으로 바꾼 뒤, 위쪽 성분(Z)을 각도로
+	const FVector ChestLocation  = GetSkelMeshComponent()->GetSocketLocation(ChestBoneName);
+	const FVector AimDirection   = (Weapon->GetAimPoint() - ChestLocation).GetSafeNormal();
+	const FVector LocalDirection = Character->GetActorTransform().InverseTransformVectorNoScale(AimDirection);
+
+	const float TargetPitch = TPSCharacter->CanUseAimPose() ? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f))) 
+															: 0.f;
+
+	AimPitch = FMath::FInterpTo(AimPitch, TargetPitch, DeltaSeconds, AimPitchCorrectionSpeed);
+}
+
+/**
+ * 조준 강도 (조준 또는 사격 중이면 1, 아니면 0으로 부드럽게)
+ */
+void UTPSCharacterAnimInstance::UpdateAimAlpha(float DeltaSeconds)
+{
+	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(Character);
+
+	if (!Player) return;
+
+	const float Target = (Player->IsAiming() || Player->IsFiring()) ? 1.f : 0.f;
+
+	AimAlpha = FMath::FInterpTo(AimAlpha, Target, DeltaSeconds, AimAlphaInterpSpeed);
+}

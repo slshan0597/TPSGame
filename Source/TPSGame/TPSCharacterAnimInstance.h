@@ -1,0 +1,55 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Animation/AnimInstance.h"
+#include "TPSCharacterAnimInstance.generated.h"
+
+class ACharacter;
+class UCharacterMovementComponent;
+
+/**
+ * 마네킹(애니메이션 원본) ABP의 부모 클래스
+ *	- 이동 값(속도, 방향, 이동 여부, 낙하)과 조준 값(상하 각도, 조준 강도)을 매 프레임 계산
+ *	- AnimGraph(스테이트 머신, 블렌드 스페이스, AO)는 ABP에서 이 값들을 읽기만 함
+ */
+UCLASS()
+class TPSGAME_API UTPSCharacterAnimInstance : public UAnimInstance
+{
+	GENERATED_BODY()
+	
+public:
+	virtual void NativeInitializeAnimation()			   override;
+	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
+
+protected:
+	// 참조
+	UPROPERTY(BlueprintReadOnly, Category = "Components") TObjectPtr<ACharacter>				  Character;
+	UPROPERTY(BlueprintReadOnly, Category = "Components") TObjectPtr<UCharacterMovementComponent> MovementComponent;
+
+	// 이동 (스테이트 머신, 블렌드 스페이스 입력)
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") FVector Velocity	= FVector::ZeroVector;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	GroundSpeed = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	Direction	= 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
+
+	// 조준 (AO 입력, 조준 강도)
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimAlpha = 0.f;
+
+	// 조절 값
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold		 = 0.01f;				// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed = 10.f;				// AO 상하 각도가 목표를 따라가는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimAlphaInterpSpeed	 = 10.f;				// 조준 강도가 0-1로 바뀌는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName			 = TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
+
+private:
+	// 캐릭터/무브먼트 컴포넌트 참조 가져오기
+	void CacheReferences();
+
+	void UpdateMovement();
+	void UpdateAimPitch(float DeltaSeconds);
+	void UpdateAimAlpha(float DeltaSeconds);
+};
