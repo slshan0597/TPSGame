@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "TPSTypes.h"
+#include "Core/TPSTypes.h"
 #include "TPSCharacterBase.generated.h"
 
 class UTPSHealthComponent;

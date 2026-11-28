@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
-#include "TPSTypes.h"
+#include "Core/TPSTypes.h"
 #include "TPSItemData.generated.h"
 
 // 전방 선언

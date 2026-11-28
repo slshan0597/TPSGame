@@ -1,8 +1,8 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "TPSPlayerCharacter.h"
-#include "TPSInventoryComponent.h"
+#include "Character/TPSPlayerCharacter.h"
+#include "Inventory/TPSInventoryComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/SpringArmComponent.h"

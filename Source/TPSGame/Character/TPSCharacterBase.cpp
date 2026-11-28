@@ -1,10 +1,10 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "TPSCharacterBase.h"
-#include "TPSTypes.h"
-#include "TPSHealthComponent.h"
-#include "TPSWeapon.h"
+#include "Character/TPSCharacterBase.h"
+#include "Core/TPSTypes.h"
+#include "Character/TPSHealthComponent.h"
+#include "Weapon/TPSWeapon.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"

@@ -4,8 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "TPSTypes.h"
-#include "TPSItemData.h"
+#include "Core/TPSTypes.h"
+#include "Inventory/TPSItemData.h"
 #include "TPSInventoryComponent.generated.h"
 
 /**

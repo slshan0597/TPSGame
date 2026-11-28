@@ -1,12 +1,12 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "TPSHUD.h"
-#include "TPSTypes.h"
-#include "TPSPlayerCharacter.h"
-#include "TPSHealthComponent.h"
-#include "TPSInventoryComponent.h"
-#include "TPSWeapon.h"
+#include "UI/TPSHUD.h"
+#include "Core/TPSTypes.h"
+#include "Character/TPSPlayerCharacter.h"
+#include "Character/TPSHealthComponent.h"
+#include "Inventory/TPSInventoryComponent.h"
+#include "Weapon/TPSWeapon.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"

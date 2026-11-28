@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "TPSCharacterBase.h"
+#include "Character/TPSCharacterBase.h"
 #include "TPSPlayerCharacter.generated.h"
 
 class  USpringArmComponent;

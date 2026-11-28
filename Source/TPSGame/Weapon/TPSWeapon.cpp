@@ -1,8 +1,8 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "TPSWeapon.h"
-#include "TPSInventoryComponent.h"
+#include "Weapon/TPSWeapon.h"
+#include "Inventory/TPSInventoryComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
