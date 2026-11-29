@@ -11,7 +11,7 @@ class UCharacterMovementComponent;
 
 /**
  * 마네킹(애니메이션 원본) ABP의 부모 클래스
- *	- 이동 값(속도, 방향, 이동 여부, 낙하)과 조준 값(상하 각도, 조준 강도)을 매 프레임 계산
+ *	- 이동 값(속도, 방향, 이동 여부, 낙하)과 조준 값(상하 각도, 상체 자세 가중치)을 매 프레임 계산
  *	- AnimGraph(스테이트 머신, 블렌드 스페이스, AO)는 ABP에서 이 값들을 읽기만 함
  */
 UCLASS()
@@ -35,14 +35,15 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
 
-	// 조준 (AO 입력, 조준 강도)
+	// 조준 (AO 입력, 조준 단계 / 사격 가중치)
+	//	- 조준 단계는 비조준(Hipfire) / 조준(ADS) 중 하나, 비조준 = 조준 단계가 아님 (정조준(Scope)은 추후 추가)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
-	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimAlpha = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;	// 조준(ADS) 단계
 
 	// 조절 값
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold		 = 0.01f;				// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed = 10.f;				// AO 상하 각도가 목표를 따라가는 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimAlphaInterpSpeed	 = 10.f;				// 조준 강도가 0-1로 바뀌는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed	 = 10.f;				// 상체 자세 가중치가 0-1로 바뀌는 속도
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName			 = TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
 
 private:
@@ -51,5 +52,7 @@ private:
 
 	void UpdateMovement();
 	void UpdateAimPitch(float DeltaSeconds);
-	void UpdateAimAlpha(float DeltaSeconds);
+
+	// 조준 단계별 가중치 갱신 (현재 ADS, 추후 Scope 추가)
+	void UpdateAimStageAlphas(float DeltaSeconds);
 };

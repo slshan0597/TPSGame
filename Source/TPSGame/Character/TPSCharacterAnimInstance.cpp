@@ -27,7 +27,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	UpdateMovement();
 	UpdateAimPitch(DeltaSeconds);
-	UpdateAimAlpha(DeltaSeconds);
+	UpdateAimStageAlphas(DeltaSeconds);
 }
 
 void UTPSCharacterAnimInstance::CacheReferences()
@@ -80,15 +80,15 @@ void UTPSCharacterAnimInstance::UpdateAimPitch(float DeltaSeconds)
 }
 
 /**
- * 조준 강도 (조준 또는 사격 중이면 1, 아니면 0으로 부드럽게)
+ * 조준 단계별 가중치 갱신
+ *	- 조준 중이면 1, 아니면 비조준(Hipfire) 단계
+ *	- 'IsAiming'은 조준(ADS) 상태 (추후 이름 변경 예정)
  */
-void UTPSCharacterAnimInstance::UpdateAimAlpha(float DeltaSeconds)
+void UTPSCharacterAnimInstance::UpdateAimStageAlphas(float DeltaSeconds)
 {
 	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(Character);
 
 	if (!Player) return;
 
-	const float Target = (Player->IsAiming() || Player->IsFiring()) ? 1.f : 0.f;
-
-	AimAlpha = FMath::FInterpTo(AimAlpha, Target, DeltaSeconds, AimAlphaInterpSpeed);
+	ADSAlpha = FMath::FInterpTo(ADSAlpha,  Player->IsAiming() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
 }
