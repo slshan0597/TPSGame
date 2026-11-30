@@ -30,7 +30,7 @@ void ATPSHUD::DrawHUD()
 	// 크로스헤어와 상태 정보를 그림
 	//	'Canvas->ClipX, ClipY'	: 화면의 가로/세로 크기(픽셀) -> 절반을 곱하면 화면 정중앙 좌표
 	//							: 화면 좌표는 왼쪽 위가 (0,0), 아래로 갈 수록 Y가 증가
-	DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsAiming());
+	DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS());
 	DrawMuzzleBlockMarker(Player);
 	DrawPlayerStatus(Player, Font);
 }

@@ -29,7 +29,9 @@ enum class ETPSAmmoType : uint8
 	Shotgun
 };
 
-// 플레이어별 레이드 결과
+/**
+ * 플레이어별 레이드 결과
+ */
 UENUM(BlueprintType)
 enum class ETPSRaidStatus : uint8
 {
@@ -62,7 +64,9 @@ inline const TCHAR* TPSAmmoTypeName(ETPSAmmoType Type)
 	}
 }
 
-// 총구 가림 상태
+/**
+ * 총구 가림 상태
+ */
 UENUM(BlueprintType)
 enum class ETPSMuzzleBlockState : uint8
 {
@@ -71,9 +75,23 @@ enum class ETPSMuzzleBlockState : uint8
 	TooClose	// 장애물이 너무 가깝거나 총신이 뚫음 (사격 불가, 'X' 표시)
 };
 
-// 캐릭터 이동 상태 (조준/사격 규칙을 정하는 기준)
-//	- 여러 상태가 겹치면 GetMoveState의 우선순위로 하나만 고름
-//	- 새 상태는 여기에 값을 추가하고, GetMoveState 판정 + MoveStateRules 규칙을 한 줄씩 추가
+/**
+ * 조준 단계 (무장 상태에서 상체가 총을 어떻게 겨누는지, 하나만 선택됨)
+ *	- 사격은 단계가 아니라 그 위에 얹히는 동작
+ *	- 정조준(Scope)은 추후 값 추가 (상체 애니메이션은 ADS 공용, 카메라/속도만 다름)
+ */
+UENUM(BlueprintType)
+enum class ETPSAimStage : uint8
+{
+	Hipfire,
+	ADS
+};
+
+/**
+ * 캐릭터 이동 상태 (조준/사격 규칙을 정하는 기준)
+ *	- 여러 상태가 겹치면 GetMoveState의 우선순위로 하나만 고름
+ *	- 새 상태는 여기에 값을 추가하고, GetMoveState 판정 + MoveStateRules 규칙을 한 줄씩 추가
+ */
 UENUM(BlueprintType)
 enum class ETPSMoveState : uint8
 {
@@ -82,13 +100,16 @@ enum class ETPSMoveState : uint8
 	InAir
 };
 
-// 이동 상태별 행동 규칙
+/**
+ * 이동 상태별 행동 규칙
+ *	- 그 상태에서 "가능한 것"만 정의 (상태 전환 우선순위는 입력 쪽에서 처리, ex_ 조준/사격 키를 누르면 달리기가 양보)
+ *	- 상체 보전(AO 상하, 총구 보정)은 사격 가능 상태를 따름
+ */
 USTRUCT(BlueprintType)
 struct FTPSActionRules
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanAim		= true;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanFire	= true;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bUseAimPose = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanADS	 = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanFire = true;
 };

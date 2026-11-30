@@ -46,9 +46,8 @@ public:
 	virtual ETPSMoveState GetMoveState() const;
 
 	// 현재 상태의 규칙으로 판단
-	UFUNCTION(BlueprintPure, Category = "Aim") bool CanAimNow()		const;
-	UFUNCTION(BlueprintPure, Category = "Aim") bool CanFireNow()    const;
-	UFUNCTION(BlueprintPure, Category = "Aim") bool CanUseAimPose() const;	// 두 ABP가 사용
+	UFUNCTION(BlueprintPure, Category = "Aim") bool CanADSNow()	 const;
+	UFUNCTION(BlueprintPure, Category = "Aim") bool CanFireNow() const;
 
 	// 무기를 생성해서 손에 장착 (서버 전용)
 	ATPSWeapon* SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass);

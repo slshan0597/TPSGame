@@ -58,10 +58,11 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 
 	InventoryComponent = CreateDefaultSubobject<UTPSInventoryComponent>(TEXT("InventoryComponent"));
 
-	// 달리기 규칙: 조준/사격은 가능(누르면 달리기가 풀림), 달리는 동안 조준 자세는 끔
+	// 달리기 규칙: 조준/사격 불가 (조준/사격 키를 누르면 달리기가 먼저 풀림 -> IsSprintActive)
 	FTPSActionRules SprintRules;
 
-	SprintRules.bUseAimPose = false;
+	SprintRules.bCanADS  = false;
+	SprintRules.bCanFire = false;
 
 	MoveStateRules.Add(ETPSMoveState::Sprinting, SprintRules);
 }
@@ -90,7 +91,7 @@ void ATPSPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 
 	// 본인은 이미 로컬에서 적용했으므로 다른 사람에게만 전송
 	// 'COND_SkipOwner' : "본인에게는 보내지 않는다"는 조건
-	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, bIsAiming,    COND_SkipOwner);
+	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, AimStage,	   COND_SkipOwner);
 	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, bIsFiring,    COND_SkipOwner);
 	DOREPLIFETIME_CONDITION(ATPSPlayerCharacter, bIsSprinting, COND_SkipOwner);
 }
@@ -138,8 +139,8 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	EIC->BindAction(LookAction,   ETriggerEvent::Triggered, this, &ATPSPlayerCharacter::Look);
 	EIC->BindAction(JumpAction,   ETriggerEvent::Started,   this, &ACharacter::Jump);
 	EIC->BindAction(JumpAction,   ETriggerEvent::Completed, this, &ACharacter::StopJumping);
-	EIC->BindAction(AimAction,    ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnAimPressed);
-	EIC->BindAction(AimAction,    ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnAimReleased);
+	EIC->BindAction(ADSAction,	  ETriggerEvent::Started,	this, &ATPSPlayerCharacter::OnADSPressed);
+	EIC->BindAction(ADSAction,	  ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnADSReleased);
 	EIC->BindAction(FireAction,   ETriggerEvent::Started,	this, &ATPSPlayerCharacter::OnFirePressed);
 	EIC->BindAction(FireAction,   ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnFireReleased);
 	EIC->BindAction(ReloadAction, ETriggerEvent::Started,	this, &ATPSPlayerCharacter::OnReloadPressed);
@@ -160,15 +161,15 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	RefreshCombatState();
 
 	// 조준 시 카메라 줌 보간 (본인 화면에서만)
-	const float TargetArm = bIsAiming ? AimArmLength : DefaultArmLength;
-	const float TargetFOV = bIsAiming ? AimFOV		 : DefaultFOV;
+	const float TargetArm = IsADS() ? ADSArmLength : DefaultArmLength;
+	const float TargetFOV = IsADS() ? ADSFOV : DefaultFOV;
 
 	// 현재 스프링암 길이 보간
 	// 'FMath::FInterpTo(현재값, 목표값, 지난 시간, 속도)	: 보간 함수
-	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArm, DeltaSeconds, AimInterpSpeed);
+	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArm, DeltaSeconds, ADSInterpSpeed);
 
 	// 시야각 보간
-	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaSeconds, AimInterpSpeed));
+	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaSeconds, ADSInterpSpeed));
 }
 
 /**
@@ -204,76 +205,38 @@ void ATPSPlayerCharacter::Look(const FInputActionValue& Value)
  * 조준 입력 처리
  *  - 누름 상태만 기록하고, 실제 조준 여부는 RefreshCombatState가 현재 규칙으로 결정
  */
-void ATPSPlayerCharacter::OnAimPressed()
+void ATPSPlayerCharacter::OnADSPressed()
 {
-	bAimHeld = true;
+	bADSHeld = true;
 
 	RefreshCombatState();
 }
 
-void ATPSPlayerCharacter::OnAimReleased()
+void ATPSPlayerCharacter::OnADSReleased()
 {
-	bAimHeld = false;
+	bADSHeld = false;
 
 	RefreshCombatState();
 }
 
-void ATPSPlayerCharacter::SetCombatState(bool bAiming, bool bFiring)
+void ATPSPlayerCharacter::SetCombatState(ETPSAimStage NewAimStage, bool bFiring)
 {
-	bIsAiming = bAiming;
+	AimStage  = NewAimStage;
 	bIsFiring = bFiring;
-
-	UpdateRotationMode();
 
 	// 이동 속도/회전 방식이 서버와 다르면 위치 보정으로 끊김이 생기므로 서버에도 적용
 	// 'HasAuthority()'	: "이 컴퓨터가 서버인지" 묻는 함수
-	// 클라이언트일 경우 서버에도 같은 상태로 전달
-	if (!HasAuthority()) ServerSetCombatState(bAiming, bFiring);
+	// 클라이언트일 경우 서버에도 같은 상태로 전달 (속도는 양쪽 Tick의 UpdateMoveSpeed가 반영)
+	if (!HasAuthority()) ServerSetCombatState(NewAimStage, bFiring);
 }
 
 // 클라이언트가 보낸 요청을 서버에서 실행하는 함수
 // 구현에는 이름 뒤에 '_Implementation'을 붙이는 게 언리얼의 규칙
 // 서버에서 해당 변수들이 바뀌면, 앞에서 등록한 복제 설정에 따라 다른 플레이어에게 자동으로 전송
-void ATPSPlayerCharacter::ServerSetCombatState_Implementation(bool bAiming, bool bFiring)
+void ATPSPlayerCharacter::ServerSetCombatState_Implementation(ETPSAimStage NewAimStage, bool bFiring)
 {
-	bIsAiming = bAiming;
+	AimStage  = NewAimStage;
 	bIsFiring = bFiring;
-
-	UpdateRotationMode();
-}
-
-// 다른 플레이어의 컴퓨터에서 조준 상태가 복제되어 도착했을 때 자동으로 호출되는 함수
-// 헤더의 'ReplicatedUsing = OnRep_CombatState'가 해당 연결을 생성
-void ATPSPlayerCharacter::OnRep_CombatState()
-{
-	UpdateRotationMode();
-}
-
-/**
- * 회전 방식과 속도 갱신
- *	- 기존 회전 방식(방향 입력에 따라 회전) -> 생성자에서 고정(항상 카메라 방향) 방식으로 변경
- *	- 속도는 'Tick'의 'UpdateMoveSpeed'에서 처리
- *	- 조준/사격 상태가 바뀌는 즉시 속도에 반영되도록 여기서도 호출
- */
-void ATPSPlayerCharacter::UpdateRotationMode()
-{
-	//const bool bStrafe = bIsAiming || bIsFiring;
-
-	////// 즉시 회전
-	////bUseControllerRotationYaw = bStrafe;
-
-	//// 조준/사격 중에는 카메라 방향으로 "회전 속도(RotationRate)에 맞춰" 부드럽게 회전
-	//bUseControllerRotationYaw = false;
-
-	//GetCharacterMovement()->bUseControllerDesiredRotation = bStrafe;
-
-	//// 스트레이프 모드일 때는 캐릭터가 "카메라의 방향을 바라보고" A, D를 누르면 옆걸음으로 이동
-	//// 평소에는 "반대로 이동하는 방향을 바라봄"
-	//// 두 설정은 항상 반대 값이어야 함
-	//GetCharacterMovement()->bOrientRotationToMovement = !bStrafe;
-	//GetCharacterMovement()->MaxWalkSpeed = bIsAiming ? AimWalkSpeed : DefaultWalkSpeed;
-
-	UpdateMoveSpeed();
 }
 
 /**
@@ -324,7 +287,7 @@ void ATPSPlayerCharacter::UpdateMoveSpeed()
 {
 	float Speed = DefaultWalkSpeed;
 
-	if		(bIsAiming)		   Speed = AimWalkSpeed;
+	if		(IsADS())		   Speed = ADSWalkSpeed;
 	else if (IsSprintActive()) Speed = SprintSpeed;
 
 	GetCharacterMovement()->MaxWalkSpeed = Speed;
@@ -354,14 +317,14 @@ bool ATPSPlayerCharacter::IsMovingForward() const
  */
 void ATPSPlayerCharacter::RefreshCombatState()
 {
-	const bool bWantAim  = bAimHeld  && CanAimNow();
-	const bool bWantFire = bFireHeld && CanFireNow();
+	const ETPSAimStage WantStage = (bADSHeld && CanADSNow()) ? ETPSAimStage::ADS : ETPSAimStage::Hipfire;
+	const bool		   bWantFire = bFireHeld && CanFireNow();
 
-	if (bWantAim == bIsAiming && bWantFire == bIsFiring) return;
+	if (WantStage == AimStage && bWantFire == bIsFiring) return;
 
 	const bool bFireChanged = (bWantFire != bIsFiring);
 
-	SetCombatState(bWantAim, bWantFire);
+	SetCombatState(WantStage, bWantFire);
 
 	if (bFireChanged)
 	{
@@ -371,9 +334,17 @@ void ATPSPlayerCharacter::RefreshCombatState()
 }
 
 // 실제로 달리는 중인지 (UpdateMoveSpeed와 같은 조건)
+
+/**
+ * 실제로 달리는 중인지 검사 (UpdateMoveSpeed, GetMoveState가 사용)
+ *	- 조준/사격 키를 누르고 있으면 달리기가 양보 -> 키를 누르는 순간 Default 상태가 되어 규칙상 조준/사격 가능
+ *	- 누름 상태는 본인 컴퓨터만 알고, 서버/다른 플레이어는 복제된 실제 상태(AimStage, bIsFiring)로 판정
+ */
 bool ATPSPlayerCharacter::IsSprintActive() const
 {
-	return bIsSprinting && !bIsAiming && !bIsFiring && IsMovingForward();
+	const bool bCombatInput = bADSHeld || bFireHeld || IsADS() || bIsFiring;
+
+	return bIsSprinting && !bCombatInput && IsMovingForward();
 }
 
 // 이동 상태 (우선순위: 공통 상태(공중) > 달리기 > 기본)

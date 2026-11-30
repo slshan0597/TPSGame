@@ -30,12 +30,13 @@ public:
 	virtual void PawnClientRestart()													 override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	UFUNCTION(BlueprintPure, Category = "Aim") bool IsAiming() const { return bIsAiming; }
-	UFUNCTION(BlueprintPure, Category = "Aim") bool IsFiring() const { return bIsFiring; }
+	UFUNCTION(BlueprintPure, Category = "Aim") ETPSAimStage GetAimStage() const { return AimStage; }
+	UFUNCTION(BlueprintPure, Category = "Aim") bool		    IsADS()		  const { return AimStage == ETPSAimStage::ADS; }
+	UFUNCTION(BlueprintPure, Category = "Aim") bool		    IsFiring()	  const { return bIsFiring; }
 
 	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprinting() const { return bIsSprinting;  }
 
-	// 실제로 달리는 중인지 (달리기 키 + 조준/사격 아님 + 앞으로 이동)
+	// 실제로 달리는 중인지 (달리기 키 + 조준/사격 키·상태 아님 + 앞으로 이동)
 	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprintActive() const;
 
 	// 플레이어 전용 상태(달리기)를 덧붙임
@@ -50,10 +51,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<UCameraComponent>    FollowCamera;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultArmLength = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimArmLength		= 150.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSArmLength		= 150.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultFOV		= 90.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimFOV			= 65.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float AimInterpSpeed	= 12.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSFOV			= 65.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSInterpSpeed	= 12.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax   = 80.f;		// 카메라(위)의 최대 각도
 
 	// 인벤토리
@@ -61,7 +62,7 @@ protected:
 
 	// 이동
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float AimWalkSpeed	  = 150.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float ADSWalkSpeed	  = 150.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed	  = 600.f;
 
 	// 달리기가 허용되는 이동 각도 (정면 기준)
@@ -76,7 +77,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 MoveAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 LookAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 JumpAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 AimAction;
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 ADSAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 ReloadAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 SprintAction;
@@ -84,8 +85,8 @@ protected:
 private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
-	void OnAimPressed();
-	void OnAimReleased();
+	void OnADSPressed();
+	void OnADSReleased();
 	void OnFirePressed();
 	void OnFireReleased();
 	void OnReloadPressed();
@@ -93,14 +94,11 @@ private:
 	void OnSprintReleased();
 
 	// 동기화 (상태를 로컬에 적용하고 서버로 전송)
-	void SetCombatState(bool bAiming, bool bFiring);
+	void SetCombatState(ETPSAimStage NewAimStage, bool bFiring);
 	void SetSprinting(bool bSprinting);
 
 	// 누름 상태 + 현재 규칙으로 실제 조준/사격 상태를 갱신 (바뀔 때만 적용)
 	void RefreshCombatState();
-
-	// 조준 또는 사격 중에 카메라 방향을 바라보는 스트레이프 모드
-	void UpdateRotationMode();
 
 	// 상태와 이동 방향에 맞는 최고 속도 적용 (매 프레임)
 	void UpdateMoveSpeed();
@@ -109,19 +107,16 @@ private:
 	bool IsMovingForward() const;
 
 	UFUNCTION(Server, Reliable)
-	void ServerSetCombatState(bool bAiming, bool bFiring);
+	void ServerSetCombatState(ETPSAimStage NewAimStage, bool bFiring);
 
 	UFUNCTION(Server, Reliable)
 	void ServerSetSprinting(bool bSprinting);
 
-	UFUNCTION()
-	void OnRep_CombatState();
-
-	UPROPERTY(ReplicatedUsing = OnRep_CombatState) bool bIsAiming	 = false;
-	UPROPERTY(ReplicatedUsing = OnRep_CombatState) bool bIsFiring	 = false;
-	UPROPERTY(Replicated)						   bool bIsSprinting = false;
+	UPROPERTY(Replicated) ETPSAimStage AimStage		= ETPSAimStage::Hipfire;
+	UPROPERTY(Replicated) bool		   bIsFiring	= false;
+	UPROPERTY(Replicated) bool		   bIsSprinting = false;
 
 	// 버튼 누름 상태 (본인 컴퓨터 전용, 복제 안함)
-	bool bAimHeld  = false;
+	bool bADSHeld  = false;
 	bool bFireHeld = false;
 };

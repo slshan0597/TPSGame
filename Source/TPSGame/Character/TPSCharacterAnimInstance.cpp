@@ -27,7 +27,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	UpdateMovement();
 	UpdateAimPitch(DeltaSeconds);
-	UpdateAimStageAlphas(DeltaSeconds);
+	UpdateADSAlpha(DeltaSeconds);
 }
 
 void UTPSCharacterAnimInstance::CacheReferences()
@@ -53,7 +53,7 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 
 /**
  * 위아래 조준 각도 (AO 입력)
- *	- 무기 있음	: 가슴 -> 조준점 방향의 위아래 각도, 조준 자세 불가 상태면 0, 부드럽게 따라감
+ *	- 무기 있음	: 가슴 -> 조준점 방향의 위아래 각도, 사격 불가 상태(달리기·공중 등)면 0, 부드럽게 따라감
  *	- 무기 없음	: 카메라 각도 그대로 (조준 방향 - 캐릭터 방향의 Pitch)
  */
 void UTPSCharacterAnimInstance::UpdateAimPitch(float DeltaSeconds)
@@ -73,22 +73,23 @@ void UTPSCharacterAnimInstance::UpdateAimPitch(float DeltaSeconds)
 	const FVector AimDirection   = (Weapon->GetAimPoint() - ChestLocation).GetSafeNormal();
 	const FVector LocalDirection = Character->GetActorTransform().InverseTransformVectorNoScale(AimDirection);
 
-	const float TargetPitch = TPSCharacter->CanUseAimPose() ? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f))) 
-															: 0.f;
+	const float TargetPitch = TPSCharacter->CanFireNow() ? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f)))
+														 : 0.f;
 
 	AimPitch = FMath::FInterpTo(AimPitch, TargetPitch, DeltaSeconds, AimPitchCorrectionSpeed);
 }
 
 /**
- * 조준 단계별 가중치 갱신
- *	- 조준 중이면 1, 아니면 비조준(Hipfire) 단계
- *	- 'IsAiming'은 조준(ADS) 상태 (추후 이름 변경 예정)
+ * 조준 자세 가중치 갱신
+ *	- 비조준(Hipfire)이 아니면 1 (조준, 정조준 모두 ADS 자세)
  */
-void UTPSCharacterAnimInstance::UpdateAimStageAlphas(float DeltaSeconds)
+void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 {
 	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(Character);
 
 	if (!Player) return;
 
-	ADSAlpha = FMath::FInterpTo(ADSAlpha,  Player->IsAiming() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
+	const float Target = (Player->GetAimStage() != ETPSAimStage::Hipfire) ? 1.f : 0.f;
+
+	ADSAlpha = FMath::FInterpTo(ADSAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
 }

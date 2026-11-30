@@ -27,9 +27,8 @@ ATPSCharacterBase::ATPSCharacterBase()
 	//	- InAir		: 조준/사격 모두 불가 (공중 사격을 허용하려면 BP에서 체크 필요)
 	FTPSActionRules AirRules;
 
-	AirRules.bCanAim	 = false;
-	AirRules.bCanFire    = false;
-	AirRules.bUseAimPose = false;
+	AirRules.bCanADS  = false;
+	AirRules.bCanFire = false;
 
 	MoveStateRules.Add(ETPSMoveState::Default, FTPSActionRules());
 	MoveStateRules.Add(ETPSMoveState::InAir,   AirRules);
@@ -156,17 +155,12 @@ const FTPSActionRules& ATPSCharacterBase::GetCurrentRules() const
 	return Found ? *Found : DefaultRules;
 }
 
-bool ATPSCharacterBase::CanAimNow() const
+bool ATPSCharacterBase::CanADSNow() const
 {
-	return !IsDead() && GetCurrentRules().bCanAim;
+	return !IsDead() && GetCurrentRules().bCanADS;
 }
 
 bool ATPSCharacterBase::CanFireNow() const
 {
 	return !IsDead() && GetCurrentRules().bCanFire;
-}
-
-bool ATPSCharacterBase::CanUseAimPose() const
-{
-	return !IsDead() && GetCurrentRules().bUseAimPose;
 }

@@ -35,8 +35,8 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
 
-	// 조준 (AO 입력, 조준 단계 / 사격 가중치)
-	//	- 조준 단계는 비조준(Hipfire) / 조준(ADS) 중 하나, 비조준 = 조준 단계가 아님 (정조준(Scope)은 추후 추가)
+	// 조준 (AO 입력, 상체 자세 가중치)
+	//	- ADSAlpha는 비조준(Hipfire)이 아닐 때 1 (정조준(Scope)도 ADS 자세 공용)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;	// 조준(ADS) 단계
 
@@ -53,6 +53,6 @@ private:
 	void UpdateMovement();
 	void UpdateAimPitch(float DeltaSeconds);
 
-	// 조준 단계별 가중치 갱신 (현재 ADS, 추후 Scope 추가)
-	void UpdateAimStageAlphas(float DeltaSeconds);
+	// 조준 자세 가중치 갱신
+	void UpdateADSAlpha(float DeltaSeconds);
 };
