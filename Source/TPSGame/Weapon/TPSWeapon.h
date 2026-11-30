@@ -33,6 +33,7 @@ public:
 	void StartFire();
 	void StopFire();
 	void Reload();
+	void CancelReload();	// 서버 전용, 탄약 변화 없음
 
 	// 바닥의 무기를 주웠을 때 장전된 탄 수 설정 (서버 전용)
 	void SetCurrentAmmo(int32 NewAmmo);

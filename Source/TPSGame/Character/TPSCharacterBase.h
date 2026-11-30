@@ -55,11 +55,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Aim") bool CanADSNow()	 const;
 	UFUNCTION(BlueprintPure, Category = "Aim") bool CanFireNow() const;
 
+
+	// 상체 동작(재장전 등)을 지금 시작할 수 있는지
+	UFUNCTION(BlueprintPure, Category = "Combat") bool CanStartActionNow() const;
+
 	// 무기를 생성해서 손에 장착 (서버 전용)
 	ATPSWeapon* SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass);
 
 protected:
 	virtual void BeginPlay() override;
+
+
+	// 이동 모드가 바뀔 때 엔진이 호출 (공중에 뜨면 진행 중인 동작 중단)
+	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
+
+	// 진행 중인 상체 동작 중단 (서버 전용, 현재: 재장전 취소/추후: 무기 교체에서도 사용)
+	void InterruptAction();
 
 	// 체력 컴포넌트의 OnDeath에 연결, 서버와 모든 클라이언트에서 호출됨
 	UFUNCTION()

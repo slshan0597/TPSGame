@@ -3,6 +3,7 @@
 
 #include "Weapon/TPSWeapon.h"
 #include "Inventory/TPSInventoryComponent.h"
+#include "Character/TPSCharacterBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
@@ -168,27 +169,6 @@ void ATPSWeapon::HandleShot(const FVector& ViewLocation, const FVector& ViewDIre
 	//	- 라인 트레이스(광선 검사) 설정
 	const FCollisionQueryParams Params = MakeTraceParams(TEXT("TPSWeaponTrace"));
 
-	//// 카메라에서 그 지점까지 광선을 쏴서 처음 맞는 물체를 찾음
-	////	- 실제 사격이 아닌, 조준점 탐색
-	////	- 'LineTraceSingleByChannel'	: 가장 먼저 맞는 하나만 찾음
-	////	- 'TPS_TRACE_WEAPON'			: 이전에 만든 'Weapon 트레이스 채널'로 검색
-	//FVector    AimPoint = ViewLocation + ViewDIrection * Range;		// 카메라에서 조준 방향으로 거리만큼 트레이스 -> 화면 중앙이 가리키는 조준점
-	//FHitResult ViewHit;
-
-	//// 조준점 트레이스 시작점 수정
-	////	- 트레이스 시작점을 캐릭터와 나란한 깊이까지 앞으로 이동
-	////	- 카메라와 캐릭터 사이에 오브젝트가 조준점으로 잡히지 않게 함
-	////	- '|'			: 내적, "카메라에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지"
-	////	- 'FMath""Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
-	//const float   DistToPawn = FMath::Max((OwnerPawn->GetActorLocation() - ViewLocation) | ViewDIrection, 0.f);
-	//const FVector TraceStart = ViewLocation + ViewDIrection * DistToPawn;
-
-	//if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_WEAPON, Params))
-	//{
-	//	// 맞으면 'FHitResult'에 결과가 채워지고, 그 위치('ImpactPoint')가 조준점이 됨
-	//	AimPoint = ViewHit.ImpactPoint;
-	//}
-
 	// 조준점 (화면 중앙이 가리키는 지점), 상체 조준(GetAimPoint)과 같은 규칙으로 계산
 	const FVector AimPoint = TraceAimPoint(ViewLocation, ViewDIrection);
 
@@ -236,7 +216,9 @@ void ATPSWeapon::HandleShot(const FVector& ViewLocation, const FVector& ViewDIre
 	MulticastFireEffects(MuzzleLocation, bHit ? FVector(Hit.ImpactPoint) : TraceEnd, bHit);
 }
 
-// 재장전
+/**
+ * 재장전 (서버 전용)
+ */
 void ATPSWeapon::ServerReload_Implementation()
 {
 	StartReloadOnServer();
@@ -246,6 +228,11 @@ void ATPSWeapon::StartReloadOnServer()
 {
 	// 'HasReserveAmmo()'	: 가방에 예비 탄약 검색
 	if (bReloading || CurrentAmmo >= MagazineSize || !HasReserveAmmo()) return;
+
+	// 소유 캐릭터가 지금 동작을 시작할 수 없으면 무시 (클라이언트와 공중 판정이 어긋나는 경우 대비)
+	const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner());
+
+	if (OwnerCharacter && !OwnerCharacter->CanStartActionNow()) return;
 
 	bReloading = true;
 
@@ -264,6 +251,20 @@ void ATPSWeapon::FinishReload()
 
 	CurrentAmmo += Taken;
 	bReloading  =  false;
+}
+
+
+/**
+ * 재장전 취소 (서버 전용)
+ *	- 완료 예약을 지우고 재장전 상태만 해제 (탄약 변화 없음)
+ */
+void ATPSWeapon::CancelReload()
+{
+	if (!HasAuthority() || !bReloading) return;
+
+	GetWorldTimerManager().ClearTimer(ReloadTimerHandle);
+
+	bReloading = false;
 }
 
 /**

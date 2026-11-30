@@ -24,11 +24,12 @@ ATPSCharacterBase::ATPSCharacterBase()
 
 	// 이동 상태별 기본 규칙
 	//	- Default	: 모두 허용 (구조체 기본값)
-	//	- InAir		: 조준/사격 모두 불가 (공중 사격을 허용하려면 BP에서 체크 필요)
+	//	- InAir		: 조준/사격/상체 동작 모두 불가 (공중 사격을 허용하려면 BP에서 체크 필요)
 	FTPSActionRules AirRules;
 
-	AirRules.bCanADS  = false;
-	AirRules.bCanFire = false;
+	AirRules.bCanADS		 = false;
+	AirRules.bCanFire		 = false;
+	AirRules.bCanStartAction = false;
 
 	MoveStateRules.Add(ETPSMoveState::Default, FTPSActionRules());
 	MoveStateRules.Add(ETPSMoveState::InAir,   AirRules);
@@ -103,7 +104,7 @@ void ATPSCharacterBase::StopFire()
 
 void ATPSCharacterBase::Reload()
 {
-	if (!IsDead() && CurrentWeapon) CurrentWeapon->Reload();
+	if (CurrentWeapon && CanStartActionNow()) CurrentWeapon->Reload();
 }
 
 ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass)
@@ -184,4 +185,32 @@ ETPSActionState ATPSCharacterBase::GetActionState() const
 bool ATPSCharacterBase::IsUpperBodyFree() const
 {
 	return !IsDead() && IsArmed() && GetActionState() == ETPSActionState::None;
+}
+
+
+bool ATPSCharacterBase::CanStartActionNow() const
+{
+	return !IsDead() && GetActionState() == ETPSActionState::None && GetCurrentRules().bCanStartAction;
+}
+
+/**
+ * 이동 모드 변경 (엔진이 호출)
+ *	- 공중에 뜨는 순간(점프/낙하) 진행 중인 상체 동작을 중단
+ *	- 재장전 상태는 서버가 관리하므로 서버에서만 처리, 결과는 복제됨
+ */
+void ATPSCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
+
+	if (HasAuthority() && GetCharacterMovement()->IsFalling()) InterruptAction();
+}
+
+/**
+ * 진행 중인 상체 동작 중단 (서버 전용)
+ *	- 현재	: 재장전 취소 (탄약 변화 없음)
+ *	- 추후	: 무기 교체 시에도 호출, 애니메이션 진행도에 따라 완료/취소 결정
+ */
+void ATPSCharacterBase::InterruptAction()
+{
+	if (CurrentWeapon) CurrentWeapon->CancelReload();
 }
