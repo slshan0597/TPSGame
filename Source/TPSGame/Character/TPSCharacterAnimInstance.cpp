@@ -14,6 +14,9 @@ void UTPSCharacterAnimInstance::NativeInitializeAnimation()
 {
 	Super::NativeInitializeAnimation();
 
+	// 캐릭터가 없는 에디터 미리보기에서도 애니메이션이 보이도록 기본 세트로 시작
+	AnimSet = DefaultAnimSet;
+
 	CacheReferences();
 }
 
@@ -25,6 +28,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	if (!Character)						  CacheReferences();
 	if (!Character || !MovementComponent) return;
 
+	UpdateAnimSet();
 	UpdateMovement();
 	UpdateAimPitch(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
@@ -34,6 +38,20 @@ void UTPSCharacterAnimInstance::CacheReferences()
 {
 	Character		  = Cast<ACharacter>(TryGetPawnOwner());
 	MovementComponent = Character ? Character->GetCharacterMovement() : nullptr;
+}
+
+
+/**
+ * 애니메이션 세트 선택
+ *	- 무기가 있고 무기에 세트가 지정되어 있으면 그 세트, 아니면 기본 세트
+ */
+void UTPSCharacterAnimInstance::UpdateAnimSet()
+{
+	const ATPSCharacterBase*	TPSCharacter = Cast<ATPSCharacterBase>(Character);
+	const ATPSWeapon*			Weapon		 = TPSCharacter ? TPSCharacter->GetWeapon() : nullptr;
+	UTPSCharacterWeaponAnimSet* WeaponSet	 = Weapon ? Weapon->GetAnimSet() : nullptr;
+
+	AnimSet = WeaponSet ? WeaponSet : DefaultAnimSet.Get();
 }
 
 /**

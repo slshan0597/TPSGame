@@ -1,0 +1,38 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/DataAsset.h"
+#include "TPSCharacterWeaponAnimSet.generated.h"
+
+class UAnimSequence;
+class UBlendSpace;
+class UAimOffsetBlendSpace;
+
+/**
+ * 캐릭터가 무기 타입별로 쓰는 애니메이션 세트
+ *	- 무기 타입의 부모 BP(예: BP_Rifle)에서 지정하고, 같은 타입의 무기가 함께 사용
+ *	- AnimInstance가 현재 무기의 세트를 고르고, ABP 노드의 애니메이션 핀이 이 값을 읽음
+ *	- 항목은 ABP에서 실제로 쓰는 단계에서 추가 (사격, 회전, 앉기, 장전 등)
+ */
+UCLASS(BlueprintType)
+class TPSGAME_API UTPSCharacterWeaponAnimSet : public UDataAsset
+{
+	GENERATED_BODY()
+
+public:
+	// 이동
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UBlendSpace>	  Locomotion;	// 걷기/뛰기 블렌드 스페이스
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UAnimSequence> Idle;			// 대기 (비조준)
+
+	// 조준
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Aim") TObjectPtr<UAnimSequence>		  ADSPose;			// 조준 상체 자세
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Aim") TObjectPtr<UAimOffsetBlendSpace> HipfireAimOffset;	// 비조준 AO
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Aim") TObjectPtr<UAimOffsetBlendSpace> ADSAimOffset;		// 조준 AO
+
+	// 점프
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpStart;		// 점프 시작
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpFallLoop;	// 낙하 반복
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpLand;		// 착지
+};

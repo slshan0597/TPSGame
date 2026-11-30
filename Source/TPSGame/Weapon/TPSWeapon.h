@@ -11,6 +11,7 @@ class  USkeletalMeshComponent;
 class  USoundBase;
 class  UTPSItemData;
 class  UTPSInventoryComponent;
+class  UTPSCharacterWeaponAnimSet;
 class  APawn;
 struct FCollisionQueryParams;
 
@@ -38,11 +39,12 @@ public:
 	// 바닥의 무기를 주웠을 때 장전된 탄 수 설정 (서버 전용)
 	void SetCurrentAmmo(int32 NewAmmo);
 
-	UFUNCTION(BlueprintPure, Category = "Weapon") int32			GetCurrentAmmo()  const { return CurrentAmmo; }
-	UFUNCTION(BlueprintPure, Category = "Weapon") int32			GetMagazineSize() const { return MagazineSize; }
-	UFUNCTION(BlueprintPure, Category = "Weapon") bool			IsReloading()	  const { return bReloading; }
-	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType  GetAmmoType()	  const { return AmmoType; }
-	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData* GetItemData()	  const { return ItemData; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetCurrentAmmo()  const { return CurrentAmmo; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetMagazineSize() const { return MagazineSize; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") bool						  IsReloading()		const { return bReloading; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType				  GetAmmoType()		const { return AmmoType; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData*				  GetItemData()		const { return ItemData; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSCharacterWeaponAnimSet* GetAnimSet()		const { return AnimSet; }
 
 	// 조준점 계산 (총알 판정/상체 조준 공용)
 	//	- 내 캐릭터(+ 서버의 AI)	: 카메라 위치/방향 기준
@@ -70,6 +72,10 @@ protected:
 	// 이 무기를 나타내는 아이템 (드롭, 가치 계산용)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<UTPSItemData> ItemData;
+
+	// 이 무기를 들었을 때 캐릭터가 쓰는 애니메이션 세트 (무기 타입 공용, 타입 부모 BP에서 지정)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	ETPSAmmoType AmmoType = ETPSAmmoType::Rifle;
