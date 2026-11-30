@@ -333,18 +333,18 @@ void ATPSPlayerCharacter::RefreshCombatState()
 	}
 }
 
-// 실제로 달리는 중인지 (UpdateMoveSpeed와 같은 조건)
-
 /**
  * 실제로 달리는 중인지 검사 (UpdateMoveSpeed, GetMoveState가 사용)
  *	- 조준/사격 키를 누르고 있으면 달리기가 양보 -> 키를 누르는 순간 Default 상태가 되어 규칙상 조준/사격 가능
  *	- 누름 상태는 본인 컴퓨터만 알고, 서버/다른 플레이어는 복제된 실제 상태(AimStage, bIsFiring)로 판정
+ *	- 상체 동작(재장전 등) 중에는 달리지 않음 (동작이 달리기보다 우선)
  */
 bool ATPSPlayerCharacter::IsSprintActive() const
 {
 	const bool bCombatInput = bADSHeld || bFireHeld || IsADS() || bIsFiring;
+	const bool bInAction    = GetActionState() != ETPSActionState::None;
 
-	return bIsSprinting && !bCombatInput && IsMovingForward();
+	return bIsSprinting && !bCombatInput && !bInAction && IsMovingForward();
 }
 
 // 이동 상태 (우선순위: 공통 상태(공중) > 달리기 > 기본)

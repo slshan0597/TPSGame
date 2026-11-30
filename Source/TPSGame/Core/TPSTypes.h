@@ -113,3 +113,16 @@ struct FTPSActionRules
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanADS	 = true;
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanFire = true;
 };
+
+
+/**
+ * 상체 동작 (조준 단계 대신 상체를 차지하는 동작, 하나만 선택됨)
+ *	- 동작 중에는 조준/사격/상체 보정 불가, 달리기보다 우선
+ *	- 줍기(Pickup), 무기 교체(Swap)는 추후 값 추가
+ */
+UENUM(BlueprintType)
+enum class ETPSActionState : uint8
+{
+	None,
+	Reloading
+};

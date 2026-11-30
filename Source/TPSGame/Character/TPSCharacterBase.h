@@ -41,6 +41,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	ATPSWeapon* GetWeapon() const { return CurrentWeapon; }
 
+	// 무기를 들고 있는지 (무장 해제 = 무기 없음, 무기 넣기 기능은 추후 개발)
+	UFUNCTION(BlueprintPure, Category = "Combat") bool IsArmed() const;
+
+	// 현재 상체 동작 (무기 상태에서 계산)
+	UFUNCTION(BlueprintPure, Category = "Combat") ETPSActionState GetActionState() const;
+
 	// 현재 이동 상태 (자식 클래스에서 상태를 덧붙임)
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	virtual ETPSMoveState GetMoveState() const;
@@ -79,6 +85,9 @@ protected:
 
 	// 현재 상태의 규칙
 	const FTPSActionRules& GetCurrentRules() const;
+
+	// 조준 단계에서 쓸 수 있는 공통 조건 (살아 있음 + 무장 + 동작 없음)
+	bool IsUpperBodyFree() const;
 
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<ATPSWeapon> CurrentWeapon;

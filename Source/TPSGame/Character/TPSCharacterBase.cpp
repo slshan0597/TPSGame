@@ -157,10 +157,31 @@ const FTPSActionRules& ATPSCharacterBase::GetCurrentRules() const
 
 bool ATPSCharacterBase::CanADSNow() const
 {
-	return !IsDead() && GetCurrentRules().bCanADS;
+	return IsUpperBodyFree() && GetCurrentRules().bCanADS;
 }
 
 bool ATPSCharacterBase::CanFireNow() const
 {
-	return !IsDead() && GetCurrentRules().bCanFire;
+	return IsUpperBodyFree() && GetCurrentRules().bCanFire;
+}
+
+/**
+ * 무장 여부와 상체 동작
+ *	- 재장전	: 무기의 재장전 상태 (서버에서 정하고 모두에게 복제됨)
+ */
+bool ATPSCharacterBase::IsArmed() const
+{
+	return CurrentWeapon != nullptr;
+}
+
+ETPSActionState ATPSCharacterBase::GetActionState() const
+{
+	if (CurrentWeapon && CurrentWeapon->IsReloading()) return ETPSActionState::Reloading;
+
+	return ETPSActionState::None;
+}
+
+bool ATPSCharacterBase::IsUpperBodyFree() const
+{
+	return !IsDead() && IsArmed() && GetActionState() == ETPSActionState::None;
 }
