@@ -103,7 +103,7 @@ enum class ETPSMoveState : uint8
 /**
  * 이동 상태별 행동 규칙
  *	- 그 상태에서 "가능한 것"만 정의 (상태 전환 우선순위는 입력 쪽에서 처리, ex_ 조준/사격 키를 누르면 달리기가 양보)
- *	- 상체 보전(AO 상하, 총구 보정)은 사격 가능 상태를 따름
+ *	- 상체 보정(AO 상하, 총구 보정)은 사격 가능 상태를 따름
  */
 USTRUCT(BlueprintType)
 struct FTPSActionRules

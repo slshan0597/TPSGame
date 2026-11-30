@@ -142,12 +142,16 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 	{
 		const UTPSInventoryComponent* Inventory = Player->GetInventory();
 		const int32					  Reserve   = Inventory ? Inventory->GetAmmo(Weapon->GetAmmoType()) : 0;
-		const FString				  AmmoText  = Weapon->IsReloading()
-			? FString(TEXT("RELOADING..."))
-			: FString::Printf(TEXT("%d / %d  %s"), Weapon->GetCurrentAmmo(), Reserve, TPSAmmoTypeName(Weapon->GetAmmoType()));
+		const FString				  AmmoText  = FString::Printf(TEXT("%d / %d  %s"), Weapon->GetCurrentAmmo(), Reserve, TPSAmmoTypeName(Weapon->GetAmmoType()));
 
 		// 화면 오른쪽 아래에 노란색으로 그림
 		// X를 "화면 너비 - 340"으로 정해서, 화면 크기가 달라도 오른쪽 가장자리에서 일정한 위치에 표시
 		DrawText(AmmoText, FLinearColor::Yellow, Canvas->ClipX - 340.f, Bottom, Font, 1.5f);
+
+		// 재장전 중이면 화면 가운데와 아래쪽 사이(세로 75%)에 따로 표시
+		if (Player->GetActionState() == ETPSActionState::Reloading)
+		{
+			DrawCenteredText(TEXT("RELOADING..."), FLinearColor::Yellow, Canvas->ClipY * 0.6f, Font, 1.5f);
+		}
 	}
 }
