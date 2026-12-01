@@ -72,9 +72,10 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 }
 
 /**
- * 점프 값 (공중일 때만 계산, 땅에 있으면 0)
- *	- 'TimeToJumpApex'	: 올라가는 속도 / 중력 = 최고점까지 남은 시간 (내려가는 중이면 0)
- *	- 'GroundDistance'	: 캡슐을 아래로 쓸어서(Sweep) 처음 닿는 곳까지 이동한 거리 = 캡슐 바닥 ~ 땅
+ * 점프 값 (공중일 때만 계산)
+ *	- 'TimeToJumpApex'		: 올라가는 속도 / 중력 = 최고점까지 남은 시간 (내려가는 중이면 0), 땅에 있으면 0
+ *	- 'GroundDistance'		: 캡슐을 아래로 쓸어서(Sweep) 처음 닿는 곳까지 이동한 거리 = 캡슐 바닥 ~ 땅, 땅에 있으면 0
+ *	- 'LandRecoveryAlpha'	: 내려가는 속도 / 최대 속도, 땅에서는 갱신하지 않아 마지막 공중 프레임(착지 순간)의 값이 남음
  */
 void UTPSCharacterAnimInstance::UpdateJump()
 {
@@ -82,6 +83,9 @@ void UTPSCharacterAnimInstance::UpdateJump()
 	GroundDistance = 0.f;
 
 	if (!bIsFalling) return;
+
+	// 올라가는 중이면 0 (턱 위로 올라서며 착지하면 충격 없음)
+	LandRecoveryAlpha = FMath::Clamp(-Velocity.Z / LandRecoveryMaxFallSpeed, 0.f, 1.f);
 
 	const float GravityZ = MovementComponent->GetGravityZ();	// 중력 배율 포함, 음수
 
