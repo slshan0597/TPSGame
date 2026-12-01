@@ -32,7 +32,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Aim") TObjectPtr<UAimOffsetBlendSpace> ADSAimOffset;		// 조준 AO
 
 	// 점프
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpStart;		// 점프 시작
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpStart;		// 점프 시작 (도약 순간)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpStartLoop;	// 상승 중 반복
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpApex;		// 최고점
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpFallLoop;	// 낙하 반복
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpLand;		// 착지
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpLand;		// 착지 (땅에 닿기 전에 재생, GroundDistance 커브로 거리 맞추기)
 };

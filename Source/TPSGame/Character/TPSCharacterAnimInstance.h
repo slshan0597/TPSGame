@@ -36,6 +36,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
 
+	// 점프 (공중 상태 전환, 착지 거리 맞추기 입력, 땅에 있으면 0)
+	UPROPERTY(BlueprintReadOnly, Category = "Jump") float TimeToJumpApex = 0.f;	// 최고점까지 남은 시간 (올라가는 중일 때만)
+	UPROPERTY(BlueprintReadOnly, Category = "Jump") float GroundDistance = 0.f;	// 캡슐 바닥 ~ 땅까지 거리
+
 	// 조준 (AO 입력, 상체 자세 가중치)
 	//	- ADSAlpha는 비조준(Hipfire)이 아닐 때 1 (정조준(Scope)도 ADS 자세 공용)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
@@ -49,6 +53,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed = 10.f;				// AO 상하 각도가 목표를 따라가는 속도
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed	 = 10.f;				// 상체 자세 가중치가 0-1로 바뀌는 속도
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName			 = TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance	 = 1000.f;				// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
 
 	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
@@ -59,6 +64,7 @@ private:
 
 	void UpdateAnimSet();
 	void UpdateMovement();
+	void UpdateJump();
 	void UpdateAimPitch(float DeltaSeconds);
 
 	// 조준 자세 가중치 갱신

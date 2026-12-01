@@ -9,6 +9,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "KismetAnimationLibrary.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
 
 void UTPSCharacterAnimInstance::NativeInitializeAnimation()
 {
@@ -30,6 +32,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	UpdateAnimSet();
 	UpdateMovement();
+	UpdateJump();
 	UpdateAimPitch(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
 }
@@ -39,7 +42,6 @@ void UTPSCharacterAnimInstance::CacheReferences()
 	Character		  = Cast<ACharacter>(TryGetPawnOwner());
 	MovementComponent = Character ? Character->GetCharacterMovement() : nullptr;
 }
-
 
 /**
  * 애니메이션 세트 선택
@@ -67,6 +69,40 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero();
 	bIsFalling  = MovementComponent->IsFalling();
 	Direction   = UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
+}
+
+/**
+ * 점프 값 (공중일 때만 계산, 땅에 있으면 0)
+ *	- 'TimeToJumpApex'	: 올라가는 속도 / 중력 = 최고점까지 남은 시간 (내려가는 중이면 0)
+ *	- 'GroundDistance'	: 캡슐을 아래로 쓸어서(Sweep) 처음 닿는 곳까지 이동한 거리 = 캡슐 바닥 ~ 땅
+ */
+void UTPSCharacterAnimInstance::UpdateJump()
+{
+	TimeToJumpApex = 0.f;
+	GroundDistance = 0.f;
+
+	if (!bIsFalling) return;
+
+	const float GravityZ = MovementComponent->GetGravityZ();	// 중력 배율 포함, 음수
+
+	if (Velocity.Z > 0.f && GravityZ < 0.f) TimeToJumpApex = Velocity.Z / -GravityZ;
+
+	const UCapsuleComponent* Capsule = Character->GetCapsuleComponent();
+	const FVector			 Start	 = Character->GetActorLocation();
+	const FVector			 End	 = Start - FVector(0.f, 0.f, GroundTraceDistance);
+
+	FCollisionQueryParams	 QueryParams(TEXT("TPSGroundDistance"), false, Character);
+	FCollisionResponseParams ResponseParams;
+
+	// 캡슐의 충돌 채널과 응답 설정을 그대로 가져옴 -> 캐릭터가 실제로 착지할 수 있는 바닥만 잡힘, Character를 넘겨서 자기 자신은 제외함
+	Capsule->InitSweepCollisionParams(QueryParams, ResponseParams);
+
+	FHitResult Hit;
+	const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Start, End, Capsule->GetComponentQuat(), Capsule->GetCollisionObjectType(),
+		Capsule->GetCollisionShape(), QueryParams, ResponseParams);
+
+	// 캡슐이 출발점에서 닿을 때까지 이동한 거리이므로, 곧 캡슐 바닥과 땅 사이 간격, 1000 안에 땅이 없으면 1000을 사용
+	GroundDistance = bHit ? Hit.Distance : GroundTraceDistance;
 }
 
 /**
