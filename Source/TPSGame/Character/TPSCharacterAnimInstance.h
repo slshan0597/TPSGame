@@ -41,6 +41,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Jump") float GroundDistance	= 0.f;	// 캡슐 바닥 ~ 땅까지 거리
 	UPROPERTY(BlueprintReadOnly, Category = "Jump") float LandRecoveryAlpha = 0.f;	// 착지 충격 세기 (공중에서 내려가는 속도로 갱신, 땅에서는 착지 순간 값 유지, 0 ~ 1)
 
+	// 회전 (서 있을 때 발은 제자리, 상체만 카메라 쪽, 움직이면 0으로 돌아옴)
+	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float RootYawOffset = 0.f;	// 루트 뼈를 캐릭터 회전 반대로 돌린 각도 (발이 제자리에 남은 만큼)
+	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float AimYaw		= 0.f;	// 상체가 하체보다 더 돈 각도 = -RootYawOffset (AO Yaw 입력)
+
 	// 조준 (AO 입력, 상체 자세 가중치)
 	//	- ADSAlpha는 비조준(Hipfire)이 아닐 때 1 (정조준(Scope)도 ADS 자세 공용)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
@@ -50,12 +54,14 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Animation") TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
 
 	// 조절 값
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold		  = 0.01f;				// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed  = 10.f;				// AO 상하 각도가 목표를 따라가는 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed	  = 10.f;				// 상체 자세 가중치가 0-1로 바뀌는 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName			  = TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance	  = 1000.f;				// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float LandRecoveryMaxFallSpeed = 1500.f;				// 이 속도 이상으로 떨어지면 착지 충격 100% (평지 점프 약 848)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold			= 0.01f;				// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed	= 10.f;					// AO 상하 각도가 목표를 따라가는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed		= 10.f;					// 상체 자세 가중치가 0-1로 바뀌는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName				= TEXT("spine_05");		// 조준 방향을 재는 가슴 뼈 (마네킹)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance		= 1000.f;				// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float LandRecoveryMaxFallSpeed	= 1500.f;				// 이 속도 이상으로 떨어지면 착지 충격 100% (평지 점프 약 848)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetLimit			= 90.f;					// 발을 제자리에 둘 수 있는 최대 각도 (AO 좌우 샘플 ±90), 넘으면 발이 끌려감
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetBlendOutSpeed = 10.f;					// 움직이거나 공중에 뜨면 하체가 몸 방향으로 돌아오는 속도
 
 	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
@@ -67,8 +73,11 @@ private:
 	void UpdateAnimSet();
 	void UpdateMovement();
 	void UpdateJump();
+	void UpdateRootYawOffset(float DeltaSeconds);
 	void UpdateAimPitch(float DeltaSeconds);
 
 	// 조준 자세 가중치 갱신
 	void UpdateADSAlpha(float DeltaSeconds);
+
+	float LastActorYaw = 0.f;	// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
 };

@@ -33,6 +33,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateAnimSet();
 	UpdateMovement();
 	UpdateJump();
+	UpdateRootYawOffset(DeltaSeconds);
 	UpdateAimPitch(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
 }
@@ -41,6 +42,9 @@ void UTPSCharacterAnimInstance::CacheReferences()
 {
 	Character		  = Cast<ACharacter>(TryGetPawnOwner());
 	MovementComponent = Character ? Character->GetCharacterMovement() : nullptr;
+
+	// 처음 찾은 프레임의 방향을 기준으로 (첫 업데이트에서 큰 회전으로 계산되지 않게)
+	if (Character) LastActorYaw = Character->GetActorRotation().Yaw;
 }
 
 /**
@@ -107,6 +111,26 @@ void UTPSCharacterAnimInstance::UpdateJump()
 
 	// 캡슐이 출발점에서 닿을 때까지 이동한 거리이므로, 곧 캡슐 바닥과 땅 사이 간격, 1000 안에 땅이 없으면 1000을 사용
 	GroundDistance = bHit ? Hit.Distance : GroundTraceDistance;
+}
+
+/**
+ * 루트 회전 보정 (서 있을 때 발 고정)
+ *	- 서 있음			: 캐릭터가 돈 만큼 루트를 반대로 돌림 -> 화면에서 발은 제자리, 상체는 AO Yaw로 카메라 쪽
+ *	- 이동/공중			: 0으로 되돌림 -> 하체가 몸 방향으로 정렬
+ *	- 'NormalizeAxis'	: -180 ~ 180으로 정리 (179 -> -179로 넘어갈 때 358도로 계산되지 않게)
+ */
+void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
+{
+	const float ActorYaw = Character->GetActorRotation().Yaw;
+	const float YawDelta = FRotator::NormalizeAxis(ActorYaw - LastActorYaw);
+
+	LastActorYaw = ActorYaw;
+
+	if (!bShouldMove && !bIsFalling) RootYawOffset = FRotator::NormalizeAxis(RootYawOffset - YawDelta);
+	else							 RootYawOffset = FMath::FInterpTo(RootYawOffset, 0.f, DeltaSeconds, RootYawOffsetBlendOutSpeed);
+
+	RootYawOffset = FMath::Clamp(RootYawOffset, -RootYawOffsetLimit, RootYawOffsetLimit);
+	AimYaw		  = -RootYawOffset;
 }
 
 /**
