@@ -39,6 +39,9 @@ public:
 	// 실제로 달리는 중인지 (달리기 키 + 조준/사격 키·상태 아님 + 앞으로 이동)
 	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprintActive() const;
 
+	// 걷기 최고 속도 (HUD 임시 처리용: 달리기 판정인데 실제 속도가 이보다 느린지 확인)
+	float GetDefaultWalkSpeed() const { return DefaultWalkSpeed; }
+
 	// 플레이어 전용 상태(달리기)를 덧붙임
 	virtual ETPSMoveState GetMoveState() const override;
 
@@ -106,6 +109,9 @@ private:
 	// 앞쪽(+/- SprintMaxAngle)으로 이동 입력 중인지 확인
 	bool IsMovingForward() const;
 
+	// 자동 재장전 (사격 가능 + 탄창 0 + 예비 탄약 있음이 충족되는 순간 시도)
+	void TryAutoReload();
+
 	UFUNCTION(Server, Reliable)
 	void ServerSetCombatState(ETPSAimStage NewAimStage, bool bFiring);
 
@@ -119,4 +125,7 @@ private:
 	// 버튼 누름 상태 (본인 컴퓨터 전용, 복제 안함)
 	bool bADSHeld  = false;
 	bool bFireHeld = false;
+
+	// 직전 프레임의 자동 재장전 조건 충족 여부 (충족되는 순간을 알기 위해, 본인 컴퓨터 전용)
+	bool bCouldAutoReload = false;
 };

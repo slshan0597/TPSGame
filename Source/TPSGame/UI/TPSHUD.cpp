@@ -54,14 +54,18 @@ void ATPSHUD::DrawCrosshair(float CenterX, float CenterY, bool bAiming)
 	DrawLine(CenterX,			  CenterY + Gap,	   CenterX,				CenterY + Gap + Len, Color, 2.f);	// 아래
 }
 
-// 총구 가림 표시
+// 총구 가림 표시 (사격 가능한 상태에서만)
 //	- Blocked	: 막힌 지점에 흰색 'O'
 //	- TooClose	: 막힌 지점에 빨간색 'X'
+//	- 달리기/공중/재장전 등 사격 불가 상태는 총을 내려 총구 방향이 조준과 무관하므로 표시하지 않음 (검사도 생략)
+//	- 임시: 달리기 판정이지만 실제 속도가 걷기 속도보다 느린 경우(벽에 막힘 등)는 표시 (달리기 판정이 입력 기준이라 생기는 문제, 판정 개선 시 제거)
 void ATPSHUD::DrawMuzzleBlockMarker(ATPSPlayerCharacter* Player)
 {
 	const ATPSWeapon* Weapon = Player->GetWeapon();
 
-	if (!Weapon) return;
+	const bool bSlowSprint = Player->IsSprintActive() && Player->GetVelocity().Size2D() < Player->GetDefaultWalkSpeed();	// 임시
+
+	if (!Weapon || !(Player->CanFireNow() || bSlowSprint)) return;
 
 	FVector					   BlockPoint;
 	const ETPSMuzzleBlockState State = Weapon->GetMuzzleBlockState(BlockPoint);

@@ -15,6 +15,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
+#include "Weapon/TPSWeapon.h"
 
 ATPSPlayerCharacter::ATPSPlayerCharacter()
 {
@@ -160,6 +161,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 상태가 바뀌면(점프/착지 등) 조준/사격 상태를 맞춤
 	RefreshCombatState();
 
+	// 자동 재장전 조건이 충족되는 순간 재장전
+	TryAutoReload();
+
 	// 조준 시 카메라 줌 보간 (본인 화면에서만)
 	const float TargetArm = IsADS() ? ADSArmLength : DefaultArmLength;
 	const float TargetFOV = IsADS() ? ADSFOV : DefaultFOV;
@@ -294,22 +298,6 @@ void ATPSPlayerCharacter::UpdateMoveSpeed()
 }
 
 /**
- * 이동 입력 방향이 캐릭터 정면 기준인지 검사
- *	- 'GetCurrentAcceleration'	: 지금 들어온 이동 입력 방향 (서버도 클라이언트 이동 정보로 알고 있음)
- *	- 두 방향의 내적(Dot) = cos(사이 각), cos 값이 클 수록 각도가 작음
- */
-bool ATPSPlayerCharacter::IsMovingForward() const
-{
-	const FVector InputDir = GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
-
-	if (InputDir.IsNearlyZero()) return false;
-
-	const float CosAngle = FVector::DotProduct(InputDir, GetActorForwardVector().GetSafeNormal2D());
-
-	return CosAngle >= FMath::Cos(FMath::DegreesToRadians(SprintMaxAngle));
-}
-
-/**
  * 조준/사격 상태 갱신
  *	- 실제 상태 = 누름 상태 && 현재 상태 규칙상 가능
  *	- 점프하면 자동으로 조준 해제 + 사격 중지, 착지 후 버튼을 계속 누르고 있으면 자동 복귀
@@ -331,6 +319,46 @@ void ATPSPlayerCharacter::RefreshCombatState()
 		if (bWantFire) StartFire();
 		else		   StopFire();
 	}
+}
+
+/**
+ * 자동 재장전 (본인 화면에서만, Tick)
+ *	- 조건: 동작 시작 가능 + 탄창 0 + 예비 탄약 있음
+ *	- 동작 시작 가능 여부는 수동 재장전(Reload)과 같은 판정 -> 달리기 중에도 재장전이 우선 (재장전 중에는 달리기가 양보)
+ *	- 조건이 충족되는 순간에만 시도 (매 프레임 시도하면 서버 응답 전까지 요청이 반복됨)
+ *	- 예: 재장전 중 점프 후 착지, 줍기 등 다른 동작이 끝남, 탄약을 주움
+ *	- 쏘려고 할 때의 자동 재장전은 ATPSWeapon::LocalFire가 그대로 처리 (서버가 거절한 경우의 예비)
+ */
+void ATPSPlayerCharacter::TryAutoReload()
+{
+	const ATPSWeapon* Weapon = GetWeapon();
+
+	const bool bCanAutoReload = Weapon
+		&& CanStartActionNow()
+		&& Weapon->GetCurrentAmmo() <= 0
+		&& Weapon->HasReserveAmmo();
+
+	const bool bBecameAble = bCanAutoReload && !bCouldAutoReload;
+
+	bCouldAutoReload = bCanAutoReload;
+
+	if (bBecameAble) Reload();
+}
+
+/**
+ * 이동 입력 방향이 캐릭터 정면 기준인지 검사
+ *	- 'GetCurrentAcceleration'	: 지금 들어온 이동 입력 방향 (서버도 클라이언트 이동 정보로 알고 있음)
+ *	- 두 방향의 내적(Dot) = cos(사이 각), cos 값이 클 수록 각도가 작음
+ */
+bool ATPSPlayerCharacter::IsMovingForward() const
+{
+	const FVector InputDir = GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+
+	if (InputDir.IsNearlyZero()) return false;
+
+	const float CosAngle = FVector::DotProduct(InputDir, GetActorForwardVector().GetSafeNormal2D());
+
+	return CosAngle >= FMath::Cos(FMath::DegreesToRadians(SprintMaxAngle));
 }
 
 /**

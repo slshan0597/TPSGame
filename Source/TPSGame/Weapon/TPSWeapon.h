@@ -39,6 +39,9 @@ public:
 	// 바닥의 무기를 주웠을 때 장전된 탄 수 설정 (서버 전용)
 	void SetCurrentAmmo(int32 NewAmmo);
 
+	// 예비 탄약이 있는지 확인 (인벤토리가 본인에게 복제되므로 본인 화면에서도 사용 가능)
+	bool HasReserveAmmo() const;
+
 	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetCurrentAmmo()  const { return CurrentAmmo; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetMagazineSize() const { return MagazineSize; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") bool						  IsReloading()		const { return bReloading; }
@@ -106,7 +109,6 @@ private:
 	void StartReloadOnServer();
 	void FinishReload();
 
-	bool					HasReserveAmmo()	 const;		// 재정비할 예비 탄약이 있는지 확인
 	UTPSInventoryComponent* GetOwnerInventory()  const;
 	AController*			GetOwnerController() const;
 	FVector					GetMuzzleLocation()  const;
