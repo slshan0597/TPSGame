@@ -316,6 +316,12 @@ FVector ATPSWeapon::GetMuzzleLocation() const
 	return Mesh->DoesSocketExist(MuzzleSocketName) ? Mesh->GetSocketLocation(MuzzleSocketName) : GetActorLocation();
 }
 
+FVector ATPSWeapon::GetMuzzleDirection() const
+{
+	// 무기 규칙: 모든 총을 총구 +Y, 위 +Z로 통일해서 내보냄
+	return Mesh->GetRightVector();
+}
+
 /**
  * 공용 도우미
  */

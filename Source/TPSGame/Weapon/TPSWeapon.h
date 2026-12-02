@@ -62,6 +62,13 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
 	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint) const;
 
+
+	// 총구 위치/방향 (상체 조준 보정, 총구 가림 판정 공용)
+	//	- 위치: 'Muzzle' 소켓이 없으면 무기 액터 위치
+	//	- 방향: 무기 규칙상 총구 방향 = 메시의 +Y
+	FVector GetMuzzleLocation()	 const;
+	FVector GetMuzzleDirection() const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -111,7 +118,6 @@ private:
 
 	UTPSInventoryComponent* GetOwnerInventory()  const;
 	AController*			GetOwnerController() const;
-	FVector					GetMuzzleLocation()  const;
 
 	// 공용 도우미
 	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
