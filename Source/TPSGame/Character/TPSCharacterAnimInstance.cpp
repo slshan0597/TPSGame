@@ -188,6 +188,17 @@ bool UTPSCharacterAnimInstance::ShouldTurnInPlace() const
 }
 
 /**
+ * 제자리 회전 재생 속도
+ *	- 시작 각도에서 기본 속도, 한계에서 최대 속도, 그 사이는 비율대로
+ *	- 회전하며 하체가 따라잡으면 각도가 줄어 속도도 기본으로 돌아옴
+ */
+float UTPSCharacterAnimInstance::GetTurnInPlacePlayRate() const
+{
+	return FMath::GetMappedRangeValueClamped(FVector2f(TurnInPlaceStartAngle, RootYawOffsetLimit), FVector2f(TurnInPlacePlayRate, TurnInPlaceMaxPlayRate),
+		FMath::Abs(RootYawOffset));
+}
+
+/**
  * 위아래 조준 각도 (AO 입력)
  *	- 무기 있음	: 가슴 -> 조준점 방향의 위아래 각도, 사격 불가 상태(달리기·공중 등)면 0, 부드럽게 따라감
  *	- 무기 없음	: 카메라 각도 그대로 (조준 방향 - 캐릭터 방향의 Pitch)
