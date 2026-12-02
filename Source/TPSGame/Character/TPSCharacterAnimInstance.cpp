@@ -11,6 +11,7 @@
 #include "KismetAnimationLibrary.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
+#include "Character/TPSCharacterWeaponAnimSet.h"
 
 void UTPSCharacterAnimInstance::NativeInitializeAnimation()
 {
@@ -115,9 +116,10 @@ void UTPSCharacterAnimInstance::UpdateJump()
 
 /**
  * 루트 회전 보정 (서 있을 때 발 고정)
- *	- 서 있음			: 캐릭터가 돈 만큼 루트를 반대로 돌림 -> 화면에서 발은 제자리, 상체는 AO Yaw로 카메라 쪽
- *	- 이동/공중			: 0으로 되돌림 -> 하체가 몸 방향으로 정렬
- *	- 'NormalizeAxis'	: -180 ~ 180으로 정리 (179 -> -179로 넘어갈 때 358도로 계산되지 않게)
+ *	- 서 있음					: 캐릭터가 돈 만큼 루트를 반대로 돌림 -> 화면에서 발은 제자리, 상체는 AO Yaw로 카메라 쪽
+ *	- 이동/공중					: 0으로 되돌림 -> 하체가 몸 방향으로 정렬
+ *	- 회전 애니메이션 재생 중	: 커브가 줄어든 만큼 RootYawOffset도 줄어 하체가 발을 디디며 따라 돎 (ProcessTurnYawCurve)
+ *	- 'NormalizeAxis'			: -180 ~ 180으로 정리 (179 -> -179로 넘어갈 때 358도로 계산되지 않게)
  */
 void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
 {
@@ -126,11 +128,63 @@ void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
 
 	LastActorYaw = ActorYaw;
 
-	if (!bShouldMove && !bIsFalling) RootYawOffset = FRotator::NormalizeAxis(RootYawOffset - YawDelta);
-	else							 RootYawOffset = FMath::FInterpTo(RootYawOffset, 0.f, DeltaSeconds, RootYawOffsetBlendOutSpeed);
+	if (!bShouldMove && !bIsFalling)
+	{
+		RootYawOffset = FRotator::NormalizeAxis(RootYawOffset - YawDelta);
+
+		ProcessTurnYawCurve();
+	}
+	else RootYawOffset = FMath::FInterpTo(RootYawOffset, 0.f, DeltaSeconds, RootYawOffsetBlendOutSpeed);
 
 	RootYawOffset = FMath::Clamp(RootYawOffset, -RootYawOffsetLimit, RootYawOffsetLimit);
 	AimYaw		  = -RootYawOffset;
+}
+
+/**
+ * 제자리 회전 애니메이션이 돈 만큼 하체를 따라 돌림
+ *	- 회전 애니메이션은 루트가 잠겨 있어 발 디딤만 보여 주고, 실제 회전은 RootYawOffset을 줄여서 함
+ *	- 'TurnYawWeight'		: 회전 구간 1, 마무리 구간과 다른 애니메이션은 0 (현재 회전 애니메이션의 가중치)
+ *	- 'RemainingTurnYaw'	: 남은 회전량, 가중치로 나눠 블렌드 중에도 원래 값으로 계산
+ *	- 이전 프레임 대비 줄어든 양만큼 RootYawOffset에서 뺌 (첫 프레임은 기준만 저장)
+ */
+void UTPSCharacterAnimInstance::ProcessTurnYawCurve()
+{
+	const float TurnYawWeight = GetCurveValue(TEXT("TurnYawWeight"));
+
+	if (FMath::IsNearlyZero(TurnYawWeight))
+	{
+		PreviousRemainingTurnYaw = 0.f;
+
+		return;
+	}
+
+	const float RemainingTurnYaw = GetCurveValue(TEXT("RemainingTurnYaw")) / TurnYawWeight;
+
+	if (PreviousRemainingTurnYaw != 0.f) RootYawOffset -= RemainingTurnYaw - PreviousRemainingTurnYaw;
+
+	PreviousRemainingTurnYaw = RemainingTurnYaw;
+}
+
+/**
+ * 제자리 회전 애니메이션 선택
+ *	- RootYawOffset > 0	: 몸이 왼쪽으로 돌아 하체가 오른쪽에 남음 -> 왼쪽으로 돎
+ *	- RootYawOffset < 0	: 몸이 오른쪽으로 돌아 하체가 왼쪽에 남음 -> 오른쪽으로 돎
+ */
+UAnimSequence* UTPSCharacterAnimInstance::SelectTurnInPlaceAnim() const
+{
+	if (!AnimSet) return nullptr;
+
+	return RootYawOffset > 0.f ? AnimSet->TurnLeft90.Get() : AnimSet->TurnRight90.Get();
+}
+
+/**
+ * 제자리 회전 시작 조건
+ *	- Idle -> Turn In Place 전환, 그리고 회전 중 다음 회전을 이어서 시작할 때 사용
+ *	- 'PreviousRemainingTurnYaw == 0'	: 회전 구간이 아님 (회전 애니메이션이 없거나 마무리 동작 중)
+ */
+bool UTPSCharacterAnimInstance::ShouldTurnInPlace() const
+{
+	return FMath::Abs(RootYawOffset) > TurnInPlaceStartAngle && PreviousRemainingTurnYaw == 0.f;
 }
 
 /**

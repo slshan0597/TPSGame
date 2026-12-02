@@ -38,4 +38,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpFallLoop;			// 낙하 반복
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpLand;				// 착지 (땅에 닿기 전에 재생, GroundDistance 커브로 거리 맞추기)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Jump") TObjectPtr<UAnimSequence> JumpRecoveryAdditive;	// 착지 직후 지금 자세 위에 더하는 충격 (Additive)
+
+	// 제자리 회전 (루트 잠금 + RemainingTurnYaw / TurnYawWeight 커브)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation") TObjectPtr<UAnimSequence> TurnLeft90;		// 하체가 왼쪽으로 90도 따라 돎
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation") TObjectPtr<UAnimSequence> TurnRight90;	// 하체가 오른쪽으로 90도 따라 돎
 };

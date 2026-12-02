@@ -9,6 +9,7 @@
 class ACharacter;
 class UCharacterMovementComponent;
 class UTPSCharacterWeaponAnimSet;
+class UAnimSequence;
 
 /**
  * 마네킹(애니메이션 원본) ABP의 부모 클래스
@@ -54,17 +55,26 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Animation") TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
 
 	// 조절 값
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold			= 0.01f;				// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed	= 10.f;					// AO 상하 각도가 목표를 따라가는 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed		= 10.f;					// 상체 자세 가중치가 0-1로 바뀌는 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName				= TEXT("spine_05");		// 조준 방향을 재는 가슴 뼈 (마네킹)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance		= 1000.f;				// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float LandRecoveryMaxFallSpeed	= 1500.f;				// 이 속도 이상으로 떨어지면 착지 충격 100% (평지 점프 약 848)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetLimit			= 90.f;					// 발을 제자리에 둘 수 있는 최대 각도 (AO 좌우 샘플 ±90), 넘으면 발이 끌려감
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetBlendOutSpeed = 10.f;					// 움직이거나 공중에 뜨면 하체가 몸 방향으로 돌아오는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold			= 0.01f;			// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed	= 10.f;				// AO 상하 각도가 목표를 따라가는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed		= 10.f;				// 상체 자세 가중치가 0-1로 바뀌는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName				= TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance		= 1000.f;			// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float LandRecoveryMaxFallSpeed	= 1500.f;			// 이 속도 이상으로 떨어지면 착지 충격 100% (평지 점프 약 848)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetLimit			= 90.f;				// 발을 제자리에 둘 수 있는 최대 각도 (AO 좌우 샘플 ±90), 넘으면 발이 끌려감
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetBlendOutSpeed = 10.f;				// 움직이거나 공중에 뜨면 하체가 몸 방향으로 돌아오는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceStartAngle		= 60.f;				// 서 있을 때 하체가 이만큼 뒤처지면 제자리 회전 시작 (RootYawOffsetLimit보다 작게)
 
 	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
+
+	// 제자리 회전 애니메이션 선택 (Turn In Place 상태에 들어갈 때 ABP가 호출, 하체가 남아 있는 쪽으로 돎)
+	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
+	UAnimSequence* SelectTurnInPlaceAnim() const;
+
+	// 제자리 회전을 (다시) 시작할지 (하체가 시작 각도보다 뒤처졌고, 지금 회전 구간이 아님)
+	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
+	bool ShouldTurnInPlace() const;
 
 private:
 	// 캐릭터/무브먼트 컴포넌트 참조 가져오기
@@ -74,10 +84,12 @@ private:
 	void UpdateMovement();
 	void UpdateJump();
 	void UpdateRootYawOffset(float DeltaSeconds);
+	void ProcessTurnYawCurve();
 	void UpdateAimPitch(float DeltaSeconds);
 
 	// 조준 자세 가중치 갱신
 	void UpdateADSAlpha(float DeltaSeconds);
 
-	float LastActorYaw = 0.f;	// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
+	float LastActorYaw			   = 0.f;	// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
+	float PreviousRemainingTurnYaw = 0.f;	// 이전 프레임의 남은 회전량 (회전 애니메이션이 이번 프레임에 돈 각도 계산용, 회전 중이 아니면 0)
 };
