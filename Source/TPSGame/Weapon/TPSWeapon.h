@@ -56,6 +56,9 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
 	FVector GetAimPoint() const;
 
+	// 조준 시점 (위치 + 방향), GetAimPoint의 트레이스 기준과 같음 (캐릭터 AO의 부드러운 조준도 사용)
+	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
+
 	// 총구 가림 상태 (HUD 표시, 사격 제한 공용)
 	//	- Blocked / TooClose면 막힌 위치를 OutBlockPoint로 반환
 	//	- 호출할 때마다 트레이스 최대 3번 (조준점 + 총신 + 총구)

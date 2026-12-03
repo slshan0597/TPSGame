@@ -23,21 +23,16 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 
 	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);		// 캐릭터 충돌 캡슐의 크기 (반지름: 42cm, 절반 높이: 96cm (전체 약 1.9m))
 
-	// 컨트롤러 회전은 카메라에만 적용
+	// 캐릭터(캡슐)는 카메라 좌우 방향으로 즉시 회전 (사격·판정 기준)
+	//	- 화면의 하체는 애님 인스턴스가 부드럽게 따라 돌림 (RootYawOffset), 상체는 부드러운 조준을 따라감 (AO)
 	bUseControllerRotationPitch = false;	// 위/아래 기울기
-	bUseControllerRotationYaw   = false;	// 좌/우 회전
-	bUseControllerRotationRoll  = false;	// 옆으로 기울기
+	bUseControllerRotationYaw	= true;		// 좌/우 회전 (컨트롤러 Yaw를 그대로 적용)
+	bUseControllerRotationRoll	= false;	// 옆으로 기울기
 
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 
-	//MoveComp->bOrientRotationToMovement = true;							// 캐릭터가 움직이는 방향을 바라보도록 자동으로 회전
-
-	// 캐릭터는 항상 카메라(컨트롤러) 방향을 바라보도록 설정 (배틀그라운드 방식)
-	//	- 'bUseControllerDesiredRotation'	: 카메라 방향으로 'RotationRate' 속도로 따라서 회전 (즉시 고정보다 부드럽게 회전)
-	//	- 회전 속도는 "BP의 Character Movement -> Rotation Rate(Z)"에서 조정
-	MoveComp->bOrientRotationToMovement		= false;
-	MoveComp->bUseControllerDesiredRotation = true;
-	MoveComp->RotationRate					= FRotator(0.f, 900.f, 0.f);	// 회전 속도
+	MoveComp->bOrientRotationToMovement		= false;	// 이동 방향으로 자동 회전 안 함
+	MoveComp->bUseControllerDesiredRotation = false;	// 회전은 위의 컨트롤러 Yaw가 맡음
 	MoveComp->MaxWalkSpeed					= DefaultWalkSpeed;
 
 	// CreateDefaultSubobject	: 생성자에서 컴포넌트를 만들 때 쓰는 언리얼 전용 함수

@@ -7,6 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
+#include "Character/TPSCharacterAnimInstance.h"
 
 void UTPSCharacterRetargetAnimInstance::NativeInitializeAnimation()
 {
@@ -62,11 +63,16 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 	if (SpineAlpha > 0.f)
 	{
 		// 2. 컴포넌트 공간 값 (직전 프레임 최종 자세 기준)
+		//	- 목표: 마네킹 ABP의 부드러운 조준점 (AO와 같은 목표 -> AO 지연을 메우지 않아 반동 없음), 없으면 실제 조준점
+		FVector AimPointWorld;
+
+		if (!GetSourceSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimPoint();
+
 		const FTransform& CompTM	= MeshComp->GetComponentTransform();
 		const FVector	  Chest		= CompTM.InverseTransformPosition(MeshComp->GetSocketLocation(SpinePivotBoneName));
 		const FVector	  Muzzle	= CompTM.InverseTransformPosition(Weapon->GetMuzzleLocation());
 		const FVector	  MuzzleDir = CompTM.InverseTransformVectorNoScale(Weapon->GetMuzzleDirection()).GetSafeNormal();
-		const FVector	  AimPoint  = CompTM.InverseTransformPosition(Weapon->GetAimPoint());
+		const FVector	  AimPoint  = CompTM.InverseTransformPosition(AimPointWorld);
 		const FVector	  BodyRight = CompTM.InverseTransformVectorNoScale(Character->GetActorRightVector()).GetSafeNormal();
 
 		// 3. 직전 보정을 되돌린 "보정 전" 총 방향과 가슴 -> 총구 벡터
@@ -180,4 +186,22 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 		GEngine->AddOnScreenDebugMessage(7001, 0.f, FColor::Yellow,
 			FString::Printf(TEXT("LeftHandGripRotation  P=%.2f  Y=%.2f  R=%.2f"), Captured.Pitch, Captured.Yaw, Captured.Roll));
 	}
+}
+
+/**
+ * 마네킹 ABP의 부드러운 조준점
+ *	- 마네킹(AnimSource)이 먼저 계산되므로(Tick 순서) 이번 프레임 값
+ *	- 마네킹 메시는 태그로 한 번 찾아 저장
+ */
+bool UTPSCharacterRetargetAnimInstance::GetSourceSmoothedAimPoint(FVector& OutAimPoint)
+{
+	if (!SourceAnimInstance.IsValid() && Character)
+	{
+		if (const USkeletalMeshComponent* SourceMesh = Character->FindComponentByTag<USkeletalMeshComponent>(SourceMeshTag))
+		{
+			SourceAnimInstance = Cast<UTPSCharacterAnimInstance>(SourceMesh->GetAnimInstance());
+		}
+	}
+
+	return SourceAnimInstance.IsValid() && SourceAnimInstance->GetSmoothedAimPoint(OutAimPoint);
 }

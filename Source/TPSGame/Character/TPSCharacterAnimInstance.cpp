@@ -35,7 +35,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateMovement();
 	UpdateJump();
 	UpdateRootYawOffset(DeltaSeconds);
-	UpdateAimPitch(DeltaSeconds);
+	UpdateAim(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
 }
 
@@ -46,6 +46,11 @@ void UTPSCharacterAnimInstance::CacheReferences()
 
 	// 처음 찾은 프레임의 방향을 기준으로 (첫 업데이트에서 큰 회전으로 계산되지 않게)
 	if (Character) LastActorYaw = Character->GetActorRotation().Yaw;
+
+	// 이 ABP를 쓰는 메시가 캐릭터 이동 다음에 Tick하도록 (같은 프레임의 회전·속도로 계산)
+	//	- 엔진은 캐릭터의 기본 메시(Mesh)에만 이 순서를 자동으로 걸어 줌, 숨은 마네킹(AnimSource)은 직접 걸어야 함
+	//	- 결과 순서: 캐릭터 이동 -> AnimSource -> Mesh(리타겟 ABP가 지정)
+	if (MovementComponent) GetSkelMeshComponent()->AddTickPrerequisiteComponent(MovementComponent);
 }
 
 /**
@@ -115,10 +120,10 @@ void UTPSCharacterAnimInstance::UpdateJump()
 }
 
 /**
- * 루트 회전 보정 (서 있을 때 발 고정)
- *	- 서 있음					: 캐릭터가 돈 만큼 루트를 반대로 돌림 -> 화면에서 발은 제자리, 상체는 AO Yaw로 카메라 쪽
- *	- 이동/공중					: 0으로 되돌림 -> 하체가 몸 방향으로 정렬
- *	- 회전 애니메이션 재생 중	: 커브가 줄어든 만큼 RootYawOffset도 줄어 하체가 발을 디디며 따라 돎 (ProcessTurnYawCurve)
+ * 루트 회전 보정 (화면에서 하체를 부드럽게 돌림)
+ *	- 캐릭터(캡슐)는 카메라 방향으로 즉시 회전 -> 루트는 항상 캐릭터가 돈 만큼 반대로 돌려 둠 (하체가 즉시 돌지 않음)
+ *	- 서 있음					: 그대로 유지 (발 고정), 뒤처짐이 크면 제자리 회전 애니메이션이 줄여 줌 (ProcessTurnYawCurve)
+ *	- 이동/공중					: 0으로 부드럽게 줄임 -> 하체가 빠르게 출발해 가까워질수록 느려지며 캐릭터 방향에 도착
  *	- 'NormalizeAxis'			: -180 ~ 180으로 정리 (179 -> -179로 넘어갈 때 358도로 계산되지 않게)
  */
 void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
@@ -126,18 +131,13 @@ void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
 	const float ActorYaw = Character->GetActorRotation().Yaw;
 	const float YawDelta = FRotator::NormalizeAxis(ActorYaw - LastActorYaw);
 
-	LastActorYaw = ActorYaw;
+	LastActorYaw  = ActorYaw;
+	RootYawOffset = FRotator::NormalizeAxis(RootYawOffset - YawDelta);
 
-	if (!bShouldMove && !bIsFalling)
-	{
-		RootYawOffset = FRotator::NormalizeAxis(RootYawOffset - YawDelta);
-
-		ProcessTurnYawCurve();
-	}
-	else RootYawOffset = FMath::FInterpTo(RootYawOffset, 0.f, DeltaSeconds, RootYawOffsetBlendOutSpeed);
+	if (!bShouldMove && !bIsFalling) ProcessTurnYawCurve();
+	else							 RootYawOffset = FMath::FInterpTo(RootYawOffset, 0.f, DeltaSeconds, RootYawOffsetBlendOutSpeed);
 
 	RootYawOffset = FMath::Clamp(RootYawOffset, -RootYawOffsetLimit, RootYawOffsetLimit);
-	AimYaw		  = -RootYawOffset;
 }
 
 /**
@@ -199,31 +199,72 @@ float UTPSCharacterAnimInstance::GetTurnInPlacePlayRate() const
 }
 
 /**
- * 위아래 조준 각도 (AO 입력)
- *	- 무기 있음	: 가슴 -> 조준점 방향의 위아래 각도, 사격 불가 상태(달리기·공중 등)면 0, 부드럽게 따라감
- *	- 무기 없음	: 카메라 각도 그대로 (조준 방향 - 캐릭터 방향의 Pitch)
+ * 조준 (AO 입력, 부드러운 조준점)
+ *	- 카메라 방향(상하·좌우)과 조준점 깊이를 부드럽게 따라가는 조준점을 하나 계산
+ *	  AO와 리타겟 ABP의 상체 보정이 같은 조준점을 봄 -> 상체 보정이 AO 지연을 메우지 않아 멈출 때 반동 없음
+ *	- 깊이는 1/거리로 보간: 총이 카메라 옆에 있어 생기는 조준 각도 차이가 1/거리에 비례 -> 장애물 <-> 먼 배경 전환 때 각도가 일정한 빠르기로 변함
+ *	  (거리 그대로 보간하면 먼 -> 가까운 전환은 끝에 몰려 느리고, 가까운 -> 먼 전환은 1프레임에 거의 다 이동)
+ *	- 상하: 가슴 -> 부드러운 조준점의 위아래 각도, 사격 불가 상태(달리기·공중 등)면 0 (켜고 끌 때만 서서히)
+ *	- 좌우: 발 고정분 되돌리기 + (부드러운 조준 Yaw - 캐릭터 Yaw)
+ *	        캐릭터는 카메라 방향으로 즉시 돌기 때문에 이 차이 = 조준이 부드럽게 늦게 따라오는 양
+ *	- 무기 없음: 카메라 각도 그대로
  */
-void UTPSCharacterAnimInstance::UpdateAimPitch(float DeltaSeconds)
+void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 {
 	const ATPSCharacterBase* TPSCharacter = Cast<ATPSCharacterBase>(Character);
 	const ATPSWeapon*		 Weapon		  = TPSCharacter ? TPSCharacter->GetWeapon() : nullptr;
 
 	if (!Weapon)
 	{
-		AimPitch = (Character->GetBaseAimRotation() - Character->GetActorRotation()).GetNormalized().Pitch;
+		bHasSmoothedAim = false;
+		AimPitch		= (Character->GetBaseAimRotation() - Character->GetActorRotation()).GetNormalized().Pitch;
+		AimYaw			= -RootYawOffset;
 
 		return;
 	}
 
-	// 가슴 -> 조준점 방향을 캐릭터 기준으로 바꾼 뒤, 위쪽 성분(Z)을 각도로
+	// 1. 조준 방향과 깊이를 부드럽게 따라감 (처음에는 바로 맞춤)
+	FVector ViewLocation;
+	FVector ViewDirection;
+
+	Weapon->GetAimView(ViewLocation, ViewDirection);
+
+	const FRotator ViewRotation  = ViewDirection.Rotation();
+	const float	   TargetInverse = 1.f / FMath::Max(FVector::Dist(ViewLocation, Weapon->GetAimPoint()), 1.f);
+
+	if (bHasSmoothedAim)
+	{
+		SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, AimRotationSmoothingSpeed);
+		InverseAimDistance  = FMath::FInterpTo(InverseAimDistance, TargetInverse, DeltaSeconds, AimPitchCorrectionSpeed);
+	}
+	else
+	{
+		SmoothedAimRotation = ViewRotation;
+		InverseAimDistance	= TargetInverse;
+		bHasSmoothedAim		= true;
+	}
+
+	SmoothedAimPoint = ViewLocation + SmoothedAimRotation.Vector() / InverseAimDistance;
+
+	// 2. 상하: 가슴 -> 부드러운 조준점 방향을 캐릭터 기준으로 바꾼 뒤, 위쪽 성분(Z)을 각도로
 	const FVector ChestLocation  = GetSkelMeshComponent()->GetSocketLocation(ChestBoneName);
-	const FVector AimDirection   = (Weapon->GetAimPoint() - ChestLocation).GetSafeNormal();
-	const FVector LocalDirection = Character->GetActorTransform().InverseTransformVectorNoScale(AimDirection);
+	const FVector LocalDirection = Character->GetActorTransform().InverseTransformVectorNoScale((SmoothedAimPoint - ChestLocation).GetSafeNormal());
+	const float	  RawPitch		 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f)));
 
-	const float TargetPitch = TPSCharacter->CanFireNow() ? FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f)))
-														 : 0.f;
+	AimPitchAlpha = FMath::FInterpTo(AimPitchAlpha, TPSCharacter->CanFireNow() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
+	AimPitch	  = RawPitch * AimPitchAlpha;
 
-	AimPitch = FMath::FInterpTo(AimPitch, TargetPitch, DeltaSeconds, AimPitchCorrectionSpeed);
+	// 3. 좌우: 발 고정분 + 부드러운 조준이 캐릭터보다 늦은 만큼
+	AimYaw = -RootYawOffset + FRotator::NormalizeAxis(SmoothedAimRotation.Yaw - Character->GetActorRotation().Yaw);
+}
+
+bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const
+{
+	if (!bHasSmoothedAim) return false;
+
+	OutAimPoint = SmoothedAimPoint;
+
+	return true;
 }
 
 /**

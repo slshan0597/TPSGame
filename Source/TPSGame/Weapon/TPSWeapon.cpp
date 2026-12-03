@@ -349,38 +349,52 @@ FCollisionQueryParams ATPSWeapon::MakeTraceParams(FName TraceTag) const
 	return Params;
 }
 
-/**
- * 조준점
- */
 // 조준점 계산 (블루프린트용)
 FVector ATPSWeapon::GetAimPoint() const
 {
+	// 들고 있는 캐릭터가 없으면 총구 방향(+Y)으로 사거리만큼 앞
+	if (!GetOwnerPawn()) return GetMuzzleLocation() + GetActorRightVector() * Range;
+
+	FVector ViewLocation;
+	FVector ViewDirection;
+
+	GetAimView(ViewLocation, ViewDirection);
+
+	return TraceAimPoint(ViewLocation, ViewDirection);
+}
+
+// 조준 시점 (GetAimPoint, 캐릭터 AO 공용)
+//	- 'IsLocallyControlled'	: 이 컴퓨터에서 조종 중인 캐릭터인지 (내 캐릭터 + 서버의 AI)
+//	- 'GetPlayerViewPoint'	: 플레이어는 카메라, AI는 눈 위치 + 포커스 방향 (LocalFire와 같은 기준)
+//	- 'GetPawnViewLocation'	: 캐릭터 눈 높이 위치
+//	- 'GetBaseAimRotation'	: 조준 각도, 다른 플레이어도 위아래 각도가 자동으로 복제됨
+void ATPSWeapon::GetAimView(FVector& OutLocation, FVector& OutDirection) const
+{
 	const APawn* OwnerPawn = GetOwnerPawn();
 
-	// 들고 있는 캐릭터가 없으면 총구 방향(+Y)으로 사거리만큼 앞
-	if (!OwnerPawn) return GetMuzzleLocation() + GetActorRightVector() * Range;
+	// 들고 있는 캐릭터가 없으면 총구 기준
+	if (!OwnerPawn)
+	{
+		OutLocation  = GetMuzzleLocation();
+		OutDirection = GetActorRightVector();
 
-	FVector  ViewLocation;
-	FRotator ViewRotation;
+		return;
+	}
 
-	// 시점 정하기
-	//	- 'IsLocallyControlled'	: 이 컴퓨터에서 조종 중인 캐릭터인지 (내 캐릭터 + 서버의 AI)
-	//	- 'GetPlayerViewPoint'	: 플레이어는 카메라, AI는 눈 위치 + 포커스 방향 (LocalFire와 같은 기준)
-	//	- 'GetPawnViewLocation'	: 캐릭터 눈 높이 위치
-	//	- 'GetBaseAimRotation'	: 조준 각도, 다른 플레이어도 위아래 각도가 자동으로 복제됨
 	AController* Controller = OwnerPawn->GetController();
+	FRotator	 ViewRotation;
 
 	if (OwnerPawn->IsLocallyControlled() && Controller)
 	{
-		Controller->GetPlayerViewPoint(ViewLocation, ViewRotation);
+		Controller->GetPlayerViewPoint(OutLocation, ViewRotation);
 	}
 	else
 	{
-		ViewLocation = OwnerPawn->GetPawnViewLocation();
+		OutLocation  = OwnerPawn->GetPawnViewLocation();
 		ViewRotation = OwnerPawn->GetBaseAimRotation();
 	}
 
-	return TraceAimPoint(ViewLocation, ViewRotation.Vector());
+	OutDirection = ViewRotation.Vector();
 }
 
 // 조준점 트레이스 (HandleShot, GetAimPoint 공용)

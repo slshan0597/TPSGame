@@ -42,9 +42,9 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Jump") float GroundDistance	= 0.f;	// 캡슐 바닥 ~ 땅까지 거리
 	UPROPERTY(BlueprintReadOnly, Category = "Jump") float LandRecoveryAlpha = 0.f;	// 착지 충격 세기 (공중에서 내려가는 속도로 갱신, 땅에서는 착지 순간 값 유지, 0 ~ 1)
 
-	// 회전 (서 있을 때 발은 제자리, 상체만 카메라 쪽, 움직이면 0으로 돌아옴)
-	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float RootYawOffset = 0.f;	// 루트 뼈를 캐릭터 회전 반대로 돌린 각도 (발이 제자리에 남은 만큼)
-	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float AimYaw		= 0.f;	// 상체가 하체보다 더 돈 각도 = -RootYawOffset (AO Yaw 입력)
+	// 회전 (캐릭터는 카메라 방향으로 즉시 회전, 화면의 하체는 루트를 반대로 돌려 두고 부드럽게 따라옴)
+	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float RootYawOffset = 0.f;	// 루트 뼈를 캐릭터 회전 반대로 돌린 각도 (하체가 아직 덜 돈 만큼)
+	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float AimYaw		= 0.f;	// AO Yaw 입력 = -RootYawOffset + (부드러운 조준 Yaw - 캐릭터 Yaw)
 
 	// 조준 (AO 입력, 상체 자세 가중치)
 	//	- ADSAlpha는 비조준(Hipfire)이 아닐 때 1 (정조준(Scope)도 ADS 자세 공용)
@@ -56,7 +56,8 @@ protected:
 
 	// 조절 값
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold			= 0.01f;			// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed	= 10.f;				// AO 상하 각도가 목표를 따라가는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimRotationSmoothingSpeed	= 15.f;				// 조준 방향(상하·좌우)이 카메라를 따라가는 속도 (클수록 빠르고 덜 부드러움)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed	= 10.f;				// 조준점 깊이(가까운 물체 <-> 먼 배경)가 바뀔 때 따라가는 속도 (상체가 일정한 빠르기로 꺾임)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed		= 10.f;				// 상체 자세 가중치가 0-1로 바뀌는 속도
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName				= TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance		= 1000.f;			// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
@@ -82,6 +83,10 @@ protected:
 	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
 	float GetTurnInPlacePlayRate() const;
 
+public:
+	// 부드럽게 따라가는 조준점 (월드, AO와 리타겟 ABP 상체 보정이 같이 씀, 무기가 없으면 false)
+	bool GetSmoothedAimPoint(FVector& OutAimPoint) const;
+
 private:
 	// 캐릭터/무브먼트 컴포넌트 참조 가져오기
 	void CacheReferences();
@@ -91,11 +96,18 @@ private:
 	void UpdateJump();
 	void UpdateRootYawOffset(float DeltaSeconds);
 	void ProcessTurnYawCurve();
-	void UpdateAimPitch(float DeltaSeconds);
+	void UpdateAim(float DeltaSeconds);
 
 	// 조준 자세 가중치 갱신
 	void UpdateADSAlpha(float DeltaSeconds);
 
 	float LastActorYaw			   = 0.f;	// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
 	float PreviousRemainingTurnYaw = 0.f;	// 이전 프레임의 남은 회전량 (회전 애니메이션이 이번 프레임에 돈 각도 계산용, 회전 중이 아니면 0)
+
+	// 부드러운 조준
+	FRotator SmoothedAimRotation = FRotator::ZeroRotator;	// 카메라 방향을 부드럽게 따라가는 조준 방향
+	FVector	 SmoothedAimPoint	 = FVector::ZeroVector;		// 시점 + 부드러운 방향 / 부드러운 깊이
+	float	 InverseAimDistance  = 0.f;						// 1 / (시점 -> 조준점 거리), 역수로 보간해야 깊이가 바뀔 때 각도가 일정한 빠르기로 변함
+	float	 AimPitchAlpha		 = 0.f;						// AO 상하 가중치 (사격 가능하면 1, 켜고 끌 때만 서서히)
+	bool	 bHasSmoothedAim	 = false;					// 무기가 있고 부드러운 조준이 계산됨
 };
