@@ -103,6 +103,7 @@ private:
 
 	float LastActorYaw			   = 0.f;	// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
 	float PreviousRemainingTurnYaw = 0.f;	// 이전 프레임의 남은 회전량 (회전 애니메이션이 이번 프레임에 돈 각도 계산용, 회전 중이 아니면 0)
+	float CurrentTurnYawWeight	   = 0.f;	// 이번 프레임 회전 애니메이션 가중치 (0이면 회전 구간이 아님 -> 제자리 회전 시작·재시작 가능)
 
 	// 부드러운 조준
 	FRotator SmoothedAimRotation = FRotator::ZeroRotator;	// 카메라 방향을 부드럽게 따라가는 조준 방향

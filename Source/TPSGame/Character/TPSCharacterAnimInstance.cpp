@@ -143,22 +143,22 @@ void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
 /**
  * 제자리 회전 애니메이션이 돈 만큼 하체를 따라 돌림
  *	- 회전 애니메이션은 루트가 잠겨 있어 발 디딤만 보여 주고, 실제 회전은 RootYawOffset을 줄여서 함
- *	- 'TurnYawWeight'		: 회전 구간 1, 마무리 구간과 다른 애니메이션은 0 (현재 회전 애니메이션의 가중치)
+ *	- 'TurnYawWeight'		: 회전 구간 1, 마무리 구간과 다른 애니메이션은 0 (현재 회전 애니메이션의 가중치), 재시작 판단용으로 저장
  *	- 'RemainingTurnYaw'	: 남은 회전량, 가중치로 나눠 블렌드 중에도 원래 값으로 계산
  *	- 이전 프레임 대비 줄어든 양만큼 RootYawOffset에서 뺌 (첫 프레임은 기준만 저장)
  */
 void UTPSCharacterAnimInstance::ProcessTurnYawCurve()
 {
-	const float TurnYawWeight = GetCurveValue(TEXT("TurnYawWeight"));
+	CurrentTurnYawWeight = GetCurveValue(TEXT("TurnYawWeight"));
 
-	if (FMath::IsNearlyZero(TurnYawWeight))
+	if (FMath::IsNearlyZero(CurrentTurnYawWeight))
 	{
 		PreviousRemainingTurnYaw = 0.f;
 
 		return;
 	}
 
-	const float RemainingTurnYaw = GetCurveValue(TEXT("RemainingTurnYaw")) / TurnYawWeight;
+	const float RemainingTurnYaw = GetCurveValue(TEXT("RemainingTurnYaw")) / CurrentTurnYawWeight;
 
 	if (PreviousRemainingTurnYaw != 0.f) RootYawOffset -= RemainingTurnYaw - PreviousRemainingTurnYaw;
 
@@ -180,11 +180,13 @@ UAnimSequence* UTPSCharacterAnimInstance::SelectTurnInPlaceAnim() const
 /**
  * 제자리 회전 시작 조건
  *	- Idle -> Turn In Place 전환, 그리고 회전 중 다음 회전을 이어서 시작할 때 사용
- *	- 'PreviousRemainingTurnYaw == 0'	: 회전 구간이 아님 (회전 애니메이션이 없거나 마무리 동작 중)
+ *	- 'CurrentTurnYawWeight == 0'	: 회전 구간이 아님 (회전 애니메이션이 없거나 가중치가 0인 마무리 구간)
+ *	  남은 회전량이 0이어도 가중치가 남아 있으면 재시작하지 않음
+ *	  (이전 애니메이션의 가중치가 남은 채 새 애니메이션과 섞이면 커브 계산이 깨져 하체가 반대로 튐, Lyra도 마무리 구간에서만 재시작)
  */
 bool UTPSCharacterAnimInstance::ShouldTurnInPlace() const
 {
-	return FMath::Abs(RootYawOffset) > TurnInPlaceStartAngle && PreviousRemainingTurnYaw == 0.f;
+	return FMath::Abs(RootYawOffset) > TurnInPlaceStartAngle && FMath::IsNearlyZero(CurrentTurnYawWeight);
 }
 
 /**
