@@ -153,6 +153,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 
 	if (!IsLocallyControlled()) return;
 
+	// 무기 준비 시간 (사격 상태보다 먼저)
+	UpdateWeaponReady(DeltaSeconds);
+
 	// 상태가 바뀌면(점프/착지 등) 조준/사격 상태를 맞춤
 	RefreshCombatState();
 

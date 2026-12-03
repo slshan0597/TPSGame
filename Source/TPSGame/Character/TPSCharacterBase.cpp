@@ -166,6 +166,22 @@ bool ATPSCharacterBase::CanFireNow() const
 	return IsUpperBodyFree() && GetCurrentRules().bCanFire;
 }
 
+bool ATPSCharacterBase::IsWeaponReady() const
+{
+	return CanFireNow() && WeaponReadyRemaining <= 0.f;
+}
+
+/**
+ * 무기 준비 시간
+ *	- 사격 불가 동안은 준비 시간을 가득 채워 두고, 사격 가능이 되면 그때부터 줄임
+ *	- 사격 불가 -> 가능 전환(달리기 멈춤, 착지, 재장전 끝 등) 직후에는 총이 아직 올라오는 중이라 총신이 조준과 다른 곳을 향함 -> 준비 시간 동안 발사 금지
+ */
+void ATPSCharacterBase::UpdateWeaponReady(float DeltaSeconds)
+{
+	if (!CanFireNow()) WeaponReadyRemaining = CurrentWeapon ? CurrentWeapon->GetReadyTime() : 0.f;
+	else			   WeaponReadyRemaining = FMath::Max(WeaponReadyRemaining - DeltaSeconds, 0.f);
+}
+
 /**
  * 무장 여부와 상체 동작
  *	- 재장전	: 무기의 재장전 상태 (서버에서 정하고 모두에게 복제됨)

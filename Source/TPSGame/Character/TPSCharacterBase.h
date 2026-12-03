@@ -55,6 +55,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Aim") bool CanADSNow()	 const;
 	UFUNCTION(BlueprintPure, Category = "Aim") bool CanFireNow() const;
 
+	// 사격 가능 + 무기 준비 시간 경과 (실제 발사 판단, 자세와 사격 상태(bIsFiring)는 CanFireNow 기준으로 바로 바뀜)
+	UFUNCTION(BlueprintPure, Category = "Aim") bool IsWeaponReady() const;
 
 	// 상체 동작(재장전 등)을 지금 시작할 수 있는지
 	UFUNCTION(BlueprintPure, Category = "Combat") bool CanStartActionNow() const;
@@ -64,7 +66,6 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-
 
 	// 이동 모드가 바뀔 때 엔진이 호출 (공중에 뜨면 진행 중인 동작 중단)
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
@@ -100,6 +101,12 @@ protected:
 	// 조준 단계에서 쓸 수 있는 공통 조건 (살아 있음 + 무장 + 동작 없음)
 	bool IsUpperBodyFree() const;
 
+	// 무기 준비 시간 갱신 (조작 주체의 Tick에서 호출)
+	void UpdateWeaponReady(float DeltaSeconds);
+
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<ATPSWeapon> CurrentWeapon;
+
+private:
+	float WeaponReadyRemaining = 0.f;	// 발사까지 남은 준비 시간 (사격 불가 동안은 가득, 사격 가능이 되면 줄어듦)
 };

@@ -17,8 +17,9 @@ struct FCollisionQueryParams;
 
 /**
  * 히트스캔 무기 (서버 권한 방식)
- *	- 연사 타이밍과 조준 방향은 발사하는 쪽(로컬 플레이어 / 서버 AI)에서 계산
- *	- 명중 판정, 데미지, 탄약 차감은 서버에서만 처리
+ *	- 연사 타이밍과 사격 방향(총구 위치 + 총신 방향)은 발사하는 쪽(로컬 플레이어 / 서버 AI)에서 계산
+ *	- 사격 방향은 이번 프레임 애니메이션이 끝난 뒤 측정 (Tick, TG_PostUpdateWork)
+ *	- 서버는 받은 위치·방향을 검증한 뒤 명중 판정, 데미지, 탄약 차감
  *	- 총구 이펙트는 Multicast로 모든 화면에 표시
  */
 UCLASS()
@@ -29,7 +30,15 @@ class TPSGAME_API ATPSWeapon : public AActor
 public:	
 	ATPSWeapon();
 
+
+	virtual void Tick(float DeltaSeconds)												 override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	// 사격 출발점(총구)과 방향(총신, 흔들림·반동이 탄도에 반영)
+	void GetShotOriginAndDirection(FVector& OutOrigin, FVector& OutDirection) const;
+
+	// 사격 불가 -> 가능이 된 뒤 발사할 수 있기까지의 시간 (총이 올라오는 동안)
+	float GetReadyTime() const { return ReadyTime; }
 
 	void StartFire();
 	void StopFire();
@@ -49,22 +58,25 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData*				  GetItemData()		const { return ItemData; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSCharacterWeaponAnimSet* GetAnimSet()		const { return AnimSet; }
 
-	// 조준점 계산 (총알 판정/상체 조준 공용)
-	//	- 내 캐릭터(+ 서버의 AI)	: 카메라 위치/방향 기준
-	//	- 다른 플레이어				: 눈 위치 + 복제된 조준 각도 기준 (근사)
-	//	- 'BlueprintPure = false'	: 실행 핀이 있는 노드로 만듦 (호출할 때마다 트레이스가 실행되므로 한 번만 부르고 변수로 저장해서 사용)
+	/**
+	 * 조준점 계산 (상체 조준, 총구 가림 표시 공용)
+	 *	- 내 캐릭터(+ 서버의 AI)	: 카메라 위치/방향 기준
+	 *	- 다른 플레이어				: 눈 위치 + 복제된 조준 각도 기준 (근사)
+	 *	- 'BlueprintPure = false'	: 실행 핀이 있는 노드로 만듦 (호출할 때마다 트레이스가 실행되므로 한 번만 부르고 변수로 저장해서 사용)
+	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
 	FVector GetAimPoint() const;
 
 	// 조준 시점 (위치 + 방향), GetAimPoint의 트레이스 기준과 같음 (캐릭터 AO의 부드러운 조준도 사용)
 	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
 
-	// 총구 가림 상태 (HUD 표시, 사격 제한 공용)
-	//	- Blocked / TooClose면 막힌 위치를 OutBlockPoint로 반환
-	//	- 호출할 때마다 트레이스 최대 3번 (조준점 + 총신 + 총구)
+	/**
+	 * 총구 가림 상태 (HUD 표시, 사격 제한 공용)
+	 *	- Blocked / TooClose면 막힌 위치를 OutBlockPoint로 반환
+	 *	- 호출할 때마다 트레이스 최대 3번 (조준점 + 총신 + 사격 방향)
+	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
 	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint) const;
-
 
 	// 총구 위치/방향 (상체 조준 보정, 총구 가림 판정 공용)
 	//	- 위치: 'Muzzle' 소켓이 없으면 무기 액터 위치
@@ -103,9 +115,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Damage			= 20.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Range			= 10000.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;		// 분당 발사 수
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float SpreadDegrees	= 1.f;			// 탄퍼짐 각도 (원뿔)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize	= 30;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime		= 2.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.25f;		// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") TObjectPtr<USoundBase> FireSound;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = true;
@@ -117,12 +129,20 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleTooCloseDistance = 30.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockMaxDistance = 500.f;
 
+	// 서버 검증 (총신은 부드러운 조준·흔들림·반동·총구 옆 오프셋만큼 조준 방향과 다를 수 있어 여유를 둠)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotOriginDistance = 300.f;	// 총구가 캐릭터에서 이 거리보다 멀면 거부
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotAngleError		= 60.f;		// 사격 방향이 조준 방향과 이 각도보다 다르면 거부
+
 private:
-	// 조준 방향을 계산해 서버로 보냄 (로컬 연사 타이머에서 호출)
+	// 발사 요청 (로컬 연사 타이머에서 호출, 실제 발사는 이번 프레임 애니메이션이 끝난 뒤 Tick에서)
 	void LocalFire();
 
+	// 사격 방향을 측정해 서버로 보냄 (Tick에서 호출)
+	void PerformLocalFire();
+
 	// 실제 명중 판정 (서버)
-	void HandleShot(const FVector& ViewLocation, const FVector& ViewDirection);
+	void HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection);
+
 	void StartReloadOnServer();
 	void FinishReload();
 
@@ -135,7 +155,7 @@ private:
 	APawn*				  GetOwnerPawn()				  const;
 	FCollisionQueryParams MakeTraceParams(FName TraceTag) const;
 
-	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint와 HandleShot이 함께 사용)
+	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용)
 	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const;
 
 	/**
@@ -145,7 +165,7 @@ private:
 	 */
 	// 'Reliable'	: 네트워크가 불안정해도 반드시 도착을 보장
 	UFUNCTION(Server, Reliable)
-	void ServerFire(FVector_NetQuantize ViewLocation, FVector_NetQuantizeNormal ViewDirection);
+	void ServerFire(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection);
 
 	UFUNCTION(Server, Reliable)
 	void ServerReload();
@@ -167,4 +187,6 @@ private:
 	float TimeBetweenShots   = 0.1f;
 	float LastLocalFireTime  = -1000.f;
 	float LastServerFireTime = -1000.f;
+
+	bool bLocalShotPending = false;		// 이번 프레임에 발사 요청이 있음 (Tick에서 처리)
 };
