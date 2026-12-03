@@ -322,6 +322,11 @@ FVector ATPSWeapon::GetMuzzleDirection() const
 	return Mesh->GetRightVector();
 }
 
+FTransform ATPSWeapon::GetLeftHandGripTransform() const
+{
+	return Mesh->DoesSocketExist(LeftHandSocketName) ? Mesh->GetSocketTransform(LeftHandSocketName) : GetActorTransform();
+}
+
 /**
  * 공용 도우미
  */

@@ -5,6 +5,8 @@
 #include "Character/TPSCharacterBase.h"
 #include "Weapon/TPSWeapon.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DrawDebugHelpers.h"
+#include "Engine/Engine.h"
 
 void UTPSCharacterRetargetAnimInstance::NativeInitializeAnimation()
 {
@@ -20,7 +22,10 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 	// 생성 순서에 따라 초기화 때 캐릭터가 없을 수 있음
 	if (!Character) Character = Cast<ATPSCharacterBase>(TryGetPawnOwner());
 
-	UpdateSpineAim(DeltaSeconds);
+	const ATPSWeapon* Weapon = Character ? Character->GetWeapon() : nullptr;
+
+	UpdateSpineAim(DeltaSeconds, Weapon);
+	UpdateLeftHandIK(DeltaSeconds, Weapon);
 }
 
 /**
@@ -33,10 +38,9 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
  *	- 목표 기준: 가슴 + 총구 옆 오프셋만큼 옮긴 조준점 (가까워도 떨리지 않음)
  *	- 모든 계산은 메시 컴포넌트 공간 (메시의 -90° 배치와 무관)
  */
-void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds)
+void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const ATPSWeapon* Weapon)
 {
 	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
-	const ATPSWeapon*			  Weapon   = Character ? Character->GetWeapon() : nullptr;
 
 	// 무기가 없으면(에디터 미리보기 포함) 바로 해제
 	if (!MeshComp || !Weapon)
@@ -72,7 +76,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds)
 
 		// 4. 목표 방향: 총구가 가슴에서 옆으로 떨어진 만큼 조준점도 옮겨 놓고 가슴에서 겨눔
 		const FVector SideOffset = BaseOffset - BaseDir * FVector::DotProduct(BaseOffset, BaseDir);
-		const FVector ToTarget   = AimPoint - SideOffset - Chest;
+		const FVector ToTarget	 = AimPoint - SideOffset - Chest;
 		const FVector TargetDir  = ToTarget.GetSafeNormal();
 
 		if (!TargetDir.IsNearlyZero() && !BaseDir.IsNearlyZero())
@@ -118,4 +122,62 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds)
 
 	// 11. 뼈 하나 몫 (같은 회전을 뼈 수만큼 차례로 더하면 전체 보정이 됨)
 	SpineBoneRotation = FQuat::Slerp(FQuat::Identity, SpineCorrection, 1.f / SpineBoneCount).Rotator();
+}
+
+/**
+ * 왼손 IK
+ *	- 켜는 조건: 살아 있음 + 무장 + 상체 동작 없음 (재장전/줍기/교체 중에는 끔, 달리기/점프는 켬)
+ *	- 위치: 총의 왼손 손잡이 소켓을 오른손 뼈 기준으로 (총은 오른손에 붙어 있어 이 값은 자세와 무관)
+ *	- 회전: 손잡이 소켓 회전 x 손잡이 기준 손 회전 (ADS Idle에서 측정), 애니메이션마다 다른 손 방향을 총에 맞춤
+ *	- 켜고 끄는 속도는 LeftHandIKBlendTime (0이면 즉시)
+ */
+void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, const ATPSWeapon* Weapon)
+{
+	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
+
+	// 무기가 없으면(에디터 미리보기 포함) 바로 해제
+	if (!MeshComp || !Weapon)
+	{
+		LeftHandIKAlpha = 0.f;
+
+		return;
+	}
+
+	// 1. 켜기/끄기 가중치
+	const bool	bHandOnWeapon = !Character->IsDead() && Character->GetActionState() == ETPSActionState::None;
+	const float TargetAlpha   = bHandOnWeapon ? 1.f : 0.f;
+
+	LeftHandIKAlpha = LeftHandIKBlendTime > 0.f
+		? FMath::FInterpConstantTo(LeftHandIKAlpha, TargetAlpha, DeltaSeconds, 1.f / LeftHandIKBlendTime)
+		: TargetAlpha;
+
+	// 2. 목표 위치: 손잡이 소켓을 오른손 뼈 기준으로
+	const FTransform GripTM		 = Weapon->GetLeftHandGripTransform();
+	const FTransform RightHandTM = MeshComp->GetSocketTransform(RightHandBoneName);
+
+	LeftHandIKLocation = RightHandTM.InverseTransformPosition(GripTM.GetLocation());
+
+	// 3. 목표 회전: 손잡이 소켓 회전 x 손잡이 기준 손 회전 -> 컴포넌트 공간
+	const FQuat GripQuat = GripTM.GetRotation();
+	const FQuat CompQuat = MeshComp->GetComponentQuat();
+
+	LeftHandIKRotation = (CompQuat.Inverse() * GripQuat * LeftHandGripRotation.Quaternion()).Rotator();
+
+	// 4. 확인용 표시 (직전 프레임 최종 자세)
+	if (bDrawLeftHandIKDebug)
+	{
+		const UWorld* World = GetWorld();
+
+		DrawDebugSphere(World, GripTM.GetLocation(), 3.f, 8, FColor::Green);						// 목표
+		DrawDebugSphere(World, MeshComp->GetSocketLocation(LeftHandBoneName), 3.f, 8, FColor::Red);	// 실제 왼손 뼈
+	}
+
+	// 5. 손잡이 기준 회전 측정 (회전 지정 노드가 없거나 꺼진 상태에서, ADS Idle로 서서 읽은 값을 LeftHandGripRotation에 입력)
+	if (bShowLeftHandGripCapture && GEngine)
+	{
+		const FRotator Captured = (GripQuat.Inverse() * MeshComp->GetSocketQuaternion(LeftHandBoneName)).Rotator();
+
+		GEngine->AddOnScreenDebugMessage(7001, 0.f, FColor::Yellow,
+			FString::Printf(TEXT("LeftHandGripRotation  P=%.2f  Y=%.2f  R=%.2f"), Captured.Pitch, Captured.Yaw, Captured.Roll));
+	}
 }

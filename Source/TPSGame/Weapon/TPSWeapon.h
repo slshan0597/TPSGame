@@ -69,6 +69,9 @@ public:
 	FVector GetMuzzleLocation()	 const;
 	FVector GetMuzzleDirection() const;
 
+	// 왼손 손잡이 위치 (월드, 왼손 IK 목표, 소켓이 없으면 무기 액터 위치)
+	FTransform GetLeftHandGripTransform() const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -78,6 +81,10 @@ protected:
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FName MuzzleSocketName = TEXT("Muzzle");
+
+	// 왼손 손잡이 소켓 이름 (왼손 IK 목표)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	FName LeftHandSocketName = TEXT("LeftHand");
 
 	// 이 무기를 나타내는 아이템 (드롭, 가치 계산용)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
