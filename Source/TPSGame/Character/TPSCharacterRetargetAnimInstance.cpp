@@ -30,14 +30,11 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 }
 
 /**
- * 상체 조준 보정 (매 프레임 직접 계산, 누적 없음, 총 방향이 목표 방향과 정확히 일치)
- *	- 직전 프레임에 적용한 보정을 되돌려 "보정 전" 총 방향을 구함
- *	  (허리 뼈 회전은 컴포넌트 공간에서 차례로 더해지므로 총 방향은 정확히 "보정 전체 x 원래 방향")
- *	- 회전은 두 단계: 상체 비틀기(척추를 따라 좌우) -> 숙이기/젖히기(상하)
- *	  비틀기 축은 몸의 오른쪽 축과 총 방향에 모두 수직 (= 총을 든 상체의 위쪽 축)
- *	  총은 상체와 거의 직각이라 위/아래 끝에서도 각도가 튀지 않고, 몸이 옆으로 기울지 않음
- *	- 목표 기준: 가슴 + 총구 옆 오프셋만큼 옮긴 조준점 (가까워도 떨리지 않음)
- *	- 모든 계산은 메시 컴포넌트 공간 (메시의 -90° 배치와 무관)
+ * 상체 조준 보정 노드 입력 (계산은 AnimGraph의 TPS Spine Aim 노드가 이번 프레임 자세로)
+ *	- 켜기/끄기: 사격 가능 여부를 SpineBlendTime 동안 0-1로 (노드의 Alpha)
+ *	- 목표: 마네킹 ABP의 부드러운 조준점 (AO와 같은 목표 -> 반동 없음), 없으면 실제 조준점, 영점 적용
+ *	- 총구: 오른손 뼈 기준 위치·방향 (총이 오른손에 붙어 있어 이 관계는 자세와 무관 -> 직전 프레임 값으로 읽어도 정확)
+ *	- 조준점·몸 오른쪽 축은 메시 컴포넌트 공간 (메시의 -90° 배치와 무관)
  */
 void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const ATPSWeapon* Weapon)
 {
@@ -46,9 +43,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 	// 무기가 없으면(에디터 미리보기 포함) 바로 해제
 	if (!MeshComp || !Weapon)
 	{
-		SpineAlpha		  = 0.f;
-		SpineCorrection   = FQuat::Identity;
-		SpineBoneRotation = FRotator::ZeroRotator;
+		SpineAlpha = 0.f;
 
 		return;
 	}
@@ -58,79 +53,23 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 
 	SpineAlpha = FMath::FInterpConstantTo(SpineAlpha, TargetAlpha, DeltaSeconds, 1.f / FMath::Max(SpineBlendTime, KINDA_SMALL_NUMBER));
 
-	FQuat TargetCorrection = FQuat::Identity;
+	if (SpineAlpha <= 0.f) return;
 
-	if (SpineAlpha > 0.f)
-	{
-		// 2. 컴포넌트 공간 값 (직전 프레임 최종 자세 기준)
-		//	- 목표: 마네킹 ABP의 부드러운 조준점 (AO와 같은 목표 -> AO 지연을 메우지 않아 반동 없음), 없으면 실제 조준점
-		FVector AimPointWorld;
+	// 2. 목표: 부드러운 조준점 (없으면 실제 조준점) + 영점
+	FVector AimPointWorld;
 
-		if (!GetSourceSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimPoint();
+	if (!GetSourceSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimPoint();
 
-		// 영점: 영점 거리에서 크로스헤어에 맞도록 총신을 살짝 위로
-		AimPointWorld = Weapon->GetZeroedAimPoint(AimPointWorld);
+	AimPointWorld = Weapon->GetZeroedAimPoint(AimPointWorld);
 
-		const FTransform& CompTM	= MeshComp->GetComponentTransform();
-		const FVector	  Chest		= CompTM.InverseTransformPosition(MeshComp->GetSocketLocation(SpinePivotBoneName));
-		const FVector	  Muzzle	= CompTM.InverseTransformPosition(Weapon->GetMuzzleLocation());
-		const FVector	  MuzzleDir = CompTM.InverseTransformVectorNoScale(Weapon->GetMuzzleDirection()).GetSafeNormal();
-		const FVector	  AimPoint  = CompTM.InverseTransformPosition(AimPointWorld);
-		const FVector	  BodyRight = CompTM.InverseTransformVectorNoScale(Character->GetActorRightVector()).GetSafeNormal();
+	// 3. 노드 입력
+	const FTransform& CompTM = MeshComp->GetComponentTransform();
+	const FTransform  HandTM = MeshComp->GetSocketTransform(RightHandBoneName);
 
-		// 3. 직전 보정을 되돌린 "보정 전" 총 방향과 가슴 -> 총구 벡터
-		const FQuat	  Undo		 = SpineCorrection.Inverse();
-		const FVector BaseDir	 = Undo.RotateVector(MuzzleDir);
-		const FVector BaseOffset = Undo.RotateVector(Muzzle - Chest);
-
-		// 4. 목표 방향: 총구가 가슴에서 옆으로 떨어진 만큼 조준점도 옮겨 놓고 가슴에서 겨눔
-		const FVector SideOffset = BaseOffset - BaseDir * FVector::DotProduct(BaseOffset, BaseDir);
-		const FVector ToTarget	 = AimPoint - SideOffset - Chest;
-		const FVector TargetDir  = ToTarget.GetSafeNormal();
-
-		if (!TargetDir.IsNearlyZero() && !BaseDir.IsNearlyZero())
-		{
-			// 5. 상체 비틀기 축 (몸의 오른쪽 축과 총 방향에 모두 수직)
-			const FVector TwistAxis		= FVector::CrossProduct(BodyRight, BaseDir).GetSafeNormal();
-			const FVector TargetOnPlane = (TargetDir - TwistAxis * FVector::DotProduct(TargetDir, TwistAxis)).GetSafeNormal();
-
-			FQuat Desired;
-
-			if (!TwistAxis.IsNearlyZero() && !TargetOnPlane.IsNearlyZero())
-			{
-				// 6. 비틀기(좌우): 총 방향 -> 목표 방향을 비틀기 축에 수직인 면에 내린 방향
-				const FQuat Twist = FQuat::FindBetweenNormals(BaseDir, TargetOnPlane);
-
-				// 7. 숙이기/젖히기(상하): 비튼 총 방향 -> 목표 방향
-				const FQuat Bend = FQuat::FindBetweenNormals(TargetOnPlane, TargetDir);
-
-				Desired = Bend * Twist;		// 비틀기 먼저, 다음 숙이기
-			}
-			else
-			{
-				// 총이 몸의 옆 방향과 평행하거나 목표가 비틀기 축 방향인 비정상 자세: 가장 짧은 회전
-				Desired = FQuat::FindBetweenNormals(BaseDir, TargetDir);
-			}
-
-			// 8. 안전 한도 (정상 범위에서는 걸리지 않음)
-			const double MaxAngle = FMath::DegreesToRadians(SpineMaxAngle);
-
-			if (Desired.GetAngle() > MaxAngle) Desired = FQuat(Desired.GetRotationAxis(), MaxAngle);
-
-			// 9. 가중치: 켜기/끄기 x 가까운 조준점일수록 약하게
-			const float DistanceAlpha = FMath::GetMappedRangeValueClamped(FVector2f(SpineNearDistance, SpineFarDistance), FVector2f(0.f, 1.f), ToTarget.Size());
-
-			TargetCorrection = FQuat::Slerp(FQuat::Identity, Desired, SpineAlpha * DistanceAlpha);
-		}
-	}
-
-	// 10. 목표 회전을 부드럽게 따라감 (조준점이 순간 이동해도 툭 튀지 않게, 누적이 아니라 목표값을 따라감)
-	SpineCorrection = FQuat::Slerp(SpineCorrection, TargetCorrection, FMath::Clamp(DeltaSeconds * SpineCorrectionSpeed, 0.f, 1.f));
-
-	SpineCorrection.Normalize();
-
-	// 11. 뼈 하나 몫 (같은 회전을 뼈 수만큼 차례로 더하면 전체 보정이 됨)
-	SpineBoneRotation = FQuat::Slerp(FQuat::Identity, SpineCorrection, 1.f / SpineBoneCount).Rotator();
+	SpineAimPoint		 = CompTM.InverseTransformPosition(AimPointWorld);
+	SpineMuzzleLocation  = HandTM.InverseTransformPosition(Weapon->GetMuzzleLocation());
+	SpineMuzzleDirection = HandTM.InverseTransformVectorNoScale(Weapon->GetMuzzleDirection()).GetSafeNormal();
+	SpineBodyRight		 = CompTM.InverseTransformVectorNoScale(Character->GetActorRightVector()).GetSafeNormal();
 }
 
 /**

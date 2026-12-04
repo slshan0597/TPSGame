@@ -399,7 +399,8 @@ FVector ATPSWeapon::GetAimPoint() const
 /**
  * 조준 시점 (GetAimPoint, 캐릭터 AO 공용)
  *	- 'IsLocallyControlled'	: 이 컴퓨터에서 조종 중인 캐릭터인지 (내 캐릭터 + 서버의 AI)
- *	- 'GetPlayerViewPoint'	: 플레이어는 카메라, AI는 눈 위치 + 포커스 방향
+ *	- 'GetPlayerViewPoint'	: 플레이어는 카메라, AI는 눈 위치 (카메라는 모든 Tick이 끝난 뒤 갱신 -> 이 시점에는 한 프레임 전 값)
+ *	- 'GetControlRotation'	: 이번 프레임 입력이 반영된 조준 회전 (카메라가 이 회전을 따르므로 방향은 이것을 사용, AI는 포커스 방향)
  *	- 'GetPawnViewLocation'	: 캐릭터 눈 높이 위치
  *	- 'GetBaseAimRotation'	: 조준 각도, 다른 플레이어도 위아래 각도가 자동으로 복제됨
  */
@@ -421,7 +422,11 @@ void ATPSWeapon::GetAimView(FVector& OutLocation, FVector& OutDirection) const
 
 	if (OwnerPawn->IsLocallyControlled() && Controller)
 	{
-		Controller->GetPlayerViewPoint(OutLocation, ViewRotation);
+		FRotator CameraRotation;
+
+		Controller->GetPlayerViewPoint(OutLocation, CameraRotation);	// 위치만 사용
+
+		ViewRotation = Controller->GetControlRotation();
 	}
 	else
 	{
