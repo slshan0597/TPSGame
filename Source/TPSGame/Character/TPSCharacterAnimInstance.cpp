@@ -35,8 +35,8 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateMovement();
 	UpdateJump();
 	UpdateRootYawOffset(DeltaSeconds);
-	UpdateAim(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
+	UpdateAim(DeltaSeconds);
 }
 
 void UTPSCharacterAnimInstance::CacheReferences()
@@ -210,6 +210,7 @@ float UTPSCharacterAnimInstance::GetTurnInPlacePlayRate() const
  *	- 좌우: 발 고정분 되돌리기 + (부드러운 조준 Yaw - 캐릭터 Yaw)
  *	        캐릭터는 카메라 방향으로 즉시 돌기 때문에 이 차이 = 조준이 부드럽게 늦게 따라오는 양
  *	- 무기 없음: 카메라 각도 그대로
+ *	- 조준(ADS): 부드러운 방향을 ADSAlpha만큼 실제 카메라 방향 쪽으로 섞음 -> 조준하면 총신이 크로스헤어에 바로 붙음 (깊이 보간은 유지)
  */
 void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 {
@@ -246,7 +247,10 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 		bHasSmoothedAim		= true;
 	}
 
-	SmoothedAimPoint = ViewLocation + SmoothedAimRotation.Vector() / InverseAimDistance;
+	// 조준(ADS) 중에는 실제 카메라 방향 쪽으로 섞음 (부드러운 조준 계산은 그대로 두고 결과만 섞음 -> 켜고 끌 때 ADSAlpha 빠르기로 부드럽게 전환)
+	const FRotator AimRotation = FQuat::Slerp(SmoothedAimRotation.Quaternion(), ViewRotation.Quaternion(), ADSAlpha).Rotator();
+
+	SmoothedAimPoint = ViewLocation + AimRotation.Vector() / InverseAimDistance;
 
 	// 2. 상하: 가슴 -> 부드러운 조준점 방향을 캐릭터 기준으로 바꾼 뒤, 위쪽 성분(Z)을 각도로
 	const FVector ChestLocation  = GetSkelMeshComponent()->GetSocketLocation(ChestBoneName);
@@ -256,8 +260,8 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	AimPitchAlpha = FMath::FInterpTo(AimPitchAlpha, TPSCharacter->CanFireNow() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
 	AimPitch	  = RawPitch * AimPitchAlpha;
 
-	// 3. 좌우: 발 고정분 + 부드러운 조준이 캐릭터보다 늦은 만큼
-	AimYaw = -RootYawOffset + FRotator::NormalizeAxis(SmoothedAimRotation.Yaw - Character->GetActorRotation().Yaw);
+	// 3. 좌우: 발 고정분 + 조준 방향이 캐릭터보다 늦은 만큼
+	AimYaw = -RootYawOffset + FRotator::NormalizeAxis(AimRotation.Yaw - Character->GetActorRotation().Yaw);
 }
 
 bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const

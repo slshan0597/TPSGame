@@ -68,6 +68,9 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 
 		if (!GetSourceSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimPoint();
 
+		// 영점: 영점 거리에서 크로스헤어에 맞도록 총신을 살짝 위로
+		AimPointWorld = Weapon->GetZeroedAimPoint(AimPointWorld);
+
 		const FTransform& CompTM	= MeshComp->GetComponentTransform();
 		const FVector	  Chest		= CompTM.InverseTransformPosition(MeshComp->GetSocketLocation(SpinePivotBoneName));
 		const FVector	  Muzzle	= CompTM.InverseTransformPosition(Weapon->GetMuzzleLocation());

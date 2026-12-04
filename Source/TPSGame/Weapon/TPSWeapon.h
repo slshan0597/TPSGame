@@ -40,6 +40,9 @@ public:
 	// 사격 불가 -> 가능이 된 뒤 발사할 수 있기까지의 시간 (총이 올라오는 동안)
 	float GetReadyTime() const { return ReadyTime; }
 
+	// 영점을 적용한 조준점 (총구 -> 조준점 방향을 영점 거리에서 크로스헤어에 맞도록 위로 올림, 상체 보정의 목표)
+	FVector GetZeroedAimPoint(const FVector& AimPoint) const;
+
 	void StartFire();
 	void StopFire();
 	void Reload();
@@ -113,7 +116,7 @@ protected:
 	ETPSAmmoType AmmoType = ETPSAmmoType::Rifle;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Damage			= 20.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Range			= 10000.f;	// 조준점을 찾는 최대 거리 (총알 사거리는 탄도로 결정)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Range			= 100000.f;	// 조준점을 찾는 최대 거리 (먼 목표도 실제 지점을 찾아야 총신이 정확히 향함, 총알 사거리는 탄도로 결정)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;	// 분당 발사 수
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize	= 30;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime		= 2.f;
@@ -123,6 +126,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float MuzzleVelocity  = 88000.f;	// 총구 속도 (cm/s, 880 m/s)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float DragCoefficient = 0.00001f;	// 공기저항 계수 (1/cm, 속도^2에 비례해 감속, 300m에서 약 650 m/s)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float BulletLifetime  = 3.f;		// 총알이 사라지기까지 시간 (초)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float ZeroDistance	  = 10000.f;	// 영점 거리 (cm, 100m: 이 거리에서 크로스헤어에 맞음, 가까우면 약간 위, 멀면 아래)
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") TObjectPtr<USoundBase> FireSound;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = true;

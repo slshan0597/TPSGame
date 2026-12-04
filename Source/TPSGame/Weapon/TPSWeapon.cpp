@@ -306,6 +306,32 @@ void ATPSWeapon::GetShotOriginAndDirection(FVector& OutOrigin, FVector& OutDirec
 }
 
 /**
+ * 영점 적용 조준점
+ *	- 영점 거리까지 비행 시간: 공기저항으로 속도가 거리에 따라 v0 x e^(-kx)로 줄어듦 -> t = (e^(kD) - 1) / (k x v0)
+ *	- 영점 거리에서의 낙차 = 1/2 x 중력 x t^2 -> 들어 올릴 각도의 tan = 낙차 / 영점 거리
+ *	- 총구 -> 조준점 선에 수직인 위쪽 방향으로 "조준점 거리 x tan"만큼 올림 -> 총신이 그 각도만큼 위를 향함
+ */
+FVector ATPSWeapon::GetZeroedAimPoint(const FVector& AimPoint) const
+{
+	const FVector ToAim    = AimPoint - GetMuzzleLocation();
+	const float	  Distance = ToAim.Size();
+
+	if (Distance <= KINDA_SMALL_NUMBER || MuzzleVelocity <= 0.f || ZeroDistance <= 0.f) return AimPoint;
+
+	const float FlightTime = DragCoefficient > 0.f
+		? (FMath::Exp(DragCoefficient * ZeroDistance) - 1.f) / (DragCoefficient * MuzzleVelocity)
+		: ZeroDistance / MuzzleVelocity;
+
+	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ());
+	const float TanZero = 0.5f * Gravity * FlightTime * FlightTime / ZeroDistance;
+
+	const FVector Direction = ToAim / Distance;
+	const FVector Up		= (FVector::UpVector - Direction * FVector::DotProduct(FVector::UpVector, Direction)).GetSafeNormal();
+
+	return AimPoint + Up * (Distance * TanZero);
+}
+
+/**
  * 총알 발사 (탄도 서브시스템에 넘김)
  *	- 초기 속도 = 방향 x 총구 속도
  *	- bAuthoritative: 서버 판정용(데미지) / 화면용(데미지 없음)
