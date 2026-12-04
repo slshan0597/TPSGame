@@ -16,11 +16,11 @@ class  APawn;
 struct FCollisionQueryParams;
 
 /**
- * 히트스캔 무기 (서버 권한 방식)
+ * 투사체 무기 (서버 권한 방식)
  *	- 연사 타이밍과 사격 방향(총구 위치 + 총신 방향)은 발사하는 쪽(로컬 플레이어 / 서버 AI)에서 계산
  *	- 사격 방향은 이번 프레임 애니메이션이 끝난 뒤 측정 (Tick, TG_PostUpdateWork)
- *	- 서버는 받은 위치·방향을 검증한 뒤 명중 판정, 데미지, 탄약 차감
- *	- 총구 이펙트는 Multicast로 모든 화면에 표시
+ *	- 서버는 받은 위치·방향을 검증한 뒤 판정용 총알 발사, 탄약 차감 (비행·명중·데미지는 UTPSWeaponBallisticsSubsystem)
+ *	- 화면용 총알: 쏜 사람은 즉시, 다른 사람은 Multicast로 받아서 발사 (데미지 없음)
  */
 UCLASS()
 class TPSGAME_API ATPSWeapon : public AActor
@@ -113,11 +113,16 @@ protected:
 	ETPSAmmoType AmmoType = ETPSAmmoType::Rifle;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Damage			= 20.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Range			= 10000.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;		// 분당 발사 수
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Range			= 10000.f;	// 조준점을 찾는 최대 거리 (총알 사거리는 탄도로 결정)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;	// 분당 발사 수
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize	= 30;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime		= 2.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.25f;		// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.25f;	// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
+
+	// 탄도 (실제 총알, 기본값 = 5.45x39mm 근사)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float MuzzleVelocity  = 88000.f;	// 총구 속도 (cm/s, 880 m/s)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float DragCoefficient = 0.00001f;	// 공기저항 계수 (1/cm, 속도^2에 비례해 감속, 300m에서 약 650 m/s)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float BulletLifetime  = 3.f;		// 총알이 사라지기까지 시간 (초)
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") TObjectPtr<USoundBase> FireSound;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = true;
@@ -140,8 +145,11 @@ private:
 	// 사격 방향을 측정해 서버로 보냄 (Tick에서 호출)
 	void PerformLocalFire();
 
-	// 실제 명중 판정 (서버)
+	// 요청 검증 후 판정용 총알 발사 (서버)
 	void HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection);
+
+	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용)
+	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative);
 
 	void StartReloadOnServer();
 	void FinishReload();
@@ -171,9 +179,9 @@ private:
 	void ServerReload();
 
 	// 'NetMulticast'	: 서버에서 호출하면 서버 자신과 접속한 모든 클라이언트에서 실행
-	// 'Unreliable'		: 도착을 보장하지 않음, 대신 빠르고 네트워크 부담이 적음
+	// 'Unreliable'		: 도착을 보장하지 않음, 대신 빠르고 네트워크 부담이 적음 (화면용이라 빠져도 판정에는 영향 없음)
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastFireEffects(FVector_NetQuantize MuzzleLocation, FVector_NetQuantize EndPoint, bool bHit);
+	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection);
 
 	UPROPERTY(Replicated) int32 CurrentAmmo = 0;
 	UPROPERTY(Replicated) bool  bReloading  = false;

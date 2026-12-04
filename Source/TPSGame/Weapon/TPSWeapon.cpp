@@ -9,7 +9,7 @@
 #include "GameFramework/Controller.h"
 #include "Kismet/GameplayStatics.h"
 #include "Net/UnrealNetwork.h"
-#include "DrawDebugHelpers.h"
+#include "Weapon/TPSWeaponBallisticsSubsystem.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
 
@@ -125,7 +125,8 @@ void ATPSWeapon::Tick(float DeltaSeconds)
 /**
  * 사격 방향 측정과 전송 (애니메이션이 끝난 뒤)
  *	- 사격 제한: 총구가 장애물에 너무 가까우면 발사 금지 (탄약을 쓰지 않고, 연사 타이머는 유지 -> 벗어나면 바로 다시 발사)
- *	- 명중 판정은 여기서 하지 않고 서버에 맡김
+ *	- 판정은 서버의 총알이 맡고, 내 화면에는 서버 응답을 기다리지 않고 화면용 총알을 바로 발사
+ *	  (서버(리슨 서버 호스트, AI)는 판정용 총알이 화면에도 보이므로 생략)
  */
 void ATPSWeapon::PerformLocalFire()
 {
@@ -142,6 +143,8 @@ void ATPSWeapon::PerformLocalFire()
 	LastLocalFireTime = static_cast<float>(GetWorld()->GetTimeSeconds());
 
 	ServerFire(ShotOrigin, ShotDirection);
+
+	if (!HasAuthority()) SpawnBullet(ShotOrigin, ShotDirection, false);
 }
 
 /**
@@ -154,24 +157,22 @@ void ATPSWeapon::ServerFire_Implementation(FVector_NetQuantize ShotOrigin, FVect
 }
 
 /**
- * 요청 검증과 명중 판정 (서버)
+ * 요청 검증과 판정용 총알 발사 (서버)
  *	- 출발점(총구)이 캐릭터 근처인지, 방향이 그 캐릭터의 조준 방향과 크게 다르지 않은지 검사
  *	- 'GetBaseAimRotation'	: 서버가 아는 조준 각도 (플레이어 = 컨트롤러 회전, AI = 포커스 방향)
- *	- 받은 방향 그대로 총구에서 사거리만큼 트레이스 (총구 앞 엄폐물도 여기서 막힘)
+ *	- 명중·데미지는 총알이 날아가면서 UTPSWeaponBallisticsSubsystem이 처리
  */
 void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection)
 {
 	if (bReloading || CurrentAmmo <= 0) return;
 
-	// 무기를 든 캐릭터와 게임 월드를 가져옴
+	// 무기를 든 캐릭터를 가져옴
 	APawn* OwnerPawn = GetOwnerPawn();
 
 	if (!OwnerPawn) return;
 
-	UWorld* World = GetWorld();
-
 	// 연사 속도 검증 (네트워크 지연을 감안하여 약간의 여유를 둠)
-	const float Now = static_cast<float>(World->GetTimeSeconds());
+	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
 
 	if (Now - LastServerFireTime < TimeBetweenShots * 0.75f) return;	// 네트워크 지연에 따라 100%가 아닌, 75% 정도만 비교
 
@@ -188,45 +189,9 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 	LastServerFireTime = Now;
 	--CurrentAmmo;
 
-	// 트레이스
-	//	- 'TraceEnd'	: 사격 방향으로 사거리만큼 간 지점
-	const FCollisionQueryParams Params	 = MakeTraceParams(TEXT("TPSWeaponTrace"));
-	const FVector				TraceEnd = ShotOrigin + BulletDirection * Range;
-	FHitResult					Hit;
-	const bool					bHit	 = World->LineTraceSingleByChannel(Hit, ShotOrigin, TraceEnd, TPS_TRACE_WEAPON, Params);
-
-	// 데미지를 입힘
-	if (bHit && Hit.GetActor())
-	{
-		// AI끼리는 서로 피해를 주지 않음 (PvP와 PvE는 허용)
-		//	- 맞은 쪽('HitPawn')과 쏜 쪽('OwnerPawn') 둘 다 플레이어가 아닌 경우
-		const APawn* HitPawn = Cast<APawn>(Hit.GetActor());
-		const bool	 bAIFriendlyFire = HitPawn && !HitPawn->IsPlayerControlled() && !OwnerPawn->IsPlayerControlled();
-
-		if (!bAIFriendlyFire)
-		{
-			// 언리얼의 기본 데미지 함수로 피해를 줌
-			//	- 이 함수가 맞은 액터의 'OnTakeAnyDamage'를 방송 -> 체력 컴포넌트가 그걸 받아 체력을 감소
-			//	- 'Hit.GetActor()'				: 맞은 액터
-			//	- 'BulletDirection'				: 총알이 날아온 방향
-			//	- 'OwnerPawn->GetController()'	: 쏜 사람 (킬 수 집계, AI의 반격 판단 등에 씀)
-			//	- 'this'						: 데미지를 준 물체 (해당 무기)
-			//	- 'UDamageType::StaticClass()'	: 데미지 종류 (기본값)
-			UGameplayStatics::ApplyPointDamage(
-				Hit.GetActor(),
-				Damage,
-				BulletDirection,
-				Hit,
-				OwnerPawn->GetController(),
-				this,
-				UDamageType::StaticClass()
-			);
-		}
-	}
-
-	// 이펙트 요청
-	//	- 모든 화면에 탄도선과 소리를 표시하라고 방송
-	MulticastFireEffects(ShotOrigin, bHit ? FVector(Hit.ImpactPoint) : TraceEnd, bHit);
+	// 판정용 총알 발사, 다른 화면에 화면용 총알·소리 요청
+	SpawnBullet(ShotOrigin, BulletDirection, true);
+	MulticastFireEffects(ShotOrigin, BulletDirection);
 }
 
 /**
@@ -280,28 +245,17 @@ void ATPSWeapon::CancelReload()
 }
 
 /**
- * 공통
+ * 사격 연출 (서버 + 모든 클라이언트)
+ *	- 화면용 총알: 서버는 판정용 총알이 이미 있고, 쏜 본인은 쏠 때 이미 발사했으므로 그 외 화면에서만
+ *	- 사격음: 모든 화면
  */
-void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize MuzzleLocation, FVector_NetQuantize EndPoint, bool bHit)
+void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection)
 {
-	// 테스트용
-	if (bDrawDebugTrace)
-	{
-		// 총구에서 끝 지점까지 노란 선을 그림
-		//	'false'	: 계속 표시 여부
-		//	'0.1f'	: 표시 시간
-		//	'0'		: 우선순위
-		//	'1.f'	: 선 두께
-		DrawDebugLine(GetWorld(), MuzzleLocation, EndPoint, FColor::Yellow, false, 0.1f, 0, 1.f);
+	const APawn* OwnerPawn = GetOwnerPawn();
 
-		if (bHit)
-		{
-			// 히트 시 탄착 지점에 빨간 점을 표시
-			DrawDebugPoint(GetWorld(), EndPoint, 10.f, FColor::Red, false, 1.f);
-		}
-	}
+	if (!HasAuthority() && !(OwnerPawn && OwnerPawn->IsLocallyControlled())) SpawnBullet(ShotOrigin, ShotDirection, false);
 
-	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, MuzzleLocation);
+	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, ShotOrigin);
 }
 
 bool ATPSWeapon::HasReserveAmmo() const
@@ -349,6 +303,33 @@ void ATPSWeapon::GetShotOriginAndDirection(FVector& OutOrigin, FVector& OutDirec
 {
 	OutOrigin    = GetMuzzleLocation();
 	OutDirection = GetMuzzleDirection();
+}
+
+/**
+ * 총알 발사 (탄도 서브시스템에 넘김)
+ *	- 초기 속도 = 방향 x 총구 속도
+ *	- bAuthoritative: 서버 판정용(데미지) / 화면용(데미지 없음)
+ */
+void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative)
+{
+	UTPSWeaponBallisticsSubsystem* Ballistics = GetWorld()->GetSubsystem<UTPSWeaponBallisticsSubsystem>();
+
+	if (!Ballistics) return;
+
+	APawn*				   OwnerPawn = GetOwnerPawn();
+	FTPSWeaponBulletParams Params;
+
+	Params.Shooter				= OwnerPawn;
+	Params.Weapon				= this;
+	Params.InstigatorController = OwnerPawn ? OwnerPawn->GetController() : nullptr;
+	Params.bShooterIsPlayer		= OwnerPawn && OwnerPawn->IsPlayerControlled();
+	Params.Damage				= Damage;
+	Params.DragCoefficient		= DragCoefficient;
+	Params.MaxLifetime			= BulletLifetime;
+	Params.bDealDamage			= bAuthoritative;
+	Params.bDrawDebug			= bDrawDebugTrace;
+
+	Ballistics->FireBullet(Origin, Direction * MuzzleVelocity, Params);
 }
 
 /**
