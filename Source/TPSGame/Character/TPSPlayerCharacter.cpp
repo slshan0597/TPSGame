@@ -46,6 +46,11 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	CameraBoom->bEnableCameraLag		= true;						// 카메라 Follow 보간(캐릭터를 부드럽게 따라감)
 	CameraBoom->CameraLagSpeed			= 20.f;						// 보간 속도
 
+	// 스프링암을 프레임 앞쪽(캐릭터 이동 직후)에 갱신 -> 애니메이션이 조준점을 계산할 때 이번 프레임 카메라 위치를 씀
+	//	- 기본값(TG_PostPhysics)이면 애니메이션보다 늦게 갱신되어, 애니메이션 시점의 카메라 위치가 지난 프레임 값이 됨 (방향은 이번 프레임이라 어긋남)
+	//	- 캐릭터 이동 다음이라는 순서는 BeginPlay에서 지정
+	CameraBoom->PrimaryComponentTick.TickGroup = TG_PrePhysics;
+
 	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
 
 	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);		// 카메라를 스프링 암의 끝부분(소켓)에 부착
@@ -74,6 +79,9 @@ void ATPSPlayerCharacter::BeginPlay()
 
 	MoveComp->GravityScale  = GravityMultiplier;
 	MoveComp->JumpZVelocity = FMath::Sqrt(2.f * Gravity * GravityMultiplier * JumpHeight);	// 높이 = 속도^2 / (2 * 중력)
+
+	// 스프링암은 캐릭터 이동 다음에 갱신 (이번 프레임에 이동한 위치를 따라감)
+	CameraBoom->AddTickPrerequisiteComponent(MoveComp);
 }
 
 /**

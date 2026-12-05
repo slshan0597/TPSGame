@@ -3,20 +3,6 @@
 
 #include "Character/AnimNode_TPSCharacterSpine.h"
 
-void FAnimNode_TPSCharacterSpine::Initialize_AnyThread(const FAnimationInitializeContext& Context)
-{
-	Super::Initialize_AnyThread(Context);
-
-	CurrentDistanceAlpha = -1.f;
-}
-
-void FAnimNode_TPSCharacterSpine::UpdateInternal(const FAnimationUpdateContext& Context)
-{
-	Super::UpdateInternal(Context);
-
-	DeltaTime = Context.GetDeltaTime();
-}
-
 void FAnimNode_TPSCharacterSpine::InitializeBoneReferences(const FBoneContainer& RequiredBones)
 {
 	HandBone.Initialize(RequiredBones);
@@ -43,7 +29,7 @@ bool FAnimNode_TPSCharacterSpine::IsValidToEvaluate(const USkeleton* Skeleton, c
  *	2. 목표 방향: 총구가 가슴에서 옆으로 떨어진 만큼 조준점도 옮겨 놓고 가슴에서 겨눔 (가까워도 떨리지 않음)
  *	3. 비틀기(좌우, 축 = 몸 오른쪽 축과 총 방향에 수직) -> 숙이기(상하)
  *	4. 안전 한도
- *	5. 가까운 조준점일수록 약하게 (약화 값은 시간에 따라 부드럽게, 깊이 보간의 빠른 구간이 이 거리에 걸려도 툭 바뀌지 않게)
+ *	5. 가까운 조준점일수록 약하게 (NearDistance 이하 0 ~ FarDistance 이상 1, 이번 프레임 거리로 바로 계산)
  *	6. 허리 뼈마다 같은 회전을 자기 위치 중심으로 차례로 적용 (부모가 움직인 만큼 자식에 반영) -> 총 방향 회전 = 목표 회전
  */
 void FAnimNode_TPSCharacterSpine::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
@@ -88,17 +74,13 @@ void FAnimNode_TPSCharacterSpine::EvaluateSkeletalControl_AnyThread(FComponentSp
 
 	if (Desired.GetAngle() > MaxRadians) Desired = FQuat(Desired.GetRotationAxis(), MaxRadians);
 
-	// 5. 가까운 조준점일수록 약하게 (처음에는 바로 맞춤)
-	const float TargetDistanceAlpha = FMath::GetMappedRangeValueClamped(FVector2f(NearDistance, FarDistance), FVector2f(0.f, 1.f), ToTarget.Size());
+	// 5. 가까운 조준점일수록 약하게
+	const float DistanceAlpha = FMath::GetMappedRangeValueClamped(FVector2f(NearDistance, FarDistance), FVector2f(0.f, 1.f), ToTarget.Size());
 
-	CurrentDistanceAlpha = CurrentDistanceAlpha < 0.f
-		? TargetDistanceAlpha
-		: FMath::FInterpTo(CurrentDistanceAlpha, TargetDistanceAlpha, DeltaTime, DistanceBlendSpeed);
-
-	if (CurrentDistanceAlpha <= 0.f) return;
+	if (DistanceAlpha <= 0.f) return;
 
 	// 뼈 하나 몫 (같은 회전을 뼈 수만큼 차례로 더하면 전체 보정)
-	const FQuat BoneRotation = FQuat::Slerp(FQuat::Identity, Desired, CurrentDistanceAlpha / SpineBones.Num());
+	const FQuat BoneRotation = FQuat::Slerp(FQuat::Identity, Desired, DistanceAlpha / SpineBones.Num());
 
 	// 6. 허리 뼈에 차례로 적용
 	//	- 'A * B'		: A를 적용한 뒤 B를 적용

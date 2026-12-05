@@ -71,7 +71,7 @@ UENUM(BlueprintType)
 enum class ETPSMuzzleBlockState : uint8
 {
 	Clear,		// 가림 없음
-	Blocked,	// 총구 앞에 장애물 (사격 가능, 'O' 표시)
+	Blocked,	// 탄이 맞을 곳이 크로스헤어와 다름 (총구 5m 안, 사격 가능, 'O' 표시)
 	TooClose	// 장애물이 너무 가깝거나 총신이 뚫음 (사격 불가, 'X' 표시)
 };
 

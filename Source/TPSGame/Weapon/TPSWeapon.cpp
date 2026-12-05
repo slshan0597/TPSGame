@@ -12,6 +12,7 @@
 #include "Weapon/TPSWeaponBallisticsSubsystem.h"
 #include "TimerManager.h"
 #include "Engine/World.h"
+#include "Camera/CameraComponent.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -385,6 +386,16 @@ FCollisionQueryParams ATPSWeapon::MakeTraceParams(FName TraceTag) const
 // 조준점 계산 (블루프린트용)
 FVector ATPSWeapon::GetAimPoint() const
 {
+	FVector UnusedNormal;
+
+	return GetAimPointAndNormal(UnusedNormal);
+}
+
+// 조준점 + 맞은 면의 법선
+FVector ATPSWeapon::GetAimPointAndNormal(FVector& OutNormal) const
+{
+	OutNormal = FVector::ZeroVector;
+
 	// 들고 있는 캐릭터가 없으면 총구 방향(+Y)으로 사거리만큼 앞
 	if (!GetOwnerPawn()) return GetMuzzleLocation() + GetActorRightVector() * Range;
 
@@ -393,13 +404,14 @@ FVector ATPSWeapon::GetAimPoint() const
 
 	GetAimView(ViewLocation, ViewDirection);
 
-	return TraceAimPoint(ViewLocation, ViewDirection);
+	return TraceAimPoint(ViewLocation, ViewDirection, &OutNormal);
 }
 
 /**
  * 조준 시점 (GetAimPoint, 캐릭터 AO 공용)
  *	- 'IsLocallyControlled'	: 이 컴퓨터에서 조종 중인 캐릭터인지 (내 캐릭터 + 서버의 AI)
- *	- 'GetPlayerViewPoint'	: 플레이어는 카메라, AI는 눈 위치 (카메라는 모든 Tick이 끝난 뒤 갱신 -> 이 시점에는 한 프레임 전 값)
+ *	- 플레이어 위치			: 카메라 컴포넌트 위치 (이번 프레임 값, 'GetPlayerViewPoint'는 카메라 매니저가 모든 Tick 뒤에 갱신해서 이 시점에는 한 프레임 전 값)
+ *	- 'GetPlayerViewPoint'	: 카메라 컴포넌트가 없는 경우(AI 등) 위치, AI는 눈 위치
  *	- 'GetControlRotation'	: 이번 프레임 입력이 반영된 조준 회전 (카메라가 이 회전을 따르므로 방향은 이것을 사용, AI는 포커스 방향)
  *	- 'GetPawnViewLocation'	: 캐릭터 눈 높이 위치
  *	- 'GetBaseAimRotation'	: 조준 각도, 다른 플레이어도 위아래 각도가 자동으로 복제됨
@@ -422,9 +434,16 @@ void ATPSWeapon::GetAimView(FVector& OutLocation, FVector& OutDirection) const
 
 	if (OwnerPawn->IsLocallyControlled() && Controller)
 	{
-		FRotator CameraRotation;
+		if (const UCameraComponent* Camera = OwnerPawn->FindComponentByClass<UCameraComponent>())
+		{
+			OutLocation = Camera->GetComponentLocation();
+		}
+		else
+		{
+			FRotator UnusedRotation;
 
-		Controller->GetPlayerViewPoint(OutLocation, CameraRotation);	// 위치만 사용
+			Controller->GetPlayerViewPoint(OutLocation, UnusedRotation);
+		}
 
 		ViewRotation = Controller->GetControlRotation();
 	}
@@ -440,11 +459,13 @@ void ATPSWeapon::GetAimView(FVector& OutLocation, FVector& OutDirection) const
 /**
  * 조준점 트레이스 (GetAimPoint가 사용)
  *	- 시작점을 캐릭터와 나란한 깊이까지 앞으로 옮겨, 카메라와 캐릭터 사이 물체가 조준점으로 잡히지 않게 함
- * - 아무것도 맞지 않으면 사거리 끝 지점을 조준점으로 사용
+ *	- 아무것도 맞지 않으면 사거리 끝 지점을 조준점으로 사용 (법선 = 0)
  */
-FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const
+FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FVector* OutNormal) const
 {
 	FVector AimPoint = ViewLocation + ViewDirection * Range;
+
+	if (OutNormal) *OutNormal = FVector::ZeroVector;
 
 	const APawn* OwnerPawn = GetOwnerPawn();
 	UWorld*		 World	   = GetWorld();
@@ -462,6 +483,8 @@ FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& Vi
 	if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_WEAPON, Params))
 	{
 		AimPoint = ViewHit.ImpactPoint;
+
+		if (OutNormal) *OutNormal = ViewHit.ImpactNormal;
 	}
 
 	return AimPoint;
@@ -470,7 +493,8 @@ FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& Vi
 /**
  * 총구 가림 상태
  *	- 1. 손(무기 위치) -> 총구	: 맞으면 총신이 장애물을 뚫은 것 -> TooClose
- *	- 2. 총구 -> 총신 방향(조준점 거리만큼) : 조준점보다 앞에서 맞으면 가려진 것 -> 맞은 거리가 TooCloseDist 이하이거나 총구가 이미 안에 있으면 TooClose, 아니면 Blocked
+ *	- 2. 총구 -> 총신 방향으로 MaxDistance까지 : 탄이 실제로 맞힐 곳 (조준점 앞이든 너머든)
+ *	     조준점보다 앞에서 막혔고 TooCloseDist 이하 -> TooClose, 카메라에서 볼 때 조준점과 AngleTolerance보다 벌어지면 -> Blocked
  *	- 다른 캐릭터(Pawn)는 장애물로 보지 않음
  */
 ETPSMuzzleBlockState ATPSWeapon::GetMuzzleBlockState(FVector& OutBlockPoint) const
@@ -494,33 +518,41 @@ ETPSMuzzleBlockState ATPSWeapon::GetMuzzleBlockState(FVector& OutBlockPoint) con
 		return ETPSMuzzleBlockState::TooClose;
 	}
 
-	// 2. 사격 방향 검사 (총구에서 총신 방향으로 조준점 거리만큼, 총신이 실제로 맞힐 곳)
-	//	- 총신이 조준점을 향하면 "총구 -> 조준점"과 같음
+	// 2. 탄이 실제로 맞힐 곳 (총구에서 총신 방향으로 MaxDistance까지)
 	FVector ShotOrigin;
 	FVector ShotDirection;
 
 	GetShotOriginAndDirection(ShotOrigin, ShotDirection);
 
-	const float AimDistance = FVector::Dist(ShotOrigin, GetAimPoint());
+	FVector ViewLocation;
+	FVector ViewDirection;
+
+	GetAimView(ViewLocation, ViewDirection);
+
+	const FVector AimPoint	  = TraceAimPoint(ViewLocation, ViewDirection);
+	const float	  AimDistance = FVector::Dist(ShotOrigin, AimPoint);
 
 	if (AimDistance <= MuzzleBlockTolerance) return ETPSMuzzleBlockState::Clear;
 
-	const FVector TraceEnd = ShotOrigin + ShotDirection * AimDistance;
+	const FVector TraceEnd = ShotOrigin + ShotDirection * MuzzleBlockMaxDistance;
 
-	if (World->LineTraceSingleByChannel(Hit, ShotOrigin, TraceEnd, TPS_TRACE_WEAPON, Params)
-		&& Hit.Distance < AimDistance - MuzzleBlockTolerance
-		&& !IsValid(Cast<APawn>(Hit.GetActor())))
+	// 검사 거리 안에 아무것도 없거나 다른 캐릭터면 표시 안 함
+	if (!World->LineTraceSingleByChannel(Hit, ShotOrigin, TraceEnd, TPS_TRACE_WEAPON, Params) || IsValid(Cast<APawn>(Hit.GetActor())))
 	{
-		OutBlockPoint = Hit.ImpactPoint;
-
-		// 'bStartPenetrating'	: 트레이스 시작점(총구)이 이미 물체 안에 있음
-		if (Hit.bStartPenetrating || Hit.Distance <= MuzzleTooCloseDistance) return ETPSMuzzleBlockState::TooClose;
-
-		// 너무 먼 장애물은 표시하지 않음
-		if (Hit.Distance > MuzzleBlockMaxDistance) return ETPSMuzzleBlockState::Clear;
-
-		return ETPSMuzzleBlockState::Blocked;
+		return ETPSMuzzleBlockState::Clear;
 	}
 
-	return ETPSMuzzleBlockState::Clear;
+	OutBlockPoint = Hit.ImpactPoint;
+
+	// 사격 불가: 조준점보다 앞의 장애물이 총구에 너무 가까움 (조준점 자체를 가까이서 겨누는 것은 해당 없음, 총구가 이미 벽 안이면 1번 검사가 잡음)
+	const bool bInFrontOfAim = Hit.Distance < AimDistance - MuzzleBlockTolerance;
+
+	if (bInFrontOfAim && Hit.Distance <= MuzzleTooCloseDistance) return ETPSMuzzleBlockState::TooClose;
+
+	// 카메라에서 볼 때 맞힐 곳과 조준점이 벌어진 각도
+	const FVector ToImpact	  = (Hit.ImpactPoint - ViewLocation).GetSafeNormal();
+	const FVector ToAim		  = (AimPoint - ViewLocation).GetSafeNormal();
+	const float	  ImpactAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ToImpact, ToAim), -1.f, 1.f)));
+
+	return ImpactAngle > MuzzleBlockAngleTolerance ? ETPSMuzzleBlockState::Blocked : ETPSMuzzleBlockState::Clear;
 }

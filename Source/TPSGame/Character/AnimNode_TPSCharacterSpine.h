@@ -27,22 +27,16 @@ struct TPSGAME_API FAnimNode_TPSCharacterSpine : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) FVector BodyRight			  = FVector::RightVector;	// 몸의 오른쪽 축 (컴포넌트 공간)
 
 	// 설정 (뼈대마다 다름, 노드 디테일에서 지정)
-	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  HandBone;						// 총이 붙은 오른손 뼈
-	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  PivotBone;					// 보정 기준 (가슴)
-	UPROPERTY(EditAnywhere, Category = "Settings") TArray<FBoneReference> SpineBones;					// 회전을 나눌 허리 뼈 (부모 -> 자식 순서)
-	UPROPERTY(EditAnywhere, Category = "Settings") float				  MaxAngle			 = 60.f;	// 안전 한도 (정상 범위에서는 걸리지 않음)
-	UPROPERTY(EditAnywhere, Category = "Settings") float				  NearDistance		 = 40.f;	// 조준점이 이 거리보다 가까우면 보정 없음
-	UPROPERTY(EditAnywhere, Category = "Settings") float				  FarDistance		 = 80.f;	// 이 거리부터 보정 전부
-	UPROPERTY(EditAnywhere, Category = "Settings") float				  DistanceBlendSpeed = 10.f;	// 가까운 거리 약화가 바뀌는 빠르기 (조준점 깊이가 급하게 바뀌어도 보정 세기는 부드럽게)
+	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  HandBone;				// 총이 붙은 오른손 뼈
+	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  PivotBone;			// 보정 기준 (가슴)
+	UPROPERTY(EditAnywhere, Category = "Settings") TArray<FBoneReference> SpineBones;			// 회전을 나눌 허리 뼈 (부모 -> 자식 순서)
+	UPROPERTY(EditAnywhere, Category = "Settings") float				  MaxAngle	   = 60.f;	// 안전 한도 (정상 범위에서는 걸리지 않음)
+	UPROPERTY(EditAnywhere, Category = "Settings") float				  NearDistance = 40.f;	// 조준점이 이 거리보다 가까우면 보정 없음
+	UPROPERTY(EditAnywhere, Category = "Settings") float				  FarDistance  = 80.f;	// 이 거리부터 보정 전부
 
 	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)								  override;
-	virtual void Initialize_AnyThread(const FAnimationInitializeContext& Context)												  override;
-	virtual void UpdateInternal(const FAnimationUpdateContext& Context)															  override;
 
 private:
 	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
-
-	float DeltaTime			   = 0.f;	// 이번 프레임 시간 (UpdateInternal에서 저장, 평가에서 사용)
-	float CurrentDistanceAlpha = -1.f;	// 현재 거리 약화 값 (음수 = 처음, 바로 맞춤)
 };

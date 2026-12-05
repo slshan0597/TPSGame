@@ -57,7 +57,8 @@ protected:
 	// 조절 값
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold			= 0.01f;			// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimRotationSmoothingSpeed	= 15.f;				// 조준 방향(상하·좌우)이 카메라를 따라가는 속도 (클수록 빠르고 덜 부드러움)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimPitchCorrectionSpeed	= 10.f;				// 조준점 깊이(가까운 물체 <-> 먼 배경)가 바뀔 때 따라가는 속도 (상체가 일정한 빠르기로 꺾임)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimDepthSmoothingSpeed		= 10.f;				// 조준점이 다른 면으로 넘어갈 때(가까운 물체 <-> 먼 배경) 깊이를 따라가는 속도 (같은 면 위에서는 즉시 따라감)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimSurfaceTolerance		= 10.f;				// 조준점이 이전 프레임에 맞은 면에서 이 거리(cm) 안이면 같은 면으로 보고 깊이를 즉시 따라감 (벗어나면 튐으로 보고 부드럽게)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed		= 10.f;				// 상체 자세 가중치가 0-1로 바뀌는 속도
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName				= TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance		= 1000.f;			// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
@@ -106,9 +107,14 @@ private:
 	float CurrentTurnYawWeight	   = 0.f;	// 이번 프레임 회전 애니메이션 가중치 (0이면 회전 구간이 아님 -> 제자리 회전 시작·재시작 가능)
 
 	// 부드러운 조준
-	FRotator SmoothedAimRotation = FRotator::ZeroRotator;	// 카메라 방향을 부드럽게 따라가는 조준 방향
-	FVector	 SmoothedAimPoint	 = FVector::ZeroVector;		// 시점 + 부드러운 방향 / 부드러운 깊이
-	float	 InverseAimDistance  = 0.f;						// 1 / (시점 -> 조준점 거리), 역수로 보간해야 깊이가 바뀔 때 각도가 일정한 빠르기로 변함
-	float	 AimPitchAlpha		 = 0.f;						// AO 상하 가중치 (사격 가능하면 1, 켜고 끌 때만 서서히)
-	bool	 bHasSmoothedAim	 = false;					// 무기가 있고 부드러운 조준이 계산됨
+	FRotator SmoothedAimRotation   = FRotator::ZeroRotator;	// 카메라 방향을 부드럽게 따라가는 조준 방향
+	FVector	 SmoothedAimPoint	   = FVector::ZeroVector;	// 시점 + 부드러운 방향 x (총구 깊이 + 부드러운 깊이)
+	float	 InverseAimDistance    = 0.f;					// 1 / (총구 깊이부터 조준점까지 거리), 역수로 보간해야 깊이가 바뀔 때 총신 각도가 양방향 같은 모양으로 변함
+	float	 PreviousTargetInverse = 0.f;					// 직전 프레임의 목표 깊이(역수), 남은 차이 계산과 면이 바뀔 때 깊이 차이 계산용
+	float	 AimPitchAlpha		   = 0.f;					// AO 상하 가중치 (사격 가능하면 1, 켜고 끌 때만 서서히)
+	bool	 bHasSmoothedAim	   = false;					// 무기가 있고 부드러운 조준이 계산됨
+
+	// 이전 프레임 조준 트레이스가 맞은 점과 면의 법선 (같은 면이 이어지는지 판단, 법선 0 = 맞은 곳 없음)
+	FVector PreviousAimHitPoint  = FVector::ZeroVector;
+	FVector PreviousAimHitNormal = FVector::ZeroVector;
 };

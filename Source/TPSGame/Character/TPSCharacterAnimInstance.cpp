@@ -12,6 +12,7 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "Character/TPSCharacterWeaponAnimSet.h"
+#include "GameFramework/SpringArmComponent.h"
 
 void UTPSCharacterAnimInstance::NativeInitializeAnimation()
 {
@@ -49,8 +50,16 @@ void UTPSCharacterAnimInstance::CacheReferences()
 
 	// 이 ABP를 쓰는 메시가 캐릭터 이동 다음에 Tick하도록 (같은 프레임의 회전·속도로 계산)
 	//	- 엔진은 캐릭터의 기본 메시(Mesh)에만 이 순서를 자동으로 걸어 줌, 숨은 마네킹(AnimSource)은 직접 걸어야 함
-	//	- 결과 순서: 캐릭터 이동 -> AnimSource -> Mesh(리타겟 ABP가 지정)
 	if (MovementComponent) GetSkelMeshComponent()->AddTickPrerequisiteComponent(MovementComponent);
+
+	// 이 메시를 카메라(스프링암) 다음에 갱신 (조준점 계산이 이번 프레임 카메라 위치를 쓰도록)
+	//	- 스프링암을 캐릭터 이동 직후(TG_PrePhysics)에 갱신하는 설정은 플레이어 캐릭터가 맡음
+	//	- 결과 순서: 캐릭터 이동 -> 스프링암 -> AnimSource -> Mesh(리타겟 ABP가 지정)
+	//	- 스프링암이 없는 캐릭터(AI)는 해당 없음
+	if (USpringArmComponent* CameraArm = Character ? Character->FindComponentByClass<USpringArmComponent>() : nullptr)
+	{
+		GetSkelMeshComponent()->AddTickPrerequisiteComponent(CameraArm);
+	}
 }
 
 /**
@@ -204,8 +213,9 @@ float UTPSCharacterAnimInstance::GetTurnInPlacePlayRate() const
  * 조준 (AO 입력, 부드러운 조준점)
  *	- 카메라 방향(상하·좌우)과 조준점 깊이를 부드럽게 따라가는 조준점을 하나 계산
  *	  AO와 리타겟 ABP의 상체 보정이 같은 조준점을 봄 -> 상체 보정이 AO 지연을 메우지 않아 멈출 때 반동 없음
- *	- 깊이는 1/거리로 보간: 총이 카메라 옆에 있어 생기는 조준 각도 차이가 1/거리에 비례 -> 장애물 <-> 먼 배경 전환 때 각도가 일정한 빠르기로 변함
- *	  (거리 그대로 보간하면 먼 -> 가까운 전환은 끝에 몰려 느리고, 가까운 -> 먼 전환은 1프레임에 거의 다 이동)
+ *	- 깊이는 "총구 깊이부터 조준점까지 거리"의 역수로 보간: 총신이 꺾이는 시차 각도가 이 역수에 비례 -> 장애물 <-> 먼 배경 전환이 양방향 같은 모양으로 변함
+ *	  (시점부터 거리로 하면 캐릭터 가까운 장애물에서 가까운 -> 먼 전환이 처음 몇 프레임에 몰리고, 거리 그대로 보간하면 한쪽 방향이 1프레임에 이동)
+ *	  조준점이 다른 면으로 넘어갈 때만 부드럽게, 바닥처럼 이어진 면을 따라 바뀔 때는 그대로 따라감 (늦으면 조준점이 면 뒤에 찍혀 총구 가림이 잘못 뜸)
  *	- 상하: 가슴 -> 부드러운 조준점의 위아래 각도, 사격 불가 상태(달리기·공중 등)면 0 (켜고 끌 때만 서서히)
  *	- 좌우: 발 고정분 되돌리기 + (부드러운 조준 Yaw - 캐릭터 Yaw)
  *	        캐릭터는 카메라 방향으로 즉시 돌기 때문에 이 차이 = 조준이 부드럽게 늦게 따라오는 양
@@ -232,25 +242,46 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 
 	Weapon->GetAimView(ViewLocation, ViewDirection);
 
+	// 깊이 기준 = 총구 깊이 (시점에서 조준 방향으로 총구까지), 조준점 깊이는 그 뒤로 얼마나 먼지로 (총구보다 가까우면 10cm)
+	FVector		   AimHitNormal;
+	const FVector  AimHitPoint	 = Weapon->GetAimPointAndNormal(AimHitNormal);
+	const float	   MuzzleDepth	 = FMath::Max(FVector::DotProduct(Weapon->GetMuzzleLocation() - ViewLocation, ViewDirection), 0.f);
+	const float	   AimDepth		 = FVector::Dist(ViewLocation, AimHitPoint) - MuzzleDepth;
 	const FRotator ViewRotation  = ViewDirection.Rotation();
-	const float	   TargetInverse = 1.f / FMath::Max(FVector::Dist(ViewLocation, Weapon->GetAimPoint()), 1.f);
+	const float	   TargetInverse = 1.f / FMath::Max(AimDepth, 10.f);
 
 	if (bHasSmoothedAim)
 	{
 		SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, AimRotationSmoothingSpeed);
-		InverseAimDistance  = FMath::FInterpTo(InverseAimDistance, TargetInverse, DeltaSeconds, AimPitchCorrectionSpeed);
+
+		// 같은 면이 이어지는지 (이번 조준점이 이전 프레임에 맞은 면 위에 있는지, 둘 다 허공이면 같은 면)
+		const bool bSameSurface = PreviousAimHitNormal.IsZero()
+			? AimHitNormal.IsZero()
+			: !AimHitNormal.IsZero() && FMath::Abs(FVector::DotProduct(AimHitPoint - PreviousAimHitPoint, PreviousAimHitNormal)) <= AimSurfaceTolerance;
+
+		// 같은 면이면 깊이 변화를 그대로 따라가고, 면이 바뀌었으면(튐) 그 차이를 남은 오차에 더해 부드럽게 줄임
+		float Remaining = InverseAimDistance - PreviousTargetInverse;
+
+		if (!bSameSurface) Remaining += PreviousTargetInverse - TargetInverse;
+
+		Remaining		   = FMath::FInterpTo(Remaining, 0.f, DeltaSeconds, AimDepthSmoothingSpeed);
+		InverseAimDistance = FMath::Max(TargetInverse + Remaining, 1.e-6f);
 	}
 	else
 	{
 		SmoothedAimRotation = ViewRotation;
-		InverseAimDistance	= TargetInverse;
+		InverseAimDistance  = TargetInverse;
 		bHasSmoothedAim		= true;
 	}
+
+	PreviousTargetInverse = TargetInverse;
+	PreviousAimHitPoint   = AimHitPoint;
+	PreviousAimHitNormal  = AimHitNormal;
 
 	// 조준(ADS) 중에는 실제 카메라 방향 쪽으로 섞음 (부드러운 조준 계산은 그대로 두고 결과만 섞음 -> 켜고 끌 때 ADSAlpha 빠르기로 부드럽게 전환)
 	const FRotator AimRotation = FQuat::Slerp(SmoothedAimRotation.Quaternion(), ViewRotation.Quaternion(), ADSAlpha).Rotator();
 
-	SmoothedAimPoint = ViewLocation + AimRotation.Vector() / InverseAimDistance;
+	SmoothedAimPoint = ViewLocation + AimRotation.Vector() * (MuzzleDepth + 1.f / InverseAimDistance);
 
 	// 2. 상하: 가슴 -> 부드러운 조준점 방향을 캐릭터 기준으로 바꾼 뒤, 위쪽 성분(Z)을 각도로
 	const FVector ChestLocation  = GetSkelMeshComponent()->GetSocketLocation(ChestBoneName);

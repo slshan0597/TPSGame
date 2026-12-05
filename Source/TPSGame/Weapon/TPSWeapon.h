@@ -70,12 +70,15 @@ public:
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
 	FVector GetAimPoint() const;
 
+	// 조준점 + 맞은 면의 법선 (아무것도 맞지 않으면 법선 = 0, 캐릭터 AO가 같은 면이 이어지는지 판단할 때 사용)
+	FVector GetAimPointAndNormal(FVector& OutNormal) const;
+
 	// 조준 시점 (위치 + 방향), GetAimPoint의 트레이스 기준과 같음 (캐릭터 AO의 부드러운 조준도 사용)
 	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
 
 	/**
 	 * 총구 가림 상태 (HUD 표시, 사격 제한 공용)
-	 *	- Blocked / TooClose면 막힌 위치를 OutBlockPoint로 반환
+	 *	- Blocked / TooClose면 탄이 맞을 위치를 OutBlockPoint로 반환
 	 *	- 호출할 때마다 트레이스 최대 3번 (조준점 + 총신 + 사격 방향)
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
@@ -131,12 +134,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") TObjectPtr<USoundBase> FireSound;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = true;
 
-	// 총구 가림 판정
-	//	- Tolerance			: 조준점 표면 자체를 장애물로 판단하지 않도록 두는 여유 거리
-	//	- TooCloseDistance	: 장애물이 총구에서 이 거리 안이면 사격 불가
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockTolerance   = 10.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleTooCloseDistance = 30.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockMaxDistance = 500.f;
+	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
+	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)
+	//	- TooCloseDistance	: 앞의 장애물이 총구에서 이 거리 안이면 사격 불가
+	//	- MaxDistance		: 총구에서 총신 방향으로 이 거리까지만 검사 (더 먼 곳은 표시하지 않음)
+	//	- AngleTolerance	: 맞힐 곳이 카메라에서 볼 때 조준점과 이 각도(도)보다 벌어지면 표시 (비스듬한 면의 아주 작은 총신 오차는 무시)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockTolerance		 = 10.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleTooCloseDistance	 = 30.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockMaxDistance	 = 500.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockAngleTolerance = 0.5f;
 
 	// 서버 검증 (총신은 부드러운 조준·흔들림·반동·총구 옆 오프셋만큼 조준 방향과 다를 수 있어 여유를 둠)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotOriginDistance = 300.f;	// 총구가 캐릭터에서 이 거리보다 멀면 거부
@@ -167,8 +173,8 @@ private:
 	APawn*				  GetOwnerPawn()				  const;
 	FCollisionQueryParams MakeTraceParams(FName TraceTag) const;
 
-	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용)
-	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const;
+	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용, OutNormal을 주면 맞은 면의 법선도 반환)
+	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FVector* OutNormal = nullptr) const;
 
 	/**
 	 * 네트워크 함수 (RPC - Remote Procedure Call)
