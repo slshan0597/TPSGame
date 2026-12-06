@@ -45,7 +45,7 @@ public:
 	// 총신이 겨눌 점 (상체 보정의 목표) = 조준점 + 영점 + 총구 튐
 	FVector GetBarrelAimPoint(const FVector& AimPoint) const;
 
-	// 반동으로 총구가 크로스헤어에서 벗어난 정도 (도, 총구 튐 + 비조준 상체가 못 따라온 카메라 반동, 적응형 크로스헤어·총구 가림 판정 공용)
+	// 반동으로 총구가 크로스헤어에서 벗어난 정도 (도, 총구 튐 + 비조준 상체가 못 따라온 조준 이동, 적응형 크로스헤어·총구 가림 판정 공용)
 	UFUNCTION(BlueprintPure, Category = "Weapon|Recoil")
 	float GetRecoilDeviation() const;
 
@@ -124,12 +124,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	ETPSAmmoType AmmoType = ETPSAmmoType::Rifle;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Damage			= 20.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Damage			= 15.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Range			= 100000.f;	// 조준점을 찾는 최대 거리 (먼 목표도 실제 지점을 찾아야 총신이 정확히 향함, 총알 사거리는 탄도로 결정)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;	// 분당 발사 수
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize	= 30;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime		= 2.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.25f;	// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.2f;	// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
 
 	// 탄도 (실제 총알, 기본값 = 5.45x39mm 근사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float MuzzleVelocity  = 88000.f;	// 총구 속도 (cm/s, 880 m/s)
@@ -180,7 +180,7 @@ private:
 	// 공용 도우미
 	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
 	//	- MakeTraceParams	: 무기 자신과 주인을 제외한 트레이스 설정
-	APawn*				  GetOwnerPawn()				  const;
+	APawn* GetOwnerPawn()				  const;
 	FCollisionQueryParams MakeTraceParams(FName TraceTag) const;
 
 	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용, OutNormal을 주면 맞은 면의 법선도 반환)
@@ -191,10 +191,10 @@ private:
 
 	// 반동 입력
 	//	- IsOwnerADS				: 조준 중인지 (조준 단계는 다른 플레이어에게도 복제됨, AI는 비조준으로 봄)
-	//	- GetRecoilAxisScale		: 수직(X)·수평(Y) 축 배율 (지금은 1, 추후 손잡이 등 부착물의 배율을 곱함)
-	//	- GetLocalPlayerController	: 이 컴퓨터가 조종하는 플레이어의 컨트롤러 (카메라 반동 대상, AI·다른 사람이면 nullptr)
+	//	- GetRecoilScale			: 수직(X)·수평(Y) 배율 = 이동 중 배율 x 부착물 (추후 손잡이 등)
+	//	- GetLocalPlayerController	: 이 컴퓨터가 조종하는 플레이어의 컨트롤러 (조준 이동 대상, AI·다른 사람이면 nullptr)
 	bool			   IsOwnerADS()				  const;
-	FVector2D		   GetRecoilAxisScale()		  const;
+	FVector2D		   GetRecoilScale()			  const;
 	APlayerController* GetLocalPlayerController() const;
 
 	/**
@@ -220,7 +220,7 @@ private:
 	UPROPERTY(Replicated) int32 RecoilSeed  = 0;	// 반동 무작위 시드 (서버가 정해 처음 한 번 복제)
 
 	int32			 LocalShotIndex = 0;	// 쏜 발 수 (다음 발 번호, 쏜 사람 쪽)
-	FTPSWeaponRecoil Recoil;				// 반동 상태와 계산 (카메라 반동·회복·총구 튐)
+	FTPSWeaponRecoil Recoil;				// 반동 상태와 계산 (총구 튐·조준 이동)
 
 	// 타이머 핸들
 	//	- 언리얼의 타이머는 "몇 초 뒤에, 또는 몇 초마다 함수를 실행"하라는 예약 기능
@@ -228,9 +228,9 @@ private:
 	FTimerHandle FireTimerHandle;		// 연사 예약
 	FTimerHandle ReloadTimerHandle;		// 재장전 완료 예약
 
-	float TimeBetweenShots	 = 0.1f;
+	float TimeBetweenShots   = 0.1f;
 	float LastLocalFireTime  = -1000.f;
 	float LastServerFireTime = -1000.f;
 
-	bool bLocalShotPending = false;		// 이번 프레임에 발사 요청이 있음 (Tick에서 처리)
+	bool bLocalShotPending = false;		// 이번 프레임에 발사 요청이 있음 (Tick에서 처리, 요청·반동이 없으면 Tick을 꺼 둠)
 };
