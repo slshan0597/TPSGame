@@ -128,6 +128,7 @@ void ATPSWeapon::Tick(float DeltaSeconds)
  *	- 사격 제한: 총구가 장애물에 너무 가까우면 발사 금지 (탄약을 쓰지 않고, 연사 타이머는 유지 -> 벗어나면 바로 다시 발사)
  *	- 판정은 서버의 총알이 맡고, 내 화면에는 서버 응답을 기다리지 않고 화면용 총알을 바로 발사
  *	  (서버(리슨 서버 호스트, AI)는 판정용 총알이 화면에도 보이므로 생략)
+ *	- 사격 애니메이션도 내 화면에서 바로 재생 (다른 화면은 MulticastFireEffects)
  */
 void ATPSWeapon::PerformLocalFire()
 {
@@ -146,6 +147,8 @@ void ATPSWeapon::PerformLocalFire()
 	ServerFire(ShotOrigin, ShotDirection);
 
 	if (!HasAuthority()) SpawnBullet(ShotOrigin, ShotDirection, false);
+
+	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
 }
 
 /**
@@ -247,14 +250,22 @@ void ATPSWeapon::CancelReload()
 
 /**
  * 사격 연출 (서버 + 모든 클라이언트)
- *	- 화면용 총알: 서버는 판정용 총알이 이미 있고, 쏜 본인은 쏠 때 이미 발사했으므로 그 외 화면에서만
+ *	- 쏜 사람의 화면(IsLocallyControlled)은 쏠 때 이미 처리했으므로 제외
+ *	- 화면용 총알: 서버는 판정용 총알이 이미 있으므로 서버도 제외
+ *	- 사격 애니메이션: 쏜 사람 화면 외 모두 (리슨 서버 호스트 화면 포함)
  *	- 사격음: 모든 화면
  */
 void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection)
 {
-	const APawn* OwnerPawn = GetOwnerPawn();
+	const APawn* OwnerPawn		= GetOwnerPawn();
+	const bool	 bShooterScreen = OwnerPawn && OwnerPawn->IsLocallyControlled();
 
-	if (!HasAuthority() && !(OwnerPawn && OwnerPawn->IsLocallyControlled())) SpawnBullet(ShotOrigin, ShotDirection, false);
+	if (!HasAuthority() && !bShooterScreen) SpawnBullet(ShotOrigin, ShotDirection, false);
+
+	if (!bShooterScreen)
+	{
+		if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
+	}
 
 	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, ShotOrigin);
 }

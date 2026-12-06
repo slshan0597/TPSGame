@@ -10,6 +10,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Engine/World.h"
+#include "Character/TPSCharacterAnimInstance.h"
 
 ATPSCharacterBase::ATPSCharacterBase()
 {
@@ -229,4 +230,24 @@ void ATPSCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, ui
 void ATPSCharacterBase::InterruptAction()
 {
 	if (CurrentWeapon) CurrentWeapon->CancelReload();
+}
+
+/**
+ * 사격 애니메이션
+ *	- 캐릭터의 스켈레탈 메시 중 마네킹 ABP(UTPSCharacterAnimInstance)를 쓰는 메시에 전달
+ *	  (플레이어: 숨은 마네킹 AnimSource, 리타겟 메시는 그 결과를 복사)
+ */
+void ATPSCharacterBase::PlayFireAnimation()
+{
+	TArray<USkeletalMeshComponent*> Meshes;
+
+	GetComponents(Meshes);
+
+	for (USkeletalMeshComponent* MeshComp : Meshes)
+	{
+		if (UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance()))
+		{
+			AnimInstance->PlayFireAnimation();
+		}
+	}
 }

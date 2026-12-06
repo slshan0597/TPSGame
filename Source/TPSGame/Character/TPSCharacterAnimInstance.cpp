@@ -13,6 +13,7 @@
 #include "Engine/World.h"
 #include "Character/TPSCharacterWeaponAnimSet.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Animation/AnimSequence.h"
 
 void UTPSCharacterAnimInstance::NativeInitializeAnimation()
 {
@@ -317,4 +318,17 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 	const float Target = (Player->GetAimStage() != ETPSAimStage::Hipfire) ? 1.f : 0.f;
 
 	ADSAlpha = FMath::FInterpTo(ADSAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
+}
+
+/**
+ * 사격 애니메이션
+ *	- 애니메이션 세트의 Fire(Additive)를 상체 Additive 슬롯에 몽타주로 재생
+ *	- 연사 중에는 한 발마다 처음부터 다시 재생 (이전 재생은 FireBlendInTime 동안 빠짐)
+ *	- 'PlaySlotAnimationAsDynamicMontage'	: 애니메이션 시퀀스를 몽타주 에셋 없이 슬롯에 바로 재생
+ */
+void UTPSCharacterAnimInstance::PlayFireAnimation()
+{
+	if (!AnimSet || !AnimSet->Fire) return;
+
+	PlaySlotAnimationAsDynamicMontage(AnimSet->Fire.Get(), FireSlotName, FireBlendInTime, FireBlendOutTime);
 }

@@ -61,6 +61,9 @@ public:
 	// 상체 동작(재장전 등)을 지금 시작할 수 있는지
 	UFUNCTION(BlueprintPure, Category = "Combat") bool CanStartActionNow() const;
 
+	// 사격 애니메이션 재생 (무기가 한 발마다 호출, 마네킹 ABP에 전달)
+	void PlayFireAnimation();
+
 	// 무기를 생성해서 손에 장착 (서버 전용)
 	ATPSWeapon* SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass);
 

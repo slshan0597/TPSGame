@@ -69,6 +69,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlacePlayRate		= 1.5f;				// 제자리 회전 기본 재생 속도 (시작 각도에서)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceMaxPlayRate		= 3.0f;				// 하체가 한계까지 뒤처졌을 때 재생 속도 (빨리 따라잡기)
 
+	// 사격 애니메이션 (애니메이션 세트의 Fire를 이 슬롯에 재생)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") FName FireSlotName	   = TEXT("UpperBodyAdditive");	// 마네킹 ABP의 상체 Additive 슬롯 이름
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendInTime  = 0.05f;						// 섞여 들어가는 시간 (연사 중 다시 재생될 때도)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendOutTime = 0.1f;						// 끝날 때 빠지는 시간
+
 	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
 
@@ -87,6 +92,9 @@ protected:
 public:
 	// 부드럽게 따라가는 조준점 (월드, AO와 리타겟 ABP 상체 보정이 같이 씀, 무기가 없으면 false)
 	bool GetSmoothedAimPoint(FVector& OutAimPoint) const;
+
+	// 사격 애니메이션 재생 (한 발마다 호출, 애니메이션 세트에 Fire가 없으면 무시)
+	void PlayFireAnimation();
 
 private:
 	// 캐릭터/무브먼트 컴포넌트 참조 가져오기

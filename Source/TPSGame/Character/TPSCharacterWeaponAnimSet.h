@@ -42,4 +42,7 @@ public:
 	// 제자리 회전 (루트 잠금 + RemainingTurnYaw / TurnYawWeight 커브)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation") TObjectPtr<UAnimSequence> TurnLeft90;		// 하체가 왼쪽으로 90도 따라 돎
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Rotation") TObjectPtr<UAnimSequence> TurnRight90;	// 하체가 오른쪽으로 90도 따라 돎
+
+	// 사격 (Additive, 마네킹 ABP의 상체 Additive 슬롯으로 한 발마다 재생)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fire") TObjectPtr<UAnimSequence> Fire;	// 사격 반동 (Mesh Space Additive)
 };
