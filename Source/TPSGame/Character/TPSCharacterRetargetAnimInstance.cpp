@@ -32,7 +32,7 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 /**
  * 상체 조준 보정 노드 입력 (계산은 AnimGraph의 TPS Spine Aim 노드가 이번 프레임 자세로)
  *	- 켜기/끄기: 사격 가능 여부를 SpineBlendTime 동안 0-1로 (노드의 Alpha)
- *	- 목표: 마네킹 ABP의 부드러운 조준점 (AO와 같은 목표 -> 반동 없음), 없으면 실제 조준점, 영점 적용
+ *	- 목표: 마네킹 ABP의 부드러운 조준점 (AO와 같은 목표 -> 반동 없음), 없으면 실제 조준점, 무기가 영점·총구 튐을 적용
  *	- 총구: 오른손 뼈 기준 위치·방향 (총이 오른손에 붙어 있어 이 관계는 자세와 무관 -> 직전 프레임 값으로 읽어도 정확)
  *	- 조준점·몸 오른쪽 축은 메시 컴포넌트 공간 (메시의 -90° 배치와 무관)
  */
@@ -55,12 +55,12 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 
 	if (SpineAlpha <= 0.f) return;
 
-	// 2. 목표: 부드러운 조준점 (없으면 실제 조준점) + 영점
+	// 2. 목표: 부드러운 조준점 (없으면 실제 조준점) -> 무기가 영점·총구 튐을 적용한 총신 목표점
 	FVector AimPointWorld;
 
 	if (!GetSourceSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimPoint();
 
-	AimPointWorld = Weapon->GetZeroedAimPoint(AimPointWorld);
+	AimPointWorld = Weapon->GetBarrelAimPoint(AimPointWorld);
 
 	// 3. 노드 입력
 	const FTransform& CompTM = MeshComp->GetComponentTransform();

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/TPSTypes.h"
+#include "Weapon/TPSWeaponRecoil.h"
 #include "TPSWeapon.generated.h"
 
 class  USkeletalMeshComponent;
@@ -13,6 +14,7 @@ class  UTPSItemData;
 class  UTPSInventoryComponent;
 class  UTPSCharacterWeaponAnimSet;
 class  APawn;
+class  APlayerController;
 struct FCollisionQueryParams;
 
 /**
@@ -26,22 +28,26 @@ UCLASS()
 class TPSGAME_API ATPSWeapon : public AActor
 {
 	GENERATED_BODY()
-	
-public:	
+
+public:
 	ATPSWeapon();
 
 
 	virtual void Tick(float DeltaSeconds)												 override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	// 사격 출발점(총구)과 방향(총신, 흔들림·반동이 탄도에 반영)
+	// 사격 출발점(총구)과 방향(총신, 총구 튐이 탄도에 반영)
 	void GetShotOriginAndDirection(FVector& OutOrigin, FVector& OutDirection) const;
 
 	// 사격 불가 -> 가능이 된 뒤 발사할 수 있기까지의 시간 (총이 올라오는 동안)
 	float GetReadyTime() const { return ReadyTime; }
 
-	// 영점을 적용한 조준점 (총구 -> 조준점 방향을 영점 거리에서 크로스헤어에 맞도록 위로 올림, 상체 보정의 목표)
-	FVector GetZeroedAimPoint(const FVector& AimPoint) const;
+	// 총신이 겨눌 점 (상체 보정의 목표) = 조준점 + 영점 + 총구 튐
+	FVector GetBarrelAimPoint(const FVector& AimPoint) const;
+
+	// 반동으로 총구가 크로스헤어에서 벗어난 정도 (도, 총구 튐 + 비조준 상체가 못 따라온 카메라 반동, 적응형 크로스헤어·총구 가림 판정 공용)
+	UFUNCTION(BlueprintPure, Category = "Weapon|Recoil")
+	float GetRecoilDeviation() const;
 
 	void StartFire();
 	void StopFire();
@@ -131,6 +137,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float BulletLifetime  = 3.f;		// 총알이 사라지기까지 시간 (초)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float ZeroDistance	  = 10000.f;	// 영점 거리 (cm, 100m: 이 거리에서 크로스헤어에 맞음, 가까우면 약간 위, 멀면 아래)
 
+	// 반동 (설정 설명은 FTPSWeaponRecoilSettings, 'ShowOnlyInnerProperties': 구조체 안 항목을 바로 펼쳐 표시)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Recoil", meta = (ShowOnlyInnerProperties))
+	FTPSWeaponRecoilSettings RecoilSettings;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") TObjectPtr<USoundBase> FireSound;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = true;
 
@@ -138,13 +148,13 @@ protected:
 	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)
 	//	- TooCloseDistance	: 앞의 장애물이 총구에서 이 거리 안이면 사격 불가
 	//	- MaxDistance		: 총구에서 총신 방향으로 이 거리까지만 검사 (더 먼 곳은 표시하지 않음)
-	//	- AngleTolerance	: 맞힐 곳이 카메라에서 볼 때 조준점과 이 각도(도)보다 벌어지면 표시 (비스듬한 면의 아주 작은 총신 오차는 무시)
+	//	- AngleTolerance	: 맞힐 곳이 카메라에서 볼 때 조준점과 이 각도(도)보다 벌어지면 표시 (비스듬한 면의 아주 작은 총신 오차는 무시, 반동으로 생긴 어긋남은 더해서 제외)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockTolerance		 = 10.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleTooCloseDistance	 = 30.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockMaxDistance	 = 500.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockAngleTolerance = 0.5f;
 
-	// 서버 검증 (총신은 부드러운 조준·흔들림·반동·총구 옆 오프셋만큼 조준 방향과 다를 수 있어 여유를 둠)
+	// 서버 검증 (총신은 부드러운 조준·사격 애니메이션·반동·총구 옆 오프셋만큼 조준 방향과 다를 수 있어 여유를 둠)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotOriginDistance = 300.f;	// 총구가 캐릭터에서 이 거리보다 멀면 거부
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotAngleError		= 60.f;		// 사격 방향이 조준 방향과 이 각도보다 다르면 거부
 
@@ -156,7 +166,7 @@ private:
 	void PerformLocalFire();
 
 	// 요청 검증 후 판정용 총알 발사 (서버)
-	void HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection);
+	void HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex);
 
 	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용)
 	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative);
@@ -176,14 +186,26 @@ private:
 	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용, OutNormal을 주면 맞은 면의 법선도 반환)
 	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FVector* OutNormal = nullptr) const;
 
+	// 영점을 적용한 조준점 (총구 -> 조준점 방향을 영점 거리에서 크로스헤어에 맞도록 위로 올림)
+	FVector GetZeroedAimPoint(const FVector& AimPoint) const;
+
+	// 반동 입력
+	//	- IsOwnerADS				: 조준 중인지 (조준 단계는 다른 플레이어에게도 복제됨, AI는 비조준으로 봄)
+	//	- GetRecoilAxisScale		: 수직(X)·수평(Y) 축 배율 (지금은 1, 추후 손잡이 등 부착물의 배율을 곱함)
+	//	- GetLocalPlayerController	: 이 컴퓨터가 조종하는 플레이어의 컨트롤러 (카메라 반동 대상, AI·다른 사람이면 nullptr)
+	bool			   IsOwnerADS()				  const;
+	FVector2D		   GetRecoilAxisScale()		  const;
+	APlayerController* GetLocalPlayerController() const;
+
 	/**
 	 * 네트워크 함수 (RPC - Remote Procedure Call)
 	 *	- 클라이언트가 호출하면 서버에서 실행되는 함수
 	 *	- 호출은 자신의 컴퓨터(클라이언트)에서 하지만, 실제 실행은 서버나 다른 클라이언트에서 일어남
 	 */
-	// 'Reliable'	: 네트워크가 불안정해도 반드시 도착을 보장
+	 // 'Reliable'	: 네트워크가 불안정해도 반드시 도착을 보장
+	 //	- ShotIndex	: 쏜 발 번호 (반동 무작위 값을 서버·다른 화면이 같게 재현)
 	UFUNCTION(Server, Reliable)
-	void ServerFire(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection);
+	void ServerFire(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex);
 
 	UFUNCTION(Server, Reliable)
 	void ServerReload();
@@ -191,10 +213,14 @@ private:
 	// 'NetMulticast'	: 서버에서 호출하면 서버 자신과 접속한 모든 클라이언트에서 실행
 	// 'Unreliable'		: 도착을 보장하지 않음, 대신 빠르고 네트워크 부담이 적음 (화면용이라 빠져도 판정에는 영향 없음)
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection);
+	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex);
 
 	UPROPERTY(Replicated) int32 CurrentAmmo = 0;
 	UPROPERTY(Replicated) bool  bReloading  = false;
+	UPROPERTY(Replicated) int32 RecoilSeed  = 0;	// 반동 무작위 시드 (서버가 정해 처음 한 번 복제)
+
+	int32			 LocalShotIndex = 0;	// 쏜 발 수 (다음 발 번호, 쏜 사람 쪽)
+	FTPSWeaponRecoil Recoil;				// 반동 상태와 계산 (카메라 반동·회복·총구 튐)
 
 	// 타이머 핸들
 	//	- 언리얼의 타이머는 "몇 초 뒤에, 또는 몇 초마다 함수를 실행"하라는 예약 기능
@@ -202,7 +228,7 @@ private:
 	FTimerHandle FireTimerHandle;		// 연사 예약
 	FTimerHandle ReloadTimerHandle;		// 재장전 완료 예약
 
-	float TimeBetweenShots   = 0.1f;
+	float TimeBetweenShots	 = 0.1f;
 	float LastLocalFireTime  = -1000.f;
 	float LastServerFireTime = -1000.f;
 

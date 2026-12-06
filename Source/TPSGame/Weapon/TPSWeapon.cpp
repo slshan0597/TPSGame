@@ -13,6 +13,8 @@
 #include "TimerManager.h"
 #include "Engine/World.h"
 #include "Camera/CameraComponent.h"
+#include "Character/TPSPlayerCharacter.h"
+#include "GameFramework/PlayerController.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -39,6 +41,7 @@ void ATPSWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 
 	DOREPLIFETIME_CONDITION(ATPSWeapon, CurrentAmmo, COND_OwnerOnly);	// 탄창 수는 본인에게만 보냄
 	DOREPLIFETIME(ATPSWeapon, bReloading);								// 재장전 중은 모두에게 보냄
+	DOREPLIFETIME_CONDITION(ATPSWeapon, RecoilSeed, COND_InitialOnly);	// 반동 시드는 처음 한 번만
 }
 
 void ATPSWeapon::BeginPlay()
@@ -49,8 +52,12 @@ void ATPSWeapon::BeginPlay()
 	//	- 'FMath::Max(..., 1.f)'	: 실수로 0을 넣었을 때 0으로 나누는 오류 방지
 	TimeBetweenShots = 60.f / FMath::Max(RoundPerMinute, 1.f);
 
-	// 서버에서만 탄창을 가득 채움
-	if (HasAuthority()) CurrentAmmo = MagazineSize;
+	// 서버에서만: 탄창을 가득 채우고 반동 시드를 정함 (복제로 모든 화면에 같은 값)
+	if (HasAuthority())
+	{
+		CurrentAmmo = MagazineSize;
+		RecoilSeed  = FMath::Rand();
+	}
 }
 
 void ATPSWeapon::SetCurrentAmmo(int32 NewAmmo)
@@ -116,6 +123,13 @@ void ATPSWeapon::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	// 반동 (총구 튐은 모든 화면, 카메라 반동·회복은 이 컴퓨터가 조종하는 플레이어만)
+	APlayerController* PC			= GetLocalPlayerController();
+	const float		   CurrentPitch = PC ? FRotator::NormalizeAxis(PC->GetControlRotation().Pitch) : 0.f;
+	const FRotator	   CameraDelta	= Recoil.Update(RecoilSettings, DeltaSeconds, PC != nullptr, CurrentPitch);
+
+	if (PC && !CameraDelta.IsNearlyZero()) PC->SetControlRotation(PC->GetControlRotation() + CameraDelta);
+
 	if (!bLocalShotPending) return;
 
 	bLocalShotPending = false;
@@ -128,7 +142,8 @@ void ATPSWeapon::Tick(float DeltaSeconds)
  *	- 사격 제한: 총구가 장애물에 너무 가까우면 발사 금지 (탄약을 쓰지 않고, 연사 타이머는 유지 -> 벗어나면 바로 다시 발사)
  *	- 판정은 서버의 총알이 맡고, 내 화면에는 서버 응답을 기다리지 않고 화면용 총알을 바로 발사
  *	  (서버(리슨 서버 호스트, AI)는 판정용 총알이 화면에도 보이므로 생략)
- *	- 사격 애니메이션도 내 화면에서 바로 재생 (다른 화면은 MulticastFireEffects)
+ *	- 반동: 플레이어는 카메라 반동 + 총구 튐, AI는 총구 튐만 (다른 화면은 MulticastFireEffects)
+ *	- 사격 애니메이션도 내 화면에서 바로
  */
 void ATPSWeapon::PerformLocalFire()
 {
@@ -141,12 +156,25 @@ void ATPSWeapon::PerformLocalFire()
 
 	GetShotOriginAndDirection(ShotOrigin, ShotDirection);
 
-	// 쏜 시각을 기록
-	LastLocalFireTime = static_cast<float>(GetWorld()->GetTimeSeconds());
+	// 쏜 시각을 기록 (연타로 연사 속도를 넘지 않게, StartFire가 사용)
+	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
 
-	ServerFire(ShotOrigin, ShotDirection);
+	LastLocalFireTime = Now;
+
+	const int32 ShotIndex = LocalShotIndex++;
+
+	ServerFire(ShotOrigin, ShotDirection, ShotIndex);
 
 	if (!HasAuthority()) SpawnBullet(ShotOrigin, ShotDirection, false);
+
+	if (const APlayerController* PC = GetLocalPlayerController())
+	{
+		Recoil.AddShooterShot(RecoilSettings, IsOwnerADS(), GetRecoilAxisScale(), RecoilSeed, ShotIndex, Now, FRotator::NormalizeAxis(PC->GetControlRotation().Pitch));
+	}
+	else
+	{
+		Recoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilAxisScale(), RecoilSeed, ShotIndex);
+	}
 
 	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
 }
@@ -155,9 +183,9 @@ void ATPSWeapon::PerformLocalFire()
  * 사격 판정 (서버)
  *	- 클라이언트의 요청을 받은 서버가 실행하는 함수, 실제 처리는 'HandleShot'에 맏김
  */
-void ATPSWeapon::ServerFire_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection)
+void ATPSWeapon::ServerFire_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex)
 {
-	HandleShot(ShotOrigin, ShotDirection);
+	HandleShot(ShotOrigin, ShotDirection, ShotIndex);
 }
 
 /**
@@ -166,7 +194,7 @@ void ATPSWeapon::ServerFire_Implementation(FVector_NetQuantize ShotOrigin, FVect
  *	- 'GetBaseAimRotation'	: 서버가 아는 조준 각도 (플레이어 = 컨트롤러 회전, AI = 포커스 방향)
  *	- 명중·데미지는 총알이 날아가면서 UTPSWeaponBallisticsSubsystem이 처리
  */
-void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection)
+void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex)
 {
 	if (bReloading || CurrentAmmo <= 0) return;
 
@@ -195,7 +223,7 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 
 	// 판정용 총알 발사, 다른 화면에 화면용 총알·소리 요청
 	SpawnBullet(ShotOrigin, BulletDirection, true);
-	MulticastFireEffects(ShotOrigin, BulletDirection);
+	MulticastFireEffects(ShotOrigin, BulletDirection, ShotIndex);
 }
 
 /**
@@ -232,7 +260,7 @@ void ATPSWeapon::FinishReload()
 	const int32 Taken = Inventory ? Inventory->ConsumeAmmo(AmmoType, Needed) : Needed;
 
 	CurrentAmmo += Taken;
-	bReloading  =  false;
+	bReloading	=  false;
 }
 
 /**
@@ -252,10 +280,10 @@ void ATPSWeapon::CancelReload()
  * 사격 연출 (서버 + 모든 클라이언트)
  *	- 쏜 사람의 화면(IsLocallyControlled)은 쏠 때 이미 처리했으므로 제외
  *	- 화면용 총알: 서버는 판정용 총알이 이미 있으므로 서버도 제외
- *	- 사격 애니메이션: 쏜 사람 화면 외 모두 (리슨 서버 호스트 화면 포함)
+ *	- 총구 튐·사격 애니메이션: 쏜 사람 화면 외 모두 (리슨 서버 호스트 화면 포함, 발 번호로 같은 튐)
  *	- 사격음: 모든 화면
  */
-void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection)
+void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex)
 {
 	const APawn* OwnerPawn		= GetOwnerPawn();
 	const bool	 bShooterScreen = OwnerPawn && OwnerPawn->IsLocallyControlled();
@@ -264,6 +292,8 @@ void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOri
 
 	if (!bShooterScreen)
 	{
+		Recoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilAxisScale(), RecoilSeed, ShotIndex);
+
 		if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
 	}
 
@@ -308,12 +338,12 @@ FTransform ATPSWeapon::GetLeftHandGripTransform() const
 
 /**
  * 사격 출발점과 방향
- *	- 출발점: 총구, 방향: 총신 (애니메이션 흔들림·반동이 그대로 탄도에 반영)
+ *	- 출발점: 총구, 방향: 총신 (사격 애니메이션·총구 튐이 그대로 탄도에 반영)
  *	- 총신이 조준점을 향하는 것은 리타겟 ABP 상체 보정이 맡음
  */
 void ATPSWeapon::GetShotOriginAndDirection(FVector& OutOrigin, FVector& OutDirection) const
 {
-	OutOrigin    = GetMuzzleLocation();
+	OutOrigin	 = GetMuzzleLocation();
 	OutDirection = GetMuzzleDirection();
 }
 
@@ -344,6 +374,56 @@ FVector ATPSWeapon::GetZeroedAimPoint(const FVector& AimPoint) const
 }
 
 /**
+ * 총신이 겨눌 점 (상체 보정의 목표)
+ *	- 조준점에 영점을 적용한 뒤, 총구 -> 그 점 방향을 총구 튐 각도만큼 돌림 (좌우 = 월드 위 축, 위아래 = 그 방향의 옆 축, + 위 / + 오른쪽)
+ *	- 총구가 실제로 이 점을 향하고 탄도 총신 방향이므로, 총구 튐이 화면과 탄착에 똑같이 나타남
+ */
+FVector ATPSWeapon::GetBarrelAimPoint(const FVector& AimPoint) const
+{
+	const FVector	 Muzzle		= GetMuzzleLocation();
+	const FVector	 ToTarget   = GetZeroedAimPoint(AimPoint) - Muzzle;
+	const FVector2D& BarrelKick = Recoil.GetBarrelKick();
+
+	if (BarrelKick.IsNearlyZero()) return Muzzle + ToTarget;
+
+	FVector Rotated = ToTarget.RotateAngleAxis(BarrelKick.Y, FVector::UpVector);
+
+	const FVector PitchAxis = FVector::CrossProduct(Rotated, FVector::UpVector).GetSafeNormal();
+
+	if (!PitchAxis.IsNearlyZero()) Rotated = Rotated.RotateAngleAxis(BarrelKick.X, PitchAxis);
+
+	return Muzzle + Rotated;
+}
+
+// 반동으로 총구가 크로스헤어에서 벗어난 정도 (도)
+float ATPSWeapon::GetRecoilDeviation() const
+{
+	return Recoil.GetBarrelKick().Size() + Recoil.GetUnfollowedCameraKick();
+}
+
+// 조준 중인지 (조준 단계는 다른 플레이어에게도 복제됨, AI는 비조준으로 봄)
+bool ATPSWeapon::IsOwnerADS() const
+{
+	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(GetOwner());
+
+	return Player && Player->GetAimStage() != ETPSAimStage::Hipfire;
+}
+
+// 반동 축 배율 (X = 수직, Y = 수평), 추후 손잡이 등 부착물의 배율을 여기서 곱해 반환
+FVector2D ATPSWeapon::GetRecoilAxisScale() const
+{
+	return FVector2D::UnitVector;
+}
+
+// 이 컴퓨터가 조종하는 플레이어의 컨트롤러 (AI·다른 사람이 든 무기면 nullptr)
+APlayerController* ATPSWeapon::GetLocalPlayerController() const
+{
+	const APawn* OwnerPawn = GetOwnerPawn();
+
+	return (OwnerPawn && OwnerPawn->IsLocallyControlled()) ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
+}
+
+/**
  * 총알 발사 (탄도 서브시스템에 넘김)
  *	- 초기 속도 = 방향 x 총구 속도
  *	- bAuthoritative: 서버 판정용(데미지) / 화면용(데미지 없음)
@@ -354,7 +434,7 @@ void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bo
 
 	if (!Ballistics) return;
 
-	APawn*				   OwnerPawn = GetOwnerPawn();
+	APawn* OwnerPawn = GetOwnerPawn();
 	FTPSWeaponBulletParams Params;
 
 	Params.Shooter				= OwnerPawn;
@@ -561,9 +641,11 @@ ETPSMuzzleBlockState ATPSWeapon::GetMuzzleBlockState(FVector& OutBlockPoint) con
 	if (bInFrontOfAim && Hit.Distance <= MuzzleTooCloseDistance) return ETPSMuzzleBlockState::TooClose;
 
 	// 카메라에서 볼 때 맞힐 곳과 조준점이 벌어진 각도
-	const FVector ToImpact	  = (Hit.ImpactPoint - ViewLocation).GetSafeNormal();
-	const FVector ToAim		  = (AimPoint - ViewLocation).GetSafeNormal();
-	const float	  ImpactAngle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ToImpact, ToAim), -1.f, 1.f)));
+	//	- 허용치 = 기본 + 반동 어긋남(지금 총구 튐 + 비조준에서 상체가 못 따라온 카메라 반동) (의도한 반동으로 생긴 어긋남은 표시하지 않음, 가라앉으면 기본으로)
+	const FVector ToImpact		 = (Hit.ImpactPoint - ViewLocation).GetSafeNormal();
+	const FVector ToAim			 = (AimPoint - ViewLocation).GetSafeNormal();
+	const float	  ImpactAngle	 = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ToImpact, ToAim), -1.f, 1.f)));
+	const float	  AngleTolerance = MuzzleBlockAngleTolerance + GetRecoilDeviation();
 
-	return ImpactAngle > MuzzleBlockAngleTolerance ? ETPSMuzzleBlockState::Blocked : ETPSMuzzleBlockState::Clear;
+	return ImpactAngle > AngleTolerance ? ETPSMuzzleBlockState::Blocked : ETPSMuzzleBlockState::Clear;
 }

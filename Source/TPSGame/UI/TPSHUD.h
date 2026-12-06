@@ -16,12 +16,12 @@ UCLASS()
 class TPSGAME_API ATPSHUD : public AHUD
 {
 	GENERATED_BODY()
-	
+
 public:
 	virtual void DrawHUD() override;
 
 private:
-	void DrawCrosshair(float CenterX, float CenterY, bool bAiming);
+	void DrawCrosshair(float CenterX, float CenterY, bool bAiming, float DeviationAngle);
 	void DrawMuzzleBlockMarker(ATPSPlayerCharacter* Player);
 	void DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font);
 	void DrawCenteredText(const FString& Text, const FLinearColor& Color, float Y, UFont* Font, float Scale);
