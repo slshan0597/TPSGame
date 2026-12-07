@@ -915,8 +915,9 @@ FVector ATPSWeapon::GetAimPointAndNormal(FVector& OutNormal) const
  *	- 플레이어 위치			: 카메라 컴포넌트 위치 (이번 프레임 값, 'GetPlayerViewPoint'는 카메라 매니저가 모든 Tick 뒤에 갱신해서 이 시점에는 한 프레임 전 값)
  *	- 'GetPlayerViewPoint'	: 카메라 컴포넌트가 없는 경우(AI 등) 위치, AI는 눈 위치
  *	- 'GetControlRotation'	: 이번 프레임 입력이 반영된 조준 회전 (카메라가 이 회전을 따르므로 방향은 이것을 사용, AI는 포커스 방향)
- *	- 'GetPawnViewLocation'	: 캐릭터 눈 높이 위치 (클라이언트 화면의 다른 플레이어)
- *	- 'GetBaseAimRotation'	: 조준 각도, 다른 플레이어도 위아래 각도가 자동으로 복제됨
+ *	- 컨트롤러 없음			: 클라이언트 화면의 다른 플레이어 -> 서버가 복제한 조준 시점 (쏜 사람 화면과 같은 조준선 -> 같은 조준점·자세)
+ *	- 'GetPawnViewLocation'	: 캐릭터 눈 높이 위치 (복제된 조준 시점을 아직 받지 못했을 때)
+ *	- 'GetBaseAimRotation'	: 조준 각도, 위아래 각도가 1바이트로 자동 복제됨 (복제된 조준 시점을 아직 받지 못했을 때)
  */
 void ATPSWeapon::GetAimView(FVector& OutLocation, FVector& OutDirection) const
 {
@@ -951,8 +952,13 @@ void ATPSWeapon::GetAimView(FVector& OutLocation, FVector& OutDirection) const
 	}
 	else
 	{
-		OutLocation  = OwnerPawn->GetPawnViewLocation();
-		ViewRotation = OwnerPawn->GetBaseAimRotation();
+		const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(OwnerPawn);
+
+		if (!OwnerCharacter || !OwnerCharacter->GetProxyAimView(OutLocation, ViewRotation))
+		{
+			OutLocation  = OwnerPawn->GetPawnViewLocation();
+			ViewRotation = OwnerPawn->GetBaseAimRotation();
+		}
 	}
 
 	OutDirection = ViewRotation.Vector();

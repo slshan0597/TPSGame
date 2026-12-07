@@ -21,6 +21,18 @@ struct FTPSServerStateSample
 	float	AimTurnSpeed  = 0.f;						// 조준 회전 속도 (도/초, 비조준 허용치)
 };
 
+// 다른 화면에 보내는 조준 시점 (서버가 매 Tick 갱신, 쏜 사람 본인은 받지 않음)
+//	- 'FVector_NetQuantize10'		: 0.1cm 단위로 줄여서 전송
+//	- 'FVector_NetQuantizeNormal'	: 길이 1인 방향을 성분마다 16비트로 전송 (약 0.002°)
+USTRUCT()
+struct FTPSRepAimView
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FVector_NetQuantize10	  ViewOffset = FVector_NetQuantize10(FVector::ZeroVector);		// 카메라 위치 - 캐릭터 위치 (조준 회전 기준)
+	UPROPERTY() FVector_NetQuantizeNormal Direction  = FVector_NetQuantizeNormal(FVector::ZeroVector);	// 조준 방향 (0이면 아직 받지 못함)
+};
+
 /**
  * 플레이어와 적의 공통 부모 클래스
  *  - 체력, 사망
@@ -88,6 +100,9 @@ public:
 	// 사격 애니메이션 재생 (무기가 한 발마다 호출, 마네킹 ABP에 전달)
 	void PlayFireAnimation();
 
+	// 클라이언트 화면의 다른 플레이어 조준 시점 (서버가 복제한 값을 부드럽게 따라간 것, 무기의 GetAimView가 사용, 아직 받지 못했으면 false)
+	bool GetProxyAimView(FVector& OutLocation, FRotator& OutRotation) const;
+
 	// 무기를 생성해서 손에 장착 (서버 전용)
 	ATPSWeapon* SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass);
 
@@ -140,6 +155,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Validation")
 	float ServerStateHistoryTime = 1.f;
 
+	// 다른 화면에서 받은 조준 시점을 따라가는 속도 (복제 간격의 계단을 메움, 클수록 빠르고 덜 부드러움)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Replication")
+	float ProxyAimInterpSpeed = 20.f;
+
 	// 현재 상태의 규칙
 	const FTPSActionRules& GetCurrentRules() const;
 
@@ -157,6 +176,12 @@ protected:
 	UFUNCTION()
 	void HandleServerMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity);
 
+	// 서버: 다른 화면에 보낼 조준 시점 갱신 (서버의 Tick에서 호출)
+	void UpdateReplicatedAimView();
+
+	// 클라이언트의 다른 플레이어: 받은 조준 시점을 부드럽게 따라감 (Tick에서 호출)
+	void UpdateProxyAimView(float DeltaSeconds);
+
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<ATPSWeapon> CurrentWeapon;
 
@@ -172,4 +197,11 @@ private:
 	FVector	 ServerCameraOffset			 = FVector::ZeroVector;		// 조준 시점 - 캐릭터 위치 (컨트롤러 회전 기준, Tick마다 갱신, 이동마다 기록할 때 조준 시점 계산)
 
 	TArray<FTPSServerStateSample> ServerStateHistory;	// 최근 상태 기록 (오래된 것부터)
+
+	// 다른 화면 조준 시점
+	UPROPERTY(Replicated) FTPSRepAimView RepAimView;	// 서버가 보내는 값
+
+	FRotator ProxyAimRotation	= FRotator::ZeroRotator;	// 받은 조준 방향을 부드럽게 따라간 값 (클라이언트)
+	FVector	 ProxyAimViewOffset = FVector::ZeroVector;		// 받은 카메라 오프셋을 부드럽게 따라간 값 (클라이언트)
+	bool	 bHasProxyAimView	= false;					// 처음 받은 값으로 맞췄는지
 };
