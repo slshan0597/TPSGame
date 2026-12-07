@@ -14,11 +14,11 @@ class ATPSWeapon;
 struct FTPSServerStateSample
 {
 	float	Time		  = 0.f;
-	FVector ViewLocation  = FVector::ZeroVector;		// 조준 시점 (카메라 위치)
-	FVector ViewDirection = FVector::ForwardVector;		// 조준 방향 (컨트롤러 회전)
-	FVector ActorLocation = FVector::ZeroVector;		// 캐릭터 위치 (출발점 거리 검사)
-	float	ReadyElapsed  = -1.f;						// 사격 가능이 된 뒤 지난 시간 (초, -1 = 사격 불가)
-	float	AimTurnSpeed  = 0.f;						// 조준 회전 속도 (도/초, 비조준 허용치)
+	FVector ViewLocation  = FVector::ZeroVector;	// 조준 시점 (카메라 위치)
+	FVector ViewDirection = FVector::ForwardVector;	// 조준 방향 (컨트롤러 회전)
+	FVector ActorLocation = FVector::ZeroVector;	// 캐릭터 위치 (출발점 거리 검사)
+	float	ReadyElapsed  = -1.f;					// 사격 가능이 된 뒤 지난 시간 (초, -1 = 사격 불가)
+	float	AimTurnSpeed  = 0.f;					// 조준 회전 속도 (도/초, 비조준 허용치)
 };
 
 // 다른 화면에 보내는 조준 시점 (서버가 매 Tick 갱신, 쏜 사람 본인은 받지 않음)
@@ -83,6 +83,9 @@ public:
 
 	// 상체 동작(재장전 등)을 지금 시작할 수 있는지
 	UFUNCTION(BlueprintPure, Category = "Combat") bool CanStartActionNow() const;
+
+	// 조준이 카메라를 따라오는 빠르기 (마네킹 ABP의 부드러운 조준, 무기 반동의 "비조준 상체가 못 따라온 양" 공용)
+	float GetAimFollowSpeed() const { return AimFollowSpeed; }
 
 	/**
 	 * 서버 사격 검증 (서버가 매 Tick 기록, 원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사 = 되감기)
@@ -149,6 +152,13 @@ protected:
 	// 이동 상태별 행동 규칙 (Class Defaults에서 수정 가능, 표에 없는 상태는 모두 허용)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rules")
 	TMap<ETPSMoveState, FTPSActionRules> MoveStateRules;
+
+	// 조준(상하·좌우)이 카메라를 따라오는 빠르기 (클수록 빠르고 덜 부드러움)
+	//	- 마네킹 ABP: 부드러운 조준 방향 (AO, 상체 보정 목표)
+	//	- 무기 반동: 비조준에서 상체가 아직 못 따라온 조준 이동이 줄어드는 빠르기 (적응형 크로스헤어, 총구 가림 판정)
+	//	- 두 곳이 같은 값을 써야 크로스헤어 벌어짐이 실제 총구 어긋남과 맞음
+	UPROPERTY(EditDefaultsOnly, Category = "Aim")
+	float AimFollowSpeed = 20.f;
 
 	// 서버 상태 기록 시간 (초, 되감을 수 있는 최대 시간 = 발사 요청이 이만큼 늦게 도착해도 쏜 시각의 상태로 검사)
 	//	- 길수록 심한 지연에도 정상 사격이 통과하지만, 쉬었다가 과거 시각으로 몰아 보내는 조작 여지도 커짐

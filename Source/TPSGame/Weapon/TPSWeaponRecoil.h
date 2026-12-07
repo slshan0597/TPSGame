@@ -50,9 +50,6 @@ struct TPSGAME_API FTPSWeaponRecoilSettings
 	// 이동 중 (몸이 고정되지 않아 반동이 커짐, 무기가 캐릭터 속도로 계산해 수직·수평 배율에 곱함)
 	UPROPERTY(EditAnywhere, Category = "Recoil") float MovingMultiplier = 1.2f;		// 이동 중 반동 배율 (총구 튐·조준 이동 모두)
 	UPROPERTY(EditAnywhere, Category = "Recoil") float MovingFullSpeed	= 400.f;	// 이 속도(cm/s) 이상이면 이동 배율 전부 (정지 0 ~ 이 속도 사이는 비례, 느린 조준 걷기는 덜 커짐)
-
-	// 비조준 상체가 카메라를 따라오는 빠르기 (마네킹 ABP AimRotationSmoothingSpeed와 같게, 크로스헤어·총구 가림 판정의 어긋남 계산용)
-	UPROPERTY(EditAnywhere, Category = "Recoil") float HipBodyFollowSpeed = 15.f;
 };
 
 /**
@@ -74,9 +71,10 @@ public:
 
 	/**
 	 * 매 프레임: 총구 튐·조준 이동 진행 -> 컨트롤러 회전에 더할 값
+	 *	- BodyFollowSpeed: 비조준 상체가 카메라를 따라오는 빠르기 (주인 캐릭터의 AimFollowSpeed, 0 이하면 따라올 상체가 없음 -> 못 따라온 양을 바로 0으로)
 	 *	- ControlRotation: 이 컴퓨터가 조종하는 플레이어의 지금 컨트롤러 회전 (아니면 nullptr -> 총구 튐만 진행)
 	 */
-	FRotator Update(const FTPSWeaponRecoilSettings& Settings, float DeltaSeconds, const FRotator* ControlRotation);
+	FRotator Update(const FTPSWeaponRecoilSettings& Settings, float DeltaSeconds, float BodyFollowSpeed, const FRotator* ControlRotation);
 
 	// 지금 총구 튐 (X = 위아래, Y = 좌우, 도)
 	const FVector2D& GetBarrelKick() const { return BarrelAngle; }

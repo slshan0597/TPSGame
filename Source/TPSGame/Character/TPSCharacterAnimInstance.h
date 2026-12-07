@@ -56,8 +56,7 @@ protected:
 
 	// 조절 값
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold			= 0.01f;			// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimRotationSmoothingSpeed	= 15.f;				// 조준 방향(상하·좌우)이 카메라를 따라가는 속도 (클수록 빠르고 덜 부드러움)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimDepthSmoothingSpeed		= 10.f;				// 조준점이 다른 면으로 넘어갈 때(가까운 물체 <-> 먼 배경) 깊이를 따라가는 속도 (같은 면 위에서는 즉시 따라감)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimDepthSmoothingSpeed		= 15.f;				// 조준점이 다른 면으로 넘어갈 때(가까운 물체 <-> 먼 배경) 깊이를 따라가는 속도 (같은 면 위에서는 즉시 따라감)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimSurfaceTolerance		= 10.f;				// 조준점이 이전 프레임에 맞은 면에서 이 거리(cm) 안이면 같은 면으로 보고 깊이를 즉시 따라감 (벗어나면 튐으로 보고 부드럽게)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed		= 10.f;				// 상체 자세 가중치가 0-1로 바뀌는 속도
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName				= TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)

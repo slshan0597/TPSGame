@@ -76,7 +76,7 @@ public:
 	/**
 	 * 조준점 계산 (상체 조준, 총구 가림 표시 공용)
 	 *	- 내 캐릭터·서버의 AI·서버가 보는 원격 플레이어	: 카메라 위치 + 컨트롤러 회전 기준
-	 *	- 클라이언트 화면의 다른 플레이어					: 눈 위치 + 복제된 조준 각도 기준 (근사)
+	 *	- 클라이언트 화면의 다른 플레이어					: 서버가 복제한 조준 시점 기준 (쏜 사람 화면과 같은 조준선)
 	 *	- 'BlueprintPure = false'	: 실행 핀이 있는 노드로 만듦 (호출할 때마다 트레이스가 실행되므로 한 번만 부르고 변수로 저장해서 사용)
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
@@ -154,7 +154,7 @@ protected:
 	FTPSWeaponRecoilSettings RecoilSettings;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") TObjectPtr<USoundBase> FireSound;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = true;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = false;	// 총알 경로 디버그 표시
 
 	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
 	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)

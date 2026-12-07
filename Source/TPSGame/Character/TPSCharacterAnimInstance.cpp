@@ -253,7 +253,7 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 
 	if (bHasSmoothedAim)
 	{
-		SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, AimRotationSmoothingSpeed);
+		SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, TPSCharacter->GetAimFollowSpeed());
 
 		// 같은 면이 이어지는지 (이번 조준점이 이전 프레임에 맞은 면 위에 있는지, 둘 다 허공이면 같은 면)
 		const bool bSameSurface = PreviousAimHitNormal.IsZero()

@@ -145,9 +145,12 @@ void ATPSWeapon::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	// 반동 (총구 튐은 모든 화면, 조준 이동은 이 컴퓨터가 조종하는 플레이어만)
-	APlayerController* PC			   = GetLocalPlayerController();
-	const FRotator	   ControlRotation = PC ? PC->GetControlRotation() : FRotator::ZeroRotator;
-	const FRotator	   CameraDelta	   = Recoil.Update(RecoilSettings, DeltaSeconds, PC ? &ControlRotation : nullptr);
+	//	- 상체가 따라오는 빠르기는 주인 캐릭터 값 (마네킹 ABP와 같은 값), 주인이 없으면 0 (따라올 상체 없음)
+	const ATPSCharacterBase* OwnerCharacter  = Cast<ATPSCharacterBase>(GetOwner());
+	const float				 BodyFollowSpeed = OwnerCharacter ? OwnerCharacter->GetAimFollowSpeed() : 0.f;
+	APlayerController*		 PC				 = GetLocalPlayerController();
+	const FRotator			 ControlRotation = PC ? PC->GetControlRotation() : FRotator::ZeroRotator;
+	const FRotator			 CameraDelta	 = Recoil.Update(RecoilSettings, DeltaSeconds, BodyFollowSpeed, PC ? &ControlRotation : nullptr);
 
 	if (PC && !CameraDelta.IsNearlyZero()) PC->SetControlRotation(ControlRotation + CameraDelta);
 
@@ -323,7 +326,7 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 
 		for (float Remaining = RecoilDeltaTime; Remaining > KINDA_SMALL_NUMBER; Remaining -= 0.05f)
 		{
-			ValidationRecoil.Update(RecoilSettings, FMath::Min(Remaining, 0.05f), nullptr);
+			ValidationRecoil.Update(RecoilSettings, FMath::Min(Remaining, 0.05f), 0.f, nullptr);	// 총구 튐만 필요 (상체가 못 따라온 양은 쓰지 않음)
 		}
 
 		ValidationRecoilTime = FMath::Max(ValidationRecoilTime, FireTime);

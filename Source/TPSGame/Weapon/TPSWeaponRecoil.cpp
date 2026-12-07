@@ -112,7 +112,7 @@ void FTPSWeaponRecoil::AddShooterShot(const FTPSWeaponRecoilSettings& Settings, 
 /**
  * 매 프레임
  *	- 모두 멈춰 있으면 계산하지 않고 바로 반환 (입력 기준도 지움 -> 다음 발에서 새로 시작)
- *	- 총구 튐: 빠른 스프링으로 0을 향해 (모든 화면), 비조준 상체가 못 따라온 양은 HipBodyFollowSpeed로 줄어듦, 아주 작아지면 0으로
+ *	- 총구 튐: 빠른 스프링으로 0을 향해 (모든 화면), 비조준 상체가 못 따라온 양은 BodyFollowSpeed로 줄어듦 (0 이하면 바로 0), 아주 작아지면 0으로
  *	- 조종하는 플레이어가 없으면 조준 이동 상태 초기화 (ResetAim)
  *	- 조준 이동 (ControlRotation이 있을 때, 이 컴퓨터가 조종하는 플레이어)
  *	  1. 플레이어 입력 = 지금 회전 - 지난 프레임 반동 적용 직후 회전 -> 반동 반대 방향 입력만큼 이동량에서 뺌 (되돌아갈 위치도 그 아래로)
@@ -122,7 +122,7 @@ void FTPSWeaponRecoil::AddShooterShot(const FTPSWeaponRecoilSettings& Settings, 
  *	  4. 다 돌아오면 이동량·돌아갈 위치·연사 긴장을 처음으로 정리 (화면 변화 없음, 값이 끝없이 쌓이지 않게, 이 뒤 Tick이 꺼져도 다음 발은 첫 발로)
  *	- 모두 지수 비율 -> 프레임 시간과 무관
  */
-FRotator FTPSWeaponRecoil::Update(const FTPSWeaponRecoilSettings& Settings, float DeltaSeconds, const FRotator* ControlRotation)
+FRotator FTPSWeaponRecoil::Update(const FTPSWeaponRecoilSettings& Settings, float DeltaSeconds, float BodyFollowSpeed, const FRotator* ControlRotation)
 {
 	if (IsAtRest())
 	{
@@ -141,7 +141,7 @@ FRotator FTPSWeaponRecoil::Update(const FTPSWeaponRecoilSettings& Settings, floa
 		BarrelVelocity = FVector2D::ZeroVector;
 	}
 
-	UnfollowedAimKick *= FMath::Exp(-Settings.HipBodyFollowSpeed * DeltaSeconds);
+	UnfollowedAimKick = BodyFollowSpeed > 0.f ? UnfollowedAimKick * FMath::Exp(-BodyFollowSpeed * DeltaSeconds) : 0.f;
 
 	if (UnfollowedAimKick < 0.001f) UnfollowedAimKick = 0.f;
 

@@ -165,7 +165,7 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 		// X를 "화면 너비 - 340"으로 정해서, 화면 크기가 달라도 오른쪽 가장자리에서 일정한 위치에 표시
 		DrawText(AmmoText, FLinearColor::Yellow, Canvas->ClipX - 340.f, Bottom, Font, 1.5f);
 
-		// 재장전 중이면 화면 가운데와 아래쪽 사이(세로 75%)에 따로 표시
+		// 재장전 중이면 화면 가운데보다 조금 아래(세로 60%)에 따로 표시
 		if (Player->GetActionState() == ETPSActionState::Reloading)
 		{
 			DrawCenteredText(TEXT("RELOADING..."), FLinearColor::Yellow, Canvas->ClipY * 0.6f, Font, 1.5f);

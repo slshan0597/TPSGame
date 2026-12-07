@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "Components/ActorComponent.h"
 #include "TPSHealthComponent.generated.h"
 
 /**
@@ -12,7 +12,6 @@
  *  - 'DYNAMIC'	: 블루프린트에도 연결할 수 있음, 연결할 함수는 반드시 'UFUNCTION'이어야 함
  *  - 'MULTICAST'	: 여러 곳에서 동시 등록 가능, 등록된 함수가 모두 호출됨
  *  - 'TwoParams'	: 알림과 함께 값 2개를 전달
- * @param  
  */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTPSOnDamaged, float, Damage, AController*, InstigatorController);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTPSOnDeath, AActor*, Victim, AController*, KillerController);
@@ -52,7 +51,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-	// 'EditDefaultsOnly'			: 블루프린트의 기본값에서만 수정 가능, 레벨에 배치된 개별 캐릭터마다 다르게 바꿀 수는 ㅇ벗음
+	// 'EditDefaultsOnly'			: 블루프린트의 기본값에서만 수정 가능, 레벨에 배치된 개별 캐릭터마다 다르게 바꿀 수는 없음
 	// 'meta = (ClampMin = "1")'	: 에디터에서 1보다 작은 값을 입력하지 못하게 막음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Health", meta = (ClampMin = "1"))
 	float MaxHealth = 100.f;
