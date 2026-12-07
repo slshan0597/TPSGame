@@ -184,6 +184,84 @@ void ATPSCharacterBase::UpdateWeaponReady(float DeltaSeconds)
 }
 
 /**
+ * 서버 사격 검증 상태 (서버의 Tick에서 매 프레임)
+ *	- 사격 가능 구간: 사격 불가 -> 가능이 되면 시작 시각, 가능한 동안은 마지막 시각을 갱신
+ *	  (처음 한 번은 이미 준비된 것으로 봄 -> 쏘는 쪽 준비 시간의 시작값 0과 같음)
+ *	- 조준 회전 속도: 지난 프레임과 조준 방향의 각도 차 / 시간, 부드럽게 (클라이언트 회전 정보가 프레임마다 고르게 오지 않음)
+ *	- 조준 기록		: 최근 ServerAimHistoryTime초의 조준선 (발사 요청이 늦게·몰려 도착해도 쏜 순간의 조준과 비교)
+ */
+void ATPSCharacterBase::UpdateServerFireState(float DeltaSeconds)
+{
+	const float Now		 = static_cast<float>(GetWorld()->GetTimeSeconds());
+	const bool	bCanFire = CanFireNow();
+
+	if (!bServerFireStateInitialized)
+	{
+		bServerFireStateInitialized = true;
+		ServerFireAllowedSince		= -1000.f;
+		LastServerAimRotation		= GetBaseAimRotation();
+	}
+	else if (bCanFire && !bServerCanFire)
+	{
+		ServerFireAllowedSince = Now;
+	}
+
+	if (bCanFire) ServerFireAllowedUntil = Now;
+
+	bServerCanFire = bCanFire;
+
+	// 조준 회전 속도
+	const FRotator AimRotation = GetBaseAimRotation();
+
+	if (DeltaSeconds > 0.f)
+	{
+		const float Dot		 = FMath::Clamp(static_cast<float>(FVector::DotProduct(AimRotation.Vector(), LastServerAimRotation.Vector())), -1.f, 1.f);
+		const float RawSpeed = FMath::RadiansToDegrees(FMath::Acos(Dot)) / DeltaSeconds;
+
+		ServerAimTurnSpeed += (RawSpeed - ServerAimTurnSpeed) * (1.f - FMath::Exp(-10.f * DeltaSeconds));
+	}
+
+	LastServerAimRotation = AimRotation;
+
+	// 조준 기록 (무기의 조준 시점과 같은 기준: 카메라 위치 + 컨트롤러 회전), 오래된 것은 앞에서부터 제거
+	if (CurrentWeapon)
+	{
+		FTPSServerAimSample& Sample = ServerAimHistory.AddDefaulted_GetRef();
+
+		Sample.Time = Now;
+
+		CurrentWeapon->GetAimView(Sample.ViewLocation, Sample.ViewDirection);
+	}
+
+	int32 ExpiredCount = 0;
+
+	while (ExpiredCount < ServerAimHistory.Num() && Now - ServerAimHistory[ExpiredCount].Time > ServerAimHistoryTime) ++ExpiredCount;
+
+	if (ExpiredCount > 0) ServerAimHistory.RemoveAt(0, ExpiredCount, EAllowShrinking::No);
+}
+
+/**
+ * 최근에 쏠 수 있었는지 (서버 검증)
+ *	- 마지막으로 사격 가능했던 시각이 GraceTime보다 오래전이면 아님 (달리기·공중·재장전 중 발사 요청)
+ *	- 그 사격 가능 구간이 준비 시간(- GraceTime)보다 짧으면 아님 (총이 올라오기 전 발사 요청)
+ */
+bool ATPSCharacterBase::WasWeaponReadyRecently(float GraceTime) const
+{
+	const float Now		  = static_cast<float>(GetWorld()->GetTimeSeconds());
+	const float ReadyTime = CurrentWeapon ? CurrentWeapon->GetReadyTime() : 0.f;
+
+	if (Now - ServerFireAllowedUntil > GraceTime) return false;
+
+	return ServerFireAllowedUntil - ServerFireAllowedSince >= ReadyTime - GraceTime;
+}
+
+// 서버 기준 사격 가능이 된 뒤 지난 시간 (처음부터 가능했으면 아주 큰 값)
+float ATPSCharacterBase::GetServerFireReadyElapsed() const
+{
+	return static_cast<float>(GetWorld()->GetTimeSeconds()) - ServerFireAllowedSince;
+}
+
+/**
  * 무장 여부와 상체 동작
  *	- 재장전	: 무기의 재장전 상태 (서버에서 정하고 모두에게 복제됨)
  */

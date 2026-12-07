@@ -159,6 +159,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 상태와 이동 방향에 따른 최고 속도(서버/클라이언트 모두 계산)
 	UpdateMoveSpeed();
 
+	// 서버: 사격 검증 상태 (원격 플레이어의 발사 요청이 사격 가능 상태·준비 시간을 지켰는지 판단할 기록)
+	if (HasAuthority()) UpdateServerFireState(DeltaSeconds);
+
 	if (!IsLocallyControlled()) return;
 
 	// 무기 준비 시간 (사격 상태보다 먼저)

@@ -10,6 +10,14 @@
 class UTPSHealthComponent;
 class ATPSWeapon;
 
+// 서버 조준 기록 한 칸 (원격 플레이어의 발사 요청을 쏜 순간의 조준과 비교하기 위해 서버가 매 Tick 저장)
+struct FTPSServerAimSample
+{
+	float	Time = 0.f;
+	FVector ViewLocation  = FVector::ZeroVector;
+	FVector ViewDirection = FVector::ForwardVector;
+};
+
 /**
  * 플레이어와 적의 공통 부모 클래스
  *  - 체력, 사망
@@ -61,6 +69,19 @@ public:
 	// 상체 동작(재장전 등)을 지금 시작할 수 있는지
 	UFUNCTION(BlueprintPure, Category = "Combat") bool CanStartActionNow() const;
 
+	/**
+	* 서버 사격 검증 (서버가 매 Tick 갱신, 원격 플레이어의 발사 요청 검사에 사용)
+	*	- WasWeaponReadyRecently	: 지금 또는 GraceTime 안쪽 과거에 "사격 가능 + 무기 준비 시간 경과" 상태였는지
+	*								  (상태 변경과 발사 요청이 서로 다른 순서·지연으로 도착하는 것을 감안한 유예)
+	*	- GetServerAimTurnSpeed		: 서버가 아는 조준 방향의 회전 속도 (도/초, 비조준 상체가 늦게 따라오는 만큼의 허용치 계산)
+	*	- GetServerAimHistory		: 최근 조준선 기록 (발사 요청이 늦게·몰려 도착해도 쏜 순간의 조준선과 비교)
+	*/
+	bool  WasWeaponReadyRecently(float GraceTime) const;
+	float GetServerAimTurnSpeed()				  const { return ServerAimTurnSpeed; }
+	float GetServerFireReadyElapsed()			  const;	// 서버 기준 사격 가능이 된 뒤 지난 시간 (초, 검증 로그·전환 직후 오차 측정)
+
+	const TArray<FTPSServerAimSample>& GetServerAimHistory() const { return ServerAimHistory; }	// 최근 ServerAimHistoryTime초의 서버 조준 기록 (오래된 것부터)
+
 	// 사격 애니메이션 재생 (무기가 한 발마다 호출, 마네킹 ABP에 전달)
 	void PlayFireAnimation();
 
@@ -98,6 +119,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rules")
 	TMap<ETPSMoveState, FTPSActionRules> MoveStateRules;
 
+	// 서버 조준 기록 시간 (초, 발사 요청이 이만큼 늦게·몰려 도착해도 쏜 순간의 조준과 비교, 네트워크 지연 흔들림보다 길게)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat|Validation")
+	float ServerAimHistoryTime = 0.3f;
+
 	// 현재 상태의 규칙
 	const FTPSActionRules& GetCurrentRules() const;
 
@@ -107,9 +132,23 @@ protected:
 	// 무기 준비 시간 갱신 (조작 주체의 Tick에서 호출)
 	void UpdateWeaponReady(float DeltaSeconds);
 
+	// 서버 사격 검증 상태 갱신 (서버의 Tick에서 호출, 사격 가능 구간과 조준 회전 속도 기록)
+	void UpdateServerFireState(float DeltaSeconds);
+
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<ATPSWeapon> CurrentWeapon;
 
 private:
 	float WeaponReadyRemaining = 0.f;	// 발사까지 남은 준비 시간 (사격 불가 동안은 가득, 사격 가능이 되면 줄어듦)
+
+	// 서버 사격 검증 상태 (서버 전용)
+	//	- 사격 가능 구간: ServerFireAllowedSince(가능해진 시각) ~ ServerFireAllowedUntil(마지막으로 가능했던 시각)
+	bool	 bServerFireStateInitialized = false;
+	bool	 bServerCanFire				 = false;
+	float	 ServerFireAllowedSince		 = -1000.f;
+	float	 ServerFireAllowedUntil		 = -1000.f;
+	FRotator LastServerAimRotation		 = FRotator::ZeroRotator;
+	float	 ServerAimTurnSpeed			 = 0.f;
+
+	TArray<FTPSServerAimSample> ServerAimHistory;	// 최근 조준선 기록 (서버 전용)
 };
