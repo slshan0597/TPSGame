@@ -2,8 +2,6 @@
 
 
 #include "Character/TPSHealthComponent.h"
-//#include "GameFramework/Actor.h"
-//#include "GameFramework/Controller.h"
 #include "Net/UnrealNetwork.h"
 
 UTPSHealthComponent::UTPSHealthComponent()

@@ -15,7 +15,6 @@
 #include "Camera/CameraComponent.h"
 #include "Character/TPSPlayerCharacter.h"
 #include "GameFramework/PlayerController.h"
-#include "TimerManager.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -59,23 +58,23 @@ void ATPSWeapon::BeginPlay()
 	// 서버에서만: 탄창을 가득 채우고 사격 시드를 정함 (복제로 모든 화면에 같은 값)
 	if (HasAuthority())
 	{
-		CurrentAmmo			 = MagazineSize;
-		ShotSeed			 = FMath::Rand();
-		ServerFireBudget	 = ServerFireBurstShots;
-		ServerFireBudgetTime = static_cast<float>(GetWorld()->GetTimeSeconds());
+		CurrentAmmo		 = MagazineSize;
+		ShotSeed		 = FMath::Rand();
+		ServerFireBudget = ServerFireBurstShots;
 	}
 }
 
-// 주인 변경 (서버): 새 주인의 발 번호는 0부터 시작하므로 서버 기록도 처음으로
+// 주인 변경 (서버): 새 주인의 발 번호는 0부터, 시계도 새 주인 것이므로 서버 기록을 처음으로
 void ATPSWeapon::SetOwner(AActor* NewOwner)
 {
 	Super::SetOwner(NewOwner);
 
-	LastServerShotIndex = -1;
-	ServerFireBudget	= ServerFireBurstShots;
-
-	ServerShotQueue.Reset();
-	GetWorldTimerManager().ClearTimer(ServerShotQueueTimer);
+	LastServerShotIndex    = -1;
+	ServerFireBudget	   = ServerFireBurstShots;
+	LastServerFireTime	   = -1000.f;
+	ServerClientTimeOffset = TNumericLimits<float>::Max();
+	ValidationRecoil	   = FTPSWeaponRecoil();
+	ValidationRecoilTime   = -1000.f;
 }
 
 void ATPSWeapon::SetCurrentAmmo(int32 NewAmmo)
@@ -111,7 +110,9 @@ void ATPSWeapon::StopFire()
 void ATPSWeapon::Reload()
 {
 	StopFire();
-	ServerReload();		// 서버에서 호출하면 바로 실행됨
+
+	// 재장전 요청은 캐릭터를 통해 (발사 요청과 같은 채널, 서버에서 호출하면 바로 실행됨)
+	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->ServerReloadWeapon(this);
 }
 
 void ATPSWeapon::LocalFire()
@@ -164,6 +165,7 @@ void ATPSWeapon::Tick(float DeltaSeconds)
 /**
  * 사격 방향 측정과 전송 (애니메이션이 끝난 뒤)
  *	- 사격 제한: 총구가 장애물에 너무 가까우면 발사 금지 (탄약을 쓰지 않고, 연사 타이머는 유지 -> 벗어나면 바로 다시 발사)
+ *	- 서버에는 캐릭터를 통해 보냄 (상태 변경 요청과 같은 채널), 쏜 시각(이 컴퓨터의 시계)을 함께 보내 서버가 그 시각의 상태로 검사
  *	- 판정은 서버의 총알이 맡고, 내 화면에는 서버 응답을 기다리지 않고 화면용 총알을 바로 발사
  *	  (서버(리슨 서버 호스트, AI)는 판정용 총알이 화면에도 보이므로 생략)
  *	- 서버에는 흩뜨리기 전 총신 방향을 보내고(검증용), 화면용 총알은 서버와 같은 발 번호로 흩뜨림
@@ -172,6 +174,10 @@ void ATPSWeapon::Tick(float DeltaSeconds)
  */
 void ATPSWeapon::PerformLocalFire()
 {
+	ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner());
+
+	if (!OwnerCharacter) return;
+
 	FVector BlockPoint;
 
 	if (GetMuzzleBlockState(BlockPoint) == ETPSMuzzleBlockState::TooClose) return;
@@ -181,12 +187,12 @@ void ATPSWeapon::PerformLocalFire()
 
 	GetShotOriginAndDirection(ShotOrigin, ShotDirection);
 
-	// 쏜 시각을 기록 (연타로 연사 속도를 넘지 않게, StartFire가 사용)
+	// 쏜 시각을 기록 (연타로 연사 속도를 넘지 않게 StartFire가 사용, 서버 검증의 쏜 시각)
 	LastLocalFireTime = static_cast<float>(GetWorld()->GetTimeSeconds());
 
 	const int32 ShotIndex = LocalShotIndex++;
 
-	ServerFire(ShotOrigin, ShotDirection, ShotIndex);
+	OwnerCharacter->ServerFireWeapon(this, ShotOrigin, ShotDirection, ShotIndex, LastLocalFireTime);
 
 	if (!HasAuthority()) SpawnBullet(ShotOrigin, ApplyDispersion(ShotDirection, ShotIndex), false);
 
@@ -199,28 +205,21 @@ void ATPSWeapon::PerformLocalFire()
 		Recoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilScale(), ShotSeed, ShotIndex);
 	}
 
-	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
+	OwnerCharacter->PlayFireAnimation();
 }
 
 /**
- * 사격 판정 (서버)
- *	- 클라이언트의 요청을 받은 서버가 실행하는 함수, 실제 처리는 'HandleShot'에 맏김
- */
-void ATPSWeapon::ServerFire_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex)
-{
-	HandleShot(ShotOrigin, ShotDirection, ShotIndex);
-}
-
-/**
- * 요청 검증과 판정용 총알 발사 (서버)
- *	- 모든 발사: 발사 번호(이전보다 커야 함), 연사 속도(발사 예산, 모자라면 대기열에 넣어 연사 간격대로 발사), 출발점이 캐릭터 근처인지
- *	- 호스트·AI (서버가 직접 조종): 조준 방향과 크게 다르지 않은지만 (쏘는 쪽에서 같은 검사를 이미 함)
- *	- 원격 플레이어: 사격 가능 상태·준비 시간 (유예 포함), 몸 -> 손 -> 총구 경로 (벽 너머 사격),
- *	  조준 기록(최근 조준선 + 지금) 중 받은 방향과 가장 잘 맞는 조준선 기준으로 큰 각도·기대 방향 오차 (늦게·몰려 도착해도 쏜 순간의 조준과 비교)
+ * 요청 검증과 판정용 총알 발사 (서버, 캐릭터의 ServerFireWeapon이 호출)
+ *	- 모든 발: 발 번호(이전보다 커야 함), 연사 속도(쏜 시각 기준 발사 예산), 출발점 거리, 큰 각도
+ *	- 호스트·AI (서버가 직접 조종): 쏜 시각 = 지금, 지금 상태로 출발점·큰 각도만 (쏘는 쪽에서 같은 검사를 이미 함)
+ *	- 원격 플레이어 (되감기): 쏜 시각 ~ 지금 사이의 서버 상태 기록 + 지금 상태 중에서
+ *	  사격 가능·준비 시간이 지난 순간이 있는지, 가장 가까운 캐릭터 위치와 출발점 거리,
+ *	  받은 방향과 가장 잘 맞는 조준선 기준 큰 각도·기대 방향 오차, 몸 -> 손 -> 총구 경로 (벽 너머 사격)
+ *	  (이웃한 기록 사이의 조준도 나눠서 평가, 총구 튐은 쏜 시각 간격으로 진행한 검증 전용 반동, 허용치는 기록마다 그 순간 기준)
  *	- 통과하면 정밀도만큼 흩뜨린 방향으로 판정용 총알 발사, 다른 화면에도 같은 방향 전달
  *	- 명중·데미지는 총알이 날아가면서 UTPSWeaponBallisticsSubsystem이 처리
  */
-void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex)
+void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex, float ClientTime)
 {
 	if (bReloading || CurrentAmmo <= 0) return;
 
@@ -230,9 +229,9 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 	if (!OwnerPawn) return;
 
 	// 거부 기록 (원인을 Output Log에, 측정·디버깅용)
-	auto Reject = [this, ShotIndex](const TCHAR* Reason)
+	auto Reject = [this, ShotIndex](const FString& Reason)
 		{
-			if (bLogShotValidation) UE_LOG(LogTemp, Warning, TEXT("[TPSShot] #%d rejected: %s"), ShotIndex, Reason);
+			if (bLogShotValidation) UE_LOG(LogTemp, Warning, TEXT("[TPSShot] #%d rejected: %s"), ShotIndex, *Reason);
 		};
 
 	// 발 번호 검증 (Reliable이라 정상이면 순서대로 하나씩 도착)
@@ -243,27 +242,45 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 		return;
 	}
 
-	// 연사 속도 검증 (발사 예산: 지난 계산 이후 시간 / 발사 간격만큼 채워지고 최대 ServerFireBurstShots, 한 발에 1 소모)
-	//	- 예산이 있고 대기열이 비어 있으면 바로 발사, 예산이 모자라면 대기열에 넣어 연사 간격대로 발사 (패킷 손실로 몰려 온 발도 사라지지 않음)
-	//	- 대기열이 ServerFireQueueTime 분량만큼 차 있으면 거부 (연사 속도를 넘겨 쏠 수 없음)
-	RefillServerFireBudget();
+	const float				 Now			= static_cast<float>(GetWorld()->GetTimeSeconds());
+	const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(OwnerPawn);
+	const bool				 bRewind		= OwnerCharacter && !OwnerPawn->IsLocallyControlled();
 
-	const bool	bFireNow	   = ServerShotQueue.IsEmpty() && ServerFireBudget >= 0.99f;
-	const int32 MaxQueuedShots = FMath::Max(FMath::CeilToInt(ServerFireQueueTime / TimeBetweenShots), 1);
+	// 쏜 시각 (서버 시계 기준)
+	//	- 호스트·AI: 지금
+	//	- 원격 플레이어: 쏘는 쪽 시계 + 지금까지 관찰한 가장 작은 (서버 시계 - 쏘는 쪽 시계)
+	//	  = 가장 짧은 지연으로 도착했다면 서버에 도착했을 시각 (서버가 그 순간의 클라이언트 상태를 반영한 시각), 지금보다 늦지 않음
+	//	  시각을 앞당겨 몰아 보내면 차이가 줄어 쏜 시각이 "지금"으로 모임 -> 연사 속도 검사에 걸림
+	float FireTime = Now;
 
-	if (!bFireNow && ServerShotQueue.Num() >= MaxQueuedShots)
+	if (bRewind)
 	{
-		Reject(TEXT("FireRate"));
+		// 숫자가 아닌 값(조작)이면 거부 (시간 차 기록이 오염되지 않게)
+		if (!FMath::IsFinite(ClientTime))
+		{
+			Reject(TEXT("FireTime (invalid)"));
 
-		return;
+			return;
+		}
+
+		ServerClientTimeOffset = FMath::Min(ServerClientTimeOffset, Now - ClientTime);
+		FireTime			   = ClientTime + ServerClientTimeOffset;
+
+		if (Now - FireTime > OwnerCharacter->GetServerStateHistoryTime())
+		{
+			Reject(FString::Printf(TEXT("FireTime (%.0fms)"), (Now - FireTime) * 1000.f));
+
+			return;
+		}
 	}
 
-	// 출발점 검증
-	const float OriginDistance = static_cast<float>(FVector::Dist(ShotOrigin, OwnerPawn->GetActorLocation()));
+	// 연사 속도 검증 (발사 예산: 쏜 시각 간격 / 발사 간격만큼 채워지고 최대 ServerFireBurstShots, 한 발에 1 소모)
+	//	- 늦게·몰려 도착해도 쏜 시각은 연사 간격대로라 통과
+	const float FireBudget = FMath::Min(ServerFireBudget + FMath::Max(FireTime - LastServerFireTime, 0.f) / TimeBetweenShots, ServerFireBurstShots);
 
-	if (OriginDistance > MaxShotOriginDistance)
+	if (FireBudget < 0.99f)
 	{
-		Reject(TEXT("OriginDistance"));
+		Reject(TEXT("FireRate"));
 
 		return;
 	}
@@ -280,9 +297,16 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 	// 큰 각도의 cos (두 방향의 내적 = cos(사이 각), 이보다 작으면 너무 다름)
 	const float MinCapDot = FMath::Cos(FMath::DegreesToRadians(MaxShotAngleError));
 
-	if (OwnerPawn->IsLocallyControlled())
+	if (!bRewind)
 	{
-		// 호스트·AI: 큰 각도만 ('GetBaseAimRotation': 플레이어 = 컨트롤러 회전, AI = 포커스 방향)
+		// 호스트·AI: 출발점·큰 각도만 ('GetBaseAimRotation': 플레이어 = 컨트롤러 회전, AI = 포커스 방향)
+		if (FVector::Dist(ShotOrigin, OwnerPawn->GetActorLocation()) > MaxShotOriginDistance)
+		{
+			Reject(TEXT("OriginDistance"));
+
+			return;
+		}
+
 		if (FVector::DotProduct(BulletDirection, OwnerPawn->GetBaseAimRotation().Vector()) < MinCapDot)
 		{
 			Reject(TEXT("AngleCap"));
@@ -292,49 +316,138 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 	}
 	else
 	{
-		const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(OwnerPawn);
+		// 검증 전용 반동 (쏘는 쪽과 같은 시간축: 쏜 시각 간격만큼 총구 튐 스프링을 진행)
+		//	- 이번 발의 방향에는 이전 발들의 튐만 들어 있음 (쏘는 쪽도 방향을 잰 뒤에 이번 발의 튐을 더함) -> 평가용 튐을 먼저 저장하고 이번 발의 튐을 더함
+		//	- 1초 넘게 쉬었으면 1초만 진행 (그 사이 튐은 이미 가라앉음), 0.05초씩 나눠 진행
+		const float RecoilDeltaTime = FMath::Clamp(FireTime - ValidationRecoilTime, 0.f, 1.f);
+
+		for (float Remaining = RecoilDeltaTime; Remaining > KINDA_SMALL_NUMBER; Remaining -= 0.05f)
+		{
+			ValidationRecoil.Update(RecoilSettings, FMath::Min(Remaining, 0.05f), nullptr);
+		}
+
+		ValidationRecoilTime = FMath::Max(ValidationRecoilTime, FireTime);
+
+		const FVector2D ShotBarrelKick = ValidationRecoil.GetBarrelKick();
+
+		ValidationRecoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilScale(), ShotSeed, ShotIndex);
+
+		// 되감기 구간의 상태: 쏜 시각 - 여유 ~ 지금 사이의 기록 + 지금 상태 (오래된 것부터)
+		const float RewindStart = FireTime - ServerRewindMargin;
+
+		TArray<FTPSServerStateSample> States;
+
+		States.Reserve(OwnerCharacter->GetServerStateHistory().Num() + 1);
+
+		for (const FTPSServerStateSample& Sample : OwnerCharacter->GetServerStateHistory())
+		{
+			if (Sample.Time >= RewindStart) States.Add(Sample);
+		}
+
+		FTPSServerStateSample& CurrentState = States.AddDefaulted_GetRef();
+
+		CurrentState.Time		   = Now;
+		CurrentState.ActorLocation = OwnerPawn->GetActorLocation();
+		CurrentState.ReadyElapsed  = OwnerCharacter->GetServerReadyElapsed();
+		CurrentState.AimTurnSpeed  = OwnerCharacter->GetServerAimTurnSpeed();
+
+		GetAimView(CurrentState.ViewLocation, CurrentState.ViewDirection);
+
+		// 평가 결과
+		//	- BestReadyElapsed		: 사격 가능 후 지난 시간의 최대값 (사격 불가 = -1)
+		//	- OriginDistance		: 출발점과 캐릭터 위치의 가장 가까운 거리
+		//	- ClosestActorLocation	: 출발점에 가장 가까웠던 캐릭터 위치 (쏜 순간의 위치, 사격 경로 검사의 몸 위치)
+		//	- BestCapDot			: 조준 방향과 받은 방향이 가장 가까운 cos (큰 각도 검사)
+		//	- BestMargin			: 오차 - 허용치의 가장 작은 값 (0 이하면 통과), 그때의 AngleError·Tolerance·BestTurnSpeed를 로그에 출력
+		float	BestReadyElapsed	 = -1.f;
+		float	OriginDistance		 = TNumericLimits<float>::Max();
+		FVector ClosestActorLocation = OwnerPawn->GetActorLocation();
+		float	BestCapDot			 = -1.f;
+		float	BestMargin			 = TNumericLimits<float>::Max();
+		float	AngleError			 = 180.f;
+		float	Tolerance			 = 0.f;
+		float	BestTurnSpeed		 = 0.f;
+		int32	EvaluatedCount		 = 0;
+
+		// 조준 하나 평가 (기록 또는 기록 사이를 나눈 조준)
+		auto EvaluateAim = [&](const FVector& ViewLocation, const FVector& ViewDirection, const FVector& ActorLocation, float AimTurnSpeed)
+			{
+				if (ViewDirection.IsNearlyZero()) return;
+
+				const FVector Expected = GetExpectedShotDirection(ShotOrigin, BulletDirection, ViewLocation, ViewDirection, ShotBarrelKick);
+				const float	  Distance = static_cast<float>(FVector::Dist(ShotOrigin, ActorLocation));
+				const float	  Error    = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(FVector::DotProduct(BulletDirection, Expected)), -1.f, 1.f)));
+				const float	  Allowed  = GetShotAngleTolerance(AimTurnSpeed, static_cast<float>(ShotBarrelKick.Size()));
+
+				if (Distance < OriginDistance)
+				{
+					OriginDistance		 = Distance;
+					ClosestActorLocation = ActorLocation;
+				}
+
+				BestCapDot = FMath::Max(BestCapDot, static_cast<float>(FVector::DotProduct(BulletDirection, ViewDirection)));
+
+				if (Error - Allowed < BestMargin)
+				{
+					BestMargin	  = Error - Allowed;
+					AngleError	  = Error;
+					Tolerance	  = Allowed;
+					BestTurnSpeed = AimTurnSpeed;
+				}
+
+				++EvaluatedCount;
+			};
+
+		for (int32 Index = 0; Index < States.Num(); ++Index)
+		{
+			const FTPSServerStateSample& State = States[Index];
+
+			BestReadyElapsed = FMath::Max(BestReadyElapsed, State.ReadyElapsed);
+
+			// 이전 기록과의 사이 (조준이 ServerRewindInterpStep보다 벌어졌으면 나눠서 평가, 최대 32칸)
+			if (Index > 0 && ServerRewindInterpStep > 0.f)
+			{
+				const FTPSServerStateSample& Previous = States[Index - 1];
+
+				const float Gap   = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(FVector::DotProduct(Previous.ViewDirection, State.ViewDirection)), -1.f, 1.f)));
+				const int32 Steps = FMath::Clamp(FMath::CeilToInt(Gap / ServerRewindInterpStep), 1, 32);
+
+				for (int32 Step = 1; Step < Steps; ++Step)
+				{
+					const float Alpha = static_cast<float>(Step) / static_cast<float>(Steps);
+
+					EvaluateAim(FMath::Lerp(Previous.ViewLocation, State.ViewLocation, Alpha),
+						FMath::Lerp(Previous.ViewDirection, State.ViewDirection, Alpha).GetSafeNormal(),
+						FMath::Lerp(Previous.ActorLocation, State.ActorLocation, Alpha),
+						FMath::Lerp(Previous.AimTurnSpeed, State.AimTurnSpeed, Alpha));
+				}
+			}
+
+			EvaluateAim(State.ViewLocation, State.ViewDirection, State.ActorLocation, State.AimTurnSpeed);
+		}
 
 		// 사격 가능 상태·준비 시간 (달리기·공중·재장전 중, 총이 올라오기 전 발사)
-		if (OwnerCharacter && !OwnerCharacter->WasWeaponReadyRecently(ServerFireGraceTime))
+		if (BestReadyElapsed < 0.f || BestReadyElapsed < ReadyTime - ServerFireGraceTime)
 		{
 			Reject(TEXT("NotReady"));
 
 			return;
 		}
 
-		// 사격 경로 (총구를 벽 너머로 내민 사격)
-		if (IsShotPathBlocked(OwnerPawn, ShotOrigin, BulletDirection))
+		// 출발점 (쏜 순간의 캐릭터 위치 기준)
+		if (OriginDistance > MaxShotOriginDistance)
 		{
-			Reject(TEXT("PathBlocked"));
+			Reject(FString::Printf(TEXT("OriginDistance (%.0fcm)"), OriginDistance));
 
 			return;
 		}
 
-		// 쏜 순간의 조준선 찾기: 지금 조준 + 최근 조준 기록 중 받은 방향과 가장 잘 맞는 조준선
-		//	- BestCapDot	: 조준 방향과 받은 방향이 가장 가까운 cos (큰 각도 검사)
-		//	- AngleError	: 기대 방향과의 가장 작은 오차 (방향 검사)
-		float BestCapDot = -1.f;
-		float AngleError = 180.f;
-
-		auto EvaluateView = [&](const FVector& ViewLocation, const FVector& ViewDirection)
-			{
-				const FVector Expected = GetExpectedShotDirection(ShotOrigin, BulletDirection, ViewLocation, ViewDirection);
-
-				BestCapDot = FMath::Max(BestCapDot, static_cast<float>(FVector::DotProduct(BulletDirection, ViewDirection)));
-				AngleError = FMath::Min(AngleError, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(static_cast<float>(FVector::DotProduct(BulletDirection, Expected)), -1.f, 1.f))));
-			};
-
-		FVector CurrentViewLocation;
-		FVector CurrentViewDirection;
-
-		GetAimView(CurrentViewLocation, CurrentViewDirection);
-		EvaluateView(CurrentViewLocation, CurrentViewDirection);
-
-		const int32 SampleCount = OwnerCharacter ? OwnerCharacter->GetServerAimHistory().Num() : 0;
-
-		if (OwnerCharacter)
+		// 사격 경로 (총구를 벽 너머로 내민 사격, 몸 위치 = 쏜 순간의 캐릭터 위치)
+		if (IsShotPathBlocked(ClosestActorLocation, ShotOrigin, BulletDirection))
 		{
-			for (const FTPSServerAimSample& Sample : OwnerCharacter->GetServerAimHistory()) EvaluateView(Sample.ViewLocation, Sample.ViewDirection);
+			Reject(TEXT("PathBlocked"));
+
+			return;
 		}
 
 		// 큰 각도 (최후 안전장치)
@@ -347,25 +460,26 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 
 		// 기대 방향과의 오차 (크로스헤어가 아닌 곳을 겨눈 사격)
 		//	- 받은 방향 바로 앞이 장애물이면 거부하지 않음 (벽에 붙어 쏘면 상체 보정이 줄어 총신이 크게 벗어나지만, 탄은 바로 앞 장애물에 맞으므로 이득이 없음)
-		const float Tolerance	  = GetShotAngleTolerance();
-		const bool	bNearObstacle = IsShotNearObstacle(ShotOrigin, BulletDirection);
+		const bool bNearObstacle = IsShotNearObstacle(ShotOrigin, BulletDirection);
 
 		if (bLogShotValidation)
 		{
-			UE_LOG(LogTemp, Log, TEXT("[TPSShot] #%d %s error=%.2f tol=%.2f (recoil=%.2f turn=%.0f ready=%.2f near=%d hist=%d) origin=%.0fcm"),
+			UE_LOG(LogTemp, Log, TEXT("[TPSShot] #%d %s error=%.2f tol=%.2f (recoil=%.2f turn=%.0f ready=%.2f near=%d) rewind=%.0fms states=%d/%d origin=%.0fcm"),
 				ShotIndex,
 				IsOwnerADS() ? TEXT("ADS") : TEXT("Hip"),
 				AngleError,
 				Tolerance,
-				GetRecoilDeviation(),
-				OwnerCharacter ? OwnerCharacter->GetServerAimTurnSpeed() : 0.f,
-				OwnerCharacter ? OwnerCharacter->GetServerFireReadyElapsed() : 0.f,
+				ShotBarrelKick.Size(),
+				BestTurnSpeed,
+				FMath::Min(BestReadyElapsed, 99.f),
 				bNearObstacle ? 1 : 0,
-				SampleCount,
+				(Now - FireTime) * 1000.f,
+				States.Num(),
+				EvaluatedCount,
 				OriginDistance);
 		}
 
-		if (bEnforceShotDirection && !bNearObstacle && AngleError > Tolerance)
+		if (bEnforceShotDirection && !bNearObstacle && BestMargin > 0.f)
 		{
 			Reject(TEXT("Direction"));
 
@@ -373,102 +487,22 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 		}
 	}
 
-	// 통과: 발 번호·탄약은 지금 반영 (대기 중인 발도 탄약을 미리 차지해 탄창보다 많이 쏠 수 없음)
+	// 통과
 	LastServerShotIndex = ShotIndex;
+	LastServerFireTime  = FMath::Max(LastServerFireTime, FireTime);
+	ServerFireBudget	= FireBudget - 1.f;
 	--CurrentAmmo;
 
-	if (bFireNow)
-	{
-		ExecuteServerShot(ShotOrigin, BulletDirection, ShotIndex);
-
-		return;
-	}
-
-	// 예산이 모자라면 대기열에 넣고, 예산이 1 찰 시각에 처리 예약
-	FTPSQueuedShot& Queued = ServerShotQueue.AddDefaulted_GetRef();
-
-	Queued.Origin	 = ShotOrigin;
-	Queued.Direction = BulletDirection;
-	Queued.ShotIndex = ShotIndex;
-
-	if (bLogShotValidation) UE_LOG(LogTemp, Log, TEXT("[TPSShot] #%d queued (%d)"), ShotIndex, ServerShotQueue.Num());
-
-	if (!GetWorldTimerManager().IsTimerActive(ServerShotQueueTimer))
-	{
-		GetWorldTimerManager().SetTimer(ServerShotQueueTimer, this, &ATPSWeapon::ProcessServerShotQueue, FMath::Max((1.f - ServerFireBudget) * TimeBetweenShots, 0.001f), false);
-	}
-}
-
-/**
- * 발사 예산 채우기 (서버)
- *	- 지난 계산 이후 지난 시간 / 발사 간격만큼 채움, 최대 ServerFireBurstShots (오래 쉬어도 그 이상 몰아 쏠 수 없음)
- */
-void ATPSWeapon::RefillServerFireBudget()
-{
-	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
-
-	ServerFireBudget	 = FMath::Min(ServerFireBudget + (Now - ServerFireBudgetTime) / TimeBetweenShots, ServerFireBurstShots);
-	ServerFireBudgetTime = Now;
-}
-
-/**
- * 검증을 통과한 발의 실제 발사 (서버, 바로 쏘는 발과 대기열의 발 공통)
- *	- 예산 1 소모, 정밀도만큼 흩뜨린 방향으로 판정용 총알 발사, 다른 화면에 화면용 총알·소리 요청 (같은 방향)
- */
-void ATPSWeapon::ExecuteServerShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex)
-{
-	ServerFireBudget -= 1.f;
-
-	const FVector FinalDirection = ApplyDispersion(ShotDirection, ShotIndex);
+	// 정밀도만큼 흩뜨린 방향으로 판정용 총알 발사, 다른 화면에 화면용 총알·소리 요청 (같은 방향)
+	const FVector FinalDirection = ApplyDispersion(BulletDirection, ShotIndex);
 
 	SpawnBullet(ShotOrigin, FinalDirection, true);
 	MulticastFireEffects(ShotOrigin, FinalDirection, ShotIndex);
 }
 
 /**
- * 발사 대기열 처리 (서버, 타이머)
- *	- 예산을 채우고, 예산이 1 이상인 동안 오래된 발부터 발사
- *	- 남은 발이 있으면 다음 예산이 1 찰 시각에 다시 예약
- *	- 무기를 든 캐릭터가 없으면 (죽음·버림) 대기열을 버림
+ * 재장전 시작 (서버 전용, 캐릭터의 ServerReloadWeapon이 호출)
  */
-void ATPSWeapon::ProcessServerShotQueue()
-{
-	if (!GetOwnerPawn())
-	{
-		ServerShotQueue.Reset();
-
-		return;
-	}
-
-	RefillServerFireBudget();
-
-	int32 FiredCount = 0;
-
-	while (FiredCount < ServerShotQueue.Num() && ServerFireBudget >= 0.99f)
-	{
-		const FTPSQueuedShot& Shot = ServerShotQueue[FiredCount];
-
-		ExecuteServerShot(Shot.Origin, Shot.Direction, Shot.ShotIndex);
-
-		++FiredCount;
-	}
-
-	if (FiredCount > 0) ServerShotQueue.RemoveAt(0, FiredCount, EAllowShrinking::No);
-
-	if (ServerShotQueue.Num() > 0)
-	{
-		GetWorldTimerManager().SetTimer(ServerShotQueueTimer, this, &ATPSWeapon::ProcessServerShotQueue, FMath::Max((1.f - ServerFireBudget) * TimeBetweenShots, 0.001f), false);
-	}
-}
-
-/**
- * 재장전 (서버 전용)
- */
-void ATPSWeapon::ServerReload_Implementation()
-{
-	StartReloadOnServer();
-}
-
 void ATPSWeapon::StartReloadOnServer()
 {
 	// 'HasReserveAmmo()'	: 가방에 예비 탄약 검색
@@ -616,18 +650,18 @@ FVector ATPSWeapon::GetZeroedAimPoint(const FVector& Origin, const FVector& AimP
  */
 FVector ATPSWeapon::GetBarrelAimPoint(const FVector& AimPoint) const
 {
-	return GetBarrelAimPointFrom(GetMuzzleLocation(), AimPoint);
+	return GetBarrelAimPointFrom(GetMuzzleLocation(), AimPoint, Recoil.GetBarrelKick());
 }
 
 /**
  * 출발점에서 총신이 겨눌 점 (상체 보정, 서버의 기대 방향 공용)
  *	- 조준점에 영점을 적용한 뒤, 출발점 -> 그 점 방향을 총구 튐 각도만큼 돌림 (좌우 = 월드 위 축, 위아래 = 그 방향의 옆 축, + 위 / + 오른쪽)
  *	- 총구가 실제로 이 점을 향하고 탄도 총신 방향이므로, 총구 튐이 화면과 탄착에 똑같이 나타남
+ *	- 튐은 호출하는 쪽이 넘김 (상체 보정 = 지금 반동, 서버 검증 = 쏜 순간의 검증 전용 반동)
  */
-FVector ATPSWeapon::GetBarrelAimPointFrom(const FVector& Origin, const FVector& AimPoint) const
+FVector ATPSWeapon::GetBarrelAimPointFrom(const FVector& Origin, const FVector& AimPoint, const FVector2D& BarrelKick) const
 {
-	const FVector	 ToTarget   = GetZeroedAimPoint(Origin, AimPoint) - Origin;
-	const FVector2D& BarrelKick = Recoil.GetBarrelKick();
+	const FVector ToTarget = GetZeroedAimPoint(Origin, AimPoint) - Origin;
 
 	if (BarrelKick.IsNearlyZero()) return Origin + ToTarget;
 
@@ -648,9 +682,9 @@ FVector ATPSWeapon::GetBarrelAimPointFrom(const FVector& Origin, const FVector& 
  *	  두 직선 V + s·D(조준선), O + t·R(사격선)이 가장 가까운 s = (b·e - d) / (1 - b^2), b = D·R, d = D·(V - O), e = R·(V - O)
  *	- 후보 2: 사거리 끝 (사격선이 조준선과 앞에서 만나지 않고 벌어지면 가장 가까운 점이 계산상 뒤쪽이 됨 -> 이때는 먼 쪽이 가장 가까운 방향)
  *	- 두 후보를 겨눈 총신 방향(영점·총구 튐 포함) 중 받은 방향에 더 가까운 쪽 = 기대 방향
- *	- 조준선은 HandleShot이 지금 조준과 서버 조준 기록에서 하나씩 넘김
+ *	- 조준선은 HandleShot이 되감기 구간의 상태 기록과 지금 조준에서 하나씩 넘김
  */
-FVector ATPSWeapon::GetExpectedShotDirection(const FVector& ShotOrigin, const FVector& ShotDirection, const FVector& ViewLocation, const FVector& ViewDirection) const
+FVector ATPSWeapon::GetExpectedShotDirection(const FVector& ShotOrigin, const FVector& ShotDirection, const FVector& ViewLocation, const FVector& ViewDirection, const FVector2D& BarrelKick) const
 {
 	const FVector W		= ViewLocation - ShotOrigin;
 	const double  B		= FVector::DotProduct(ViewDirection, ShotDirection);
@@ -665,29 +699,25 @@ FVector ATPSWeapon::GetExpectedShotDirection(const FVector& ShotOrigin, const FV
 
 	const FVector NearPoint = ViewLocation + ViewDirection * FMath::Clamp(Closest, MinDepth, MaxDepth);
 	const FVector FarPoint	= ViewLocation + ViewDirection * MaxDepth;
-	const FVector NearDir	= (GetBarrelAimPointFrom(ShotOrigin, NearPoint) - ShotOrigin).GetSafeNormal();
-	const FVector FarDir	= (GetBarrelAimPointFrom(ShotOrigin, FarPoint) - ShotOrigin).GetSafeNormal();
+	const FVector NearDir	= (GetBarrelAimPointFrom(ShotOrigin, NearPoint, BarrelKick) - ShotOrigin).GetSafeNormal();
+	const FVector FarDir	= (GetBarrelAimPointFrom(ShotOrigin, FarPoint, BarrelKick) - ShotOrigin).GetSafeNormal();
 
 	return FVector::DotProduct(NearDir, ShotDirection) >= FVector::DotProduct(FarDir, ShotDirection) ? NearDir : FarDir;
 }
 
 /**
- * 기대 방향과의 허용 각도 (서버 검증)
+ * 기대 방향과의 허용 각도 (서버 검증, 상태 기록마다 호출)
  *	- 기본: 조준 ShotAngleToleranceADS / 비조준 ShotAngleToleranceHip
- *	- + 반동 어긋남 (서버도 발 번호로 같은 총구 튐을 재현)
- *	- + 조준 회전 속도 x TurnLagTime
- *	  조준	 : 네트워크 도착 시간 차이 (서버가 아는 조준 회전과 발사 요청이 다른 시점에 도착)
- *	  비조준 : 그 차이 + 상체가 카메라를 늦게 따라오는 시간 (빠르게 돌면 총신이 뒤처짐)
+ *	- + 쏜 순간의 총구 튐 크기 (검증 전용 반동, 쏜 시각 간격으로 재현)
+ *	- + 비조준만: 그 상태의 조준 회전 속도 x ShotAngleTurnLagTimeHip (상체가 카메라를 늦게 따라와 빠르게 돌면 총신이 뒤처짐)
+ *	  (도착 시간 차이는 되감기가 맡으므로 조준에는 회전 허용치가 없음)
  */
-float ATPSWeapon::GetShotAngleTolerance() const
+float ATPSWeapon::GetShotAngleTolerance(float AimTurnSpeed, float RecoilDeviation) const
 {
 	const bool bADS		 = IsOwnerADS();
-	float	   Tolerance = (bADS ? ShotAngleToleranceADS : ShotAngleToleranceHip) + GetRecoilDeviation();
+	float	   Tolerance = (bADS ? ShotAngleToleranceADS : ShotAngleToleranceHip) + RecoilDeviation;
 
-	if (const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner()))
-	{
-		Tolerance += OwnerCharacter->GetServerAimTurnSpeed() * (bADS ? ShotAngleTurnLagTimeADS : ShotAngleTurnLagTimeHip);
-	}
+	if (!bADS) Tolerance += AimTurnSpeed * ShotAngleTurnLagTimeHip;
 
 	return Tolerance;
 }
@@ -695,20 +725,20 @@ float ATPSWeapon::GetShotAngleTolerance() const
 /**
  * 사격 경로가 막혔는지 (서버 검증, 총구를 벽 너머로 내민 사격)
  *	- 손 위치 = 출발점(총구)에서 사격 방향 반대로 손잡이 -> 총구 거리만큼 (서버 캐릭터 자세와 무관한 추정)
+ *	- 몸 위치 = 쏜 순간의 캐릭터 위치 (되감기 기록, 서버의 지금 위치는 지연만큼 어긋날 수 있음)
  *	- 1. 몸 중심(손 높이) -> 손, 2. 손 -> 총구 중 하나라도 막히면 막힘
  *	- 다른 캐릭터는 장애물로 보지 않음 (쏘는 쪽 총구 가림 검사와 같음)
  */
-bool ATPSWeapon::IsShotPathBlocked(const APawn* OwnerPawn, const FVector& ShotOrigin, const FVector& ShotDirection) const
+bool ATPSWeapon::IsShotPathBlocked(const FVector& BodyLocation, const FVector& ShotOrigin, const FVector& ShotDirection) const
 {
 	UWorld* World = GetWorld();
 
-	if (!World || !OwnerPawn) return false;
+	if (!World) return false;
 
 	const FCollisionQueryParams Params = MakeTraceParams(TEXT("TPSServerShotPathTrace"));
 
-	const FVector Hand	   = ShotOrigin - ShotDirection * BarrelLength;
-	const FVector PawnBase = OwnerPawn->GetActorLocation();
-	const FVector Body(PawnBase.X, PawnBase.Y, Hand.Z);
+	const FVector Hand = ShotOrigin - ShotDirection * BarrelLength;
+	const FVector Body(BodyLocation.X, BodyLocation.Y, Hand.Z);
 
 	auto IsBlocked = [World, &Params](const FVector& Start, const FVector& End)
 		{

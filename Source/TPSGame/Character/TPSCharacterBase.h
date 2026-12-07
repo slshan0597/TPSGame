@@ -10,12 +10,15 @@
 class UTPSHealthComponent;
 class ATPSWeapon;
 
-// 서버 조준 기록 한 칸 (원격 플레이어의 발사 요청을 쏜 순간의 조준과 비교하기 위해 서버가 매 Tick 저장)
-struct FTPSServerAimSample
+// 서버 상태 기록 한 칸 (원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사하기 위해 서버가 매 Tick + 클라이언트 이동을 처리할 때마다 저장)
+struct FTPSServerStateSample
 {
-	float	Time = 0.f;
-	FVector ViewLocation  = FVector::ZeroVector;
-	FVector ViewDirection = FVector::ForwardVector;
+	float	Time		  = 0.f;
+	FVector ViewLocation  = FVector::ZeroVector;		// 조준 시점 (카메라 위치)
+	FVector ViewDirection = FVector::ForwardVector;		// 조준 방향 (컨트롤러 회전)
+	FVector ActorLocation = FVector::ZeroVector;		// 캐릭터 위치 (출발점 거리 검사)
+	float	ReadyElapsed  = -1.f;						// 사격 가능이 된 뒤 지난 시간 (초, -1 = 사격 불가)
+	float	AimTurnSpeed  = 0.f;						// 조준 회전 속도 (도/초, 비조준 허용치)
 };
 
 /**
@@ -70,23 +73,36 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Combat") bool CanStartActionNow() const;
 
 	/**
-	* 서버 사격 검증 (서버가 매 Tick 갱신, 원격 플레이어의 발사 요청 검사에 사용)
-	*	- WasWeaponReadyRecently	: 지금 또는 GraceTime 안쪽 과거에 "사격 가능 + 무기 준비 시간 경과" 상태였는지
-	*								  (상태 변경과 발사 요청이 서로 다른 순서·지연으로 도착하는 것을 감안한 유예)
-	*	- GetServerAimTurnSpeed		: 서버가 아는 조준 방향의 회전 속도 (도/초, 비조준 상체가 늦게 따라오는 만큼의 허용치 계산)
-	*	- GetServerAimHistory		: 최근 조준선 기록 (발사 요청이 늦게·몰려 도착해도 쏜 순간의 조준선과 비교)
-	*/
-	bool  WasWeaponReadyRecently(float GraceTime) const;
-	float GetServerAimTurnSpeed()				  const { return ServerAimTurnSpeed; }
-	float GetServerFireReadyElapsed()			  const;	// 서버 기준 사격 가능이 된 뒤 지난 시간 (초, 검증 로그·전환 직후 오차 측정)
+	 * 서버 사격 검증 (서버가 매 Tick 기록, 원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사 = 되감기)
+	 *	- GetServerReadyElapsed		: 지금 사격 가능이 된 뒤 지난 시간 (초, -1 = 사격 불가)
+	 *	- GetServerAimTurnSpeed		: 지금 조준 회전 속도 (도/초)
+	 *	- GetServerStateHistory		: 최근 ServerStateHistoryTime초의 상태 기록 (오래된 것부터)
+	 *	- GetServerStateHistoryTime	: 되감을 수 있는 최대 시간 (이보다 오래전에 쏜 발은 거부)
+	 */
+	float GetServerReadyElapsed()	  const;
+	float GetServerAimTurnSpeed()	  const { return ServerAimTurnSpeed; }
+	float GetServerStateHistoryTime() const { return ServerStateHistoryTime; }
 
-	const TArray<FTPSServerAimSample>& GetServerAimHistory() const { return ServerAimHistory; }	// 최근 ServerAimHistoryTime초의 서버 조준 기록 (오래된 것부터)
+	const TArray<FTPSServerStateSample>& GetServerStateHistory() const { return ServerStateHistory; }
 
 	// 사격 애니메이션 재생 (무기가 한 발마다 호출, 마네킹 ABP에 전달)
 	void PlayFireAnimation();
 
 	// 무기를 생성해서 손에 장착 (서버 전용)
 	ATPSWeapon* SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass);
+
+	/**
+	 * 무기 요청 (클라이언트 -> 서버, 조작 주체가 무기를 통해 호출)
+	 *	- 상태 변경 요청(조준·사격·달리기)과 같은 캐릭터 채널로 보내 순서가 보장됨 (Reliable은 같은 액터 안에서만 순서를 지킴)
+	 *	- 받은 무기가 지금 든 무기일 때만 처리 (추후 무기 교체 중 도착한 요청 무시)
+	 *	- ServerFireWeapon		: 사격 출발점·방향, 발 번호, 쏜 시각(쏘는 쪽 시계)
+	 *	- ServerReloadWeapon	: 재장전 시작
+	 */
+	UFUNCTION(Server, Reliable)
+	void ServerFireWeapon(ATPSWeapon* Weapon, FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex, float ClientTime);
+
+	UFUNCTION(Server, Reliable)
+	void ServerReloadWeapon(ATPSWeapon* Weapon);
 
 protected:
 	virtual void BeginPlay() override;
@@ -119,9 +135,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rules")
 	TMap<ETPSMoveState, FTPSActionRules> MoveStateRules;
 
-	// 서버 조준 기록 시간 (초, 발사 요청이 이만큼 늦게·몰려 도착해도 쏜 순간의 조준과 비교, 네트워크 지연 흔들림보다 길게)
+	// 서버 상태 기록 시간 (초, 되감을 수 있는 최대 시간 = 발사 요청이 이만큼 늦게 도착해도 쏜 시각의 상태로 검사)
+	//	- 길수록 심한 지연에도 정상 사격이 통과하지만, 쉬었다가 과거 시각으로 몰아 보내는 조작 여지도 커짐
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Validation")
-	float ServerAimHistoryTime = 0.3f;
+	float ServerStateHistoryTime = 1.f;
 
 	// 현재 상태의 규칙
 	const FTPSActionRules& GetCurrentRules() const;
@@ -132,8 +149,13 @@ protected:
 	// 무기 준비 시간 갱신 (조작 주체의 Tick에서 호출)
 	void UpdateWeaponReady(float DeltaSeconds);
 
-	// 서버 사격 검증 상태 갱신 (서버의 Tick에서 호출, 사격 가능 구간과 조준 회전 속도 기록)
+	// 서버 사격 검증 상태 갱신 (서버의 Tick에서 호출, 사격 가능 시작 시각·조준 회전 속도·상태 기록)
 	void UpdateServerFireState(float DeltaSeconds);
+
+	// 서버가 클라이언트의 이동 하나를 처리할 때마다 엔진이 호출 (OnCharacterMovementUpdated, 원격 플레이어의 상태 기록)
+	//	- 이동 정보가 늦게·몰려 도착해 한 프레임에 여러 개 처리돼도 각각의 조준이 기록됨
+	UFUNCTION()
+	void HandleServerMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity);
 
 	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<ATPSWeapon> CurrentWeapon;
@@ -142,13 +164,12 @@ private:
 	float WeaponReadyRemaining = 0.f;	// 발사까지 남은 준비 시간 (사격 불가 동안은 가득, 사격 가능이 되면 줄어듦)
 
 	// 서버 사격 검증 상태 (서버 전용)
-	//	- 사격 가능 구간: ServerFireAllowedSince(가능해진 시각) ~ ServerFireAllowedUntil(마지막으로 가능했던 시각)
 	bool	 bServerFireStateInitialized = false;
-	bool	 bServerCanFire				 = false;
-	float	 ServerFireAllowedSince		 = -1000.f;
-	float	 ServerFireAllowedUntil		 = -1000.f;
+	bool	 bServerCanFire				 = false;					// 지난 Tick의 사격 가능 여부
+	float	 ServerFireAllowedSince		 = -1000.f;					// 사격 가능이 된 시각
 	FRotator LastServerAimRotation		 = FRotator::ZeroRotator;
 	float	 ServerAimTurnSpeed			 = 0.f;
+	FVector	 ServerCameraOffset			 = FVector::ZeroVector;		// 조준 시점 - 캐릭터 위치 (컨트롤러 회전 기준, Tick마다 갱신, 이동마다 기록할 때 조준 시점 계산)
 
-	TArray<FTPSServerAimSample> ServerAimHistory;	// 최근 조준선 기록 (서버 전용)
+	TArray<FTPSServerStateSample> ServerStateHistory;	// 최근 상태 기록 (오래된 것부터)
 };

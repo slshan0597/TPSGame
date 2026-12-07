@@ -44,6 +44,9 @@ void ATPSCharacterBase::BeginPlay()
 	// 조건 없이 서버와 모든 클라이언트에 연결, 래그돌은 모든 화면에서 보여야 하기 때문
 	HealthComponent->OnDeath.AddDynamic(this, &ATPSCharacterBase::HandleDeath);
 
+	// 서버: 클라이언트 이동을 처리할 때마다 상태 기록 (사격 검증 되감기)
+	if (HasAuthority()) OnCharacterMovementUpdated.AddDynamic(this, &ATPSCharacterBase::HandleServerMovementUpdated);
+
 	// 무기는 서버에서만 생성하고, 복제를 통해 클라이언트에 나타남
 	if (HasAuthority() && DefaultWeaponClass) SpawnAndEquipWeapon(DefaultWeaponClass);
 }
@@ -138,6 +141,20 @@ ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> Weapo
 }
 
 /**
+ * 무기 요청 (서버)
+ *	- 받은 무기가 지금 든 무기일 때만 무기에 넘김
+ */
+void ATPSCharacterBase::ServerFireWeapon_Implementation(ATPSWeapon* Weapon, FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex, float ClientTime)
+{
+	if (Weapon && Weapon == CurrentWeapon) Weapon->HandleShot(ShotOrigin, ShotDirection, ShotIndex, ClientTime);
+}
+
+void ATPSCharacterBase::ServerReloadWeapon_Implementation(ATPSWeapon* Weapon)
+{
+	if (Weapon && Weapon == CurrentWeapon) Weapon->StartReloadOnServer();
+}
+
+/**
  * 이동 상태와 행동 규칙
  *	- 현재 이동 상태 (공통: 공중 > 기본)
  */
@@ -185,10 +202,10 @@ void ATPSCharacterBase::UpdateWeaponReady(float DeltaSeconds)
 
 /**
  * 서버 사격 검증 상태 (서버의 Tick에서 매 프레임)
- *	- 사격 가능 구간: 사격 불가 -> 가능이 되면 시작 시각, 가능한 동안은 마지막 시각을 갱신
- *	  (처음 한 번은 이미 준비된 것으로 봄 -> 쏘는 쪽 준비 시간의 시작값 0과 같음)
+ *	- 사격 가능 시작 시각: 사격 불가 -> 가능이 되면 기록 (처음 한 번은 이미 준비된 것으로 봄 -> 쏘는 쪽 준비 시간의 시작값 0과 같음)
  *	- 조준 회전 속도: 지난 프레임과 조준 방향의 각도 차 / 시간, 부드럽게 (클라이언트 회전 정보가 프레임마다 고르게 오지 않음)
- *	- 조준 기록		: 최근 ServerAimHistoryTime초의 조준선 (발사 요청이 늦게·몰려 도착해도 쏜 순간의 조준과 비교)
+ *	- 상태 기록: 조준선(무기의 조준 시점과 같은 기준), 캐릭터 위치, 사격 가능 후 지난 시간, 조준 회전 속도
+ *	  (최근 ServerStateHistoryTime초, 원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사)
  */
 void ATPSCharacterBase::UpdateServerFireState(float DeltaSeconds)
 {
@@ -206,8 +223,6 @@ void ATPSCharacterBase::UpdateServerFireState(float DeltaSeconds)
 		ServerFireAllowedSince = Now;
 	}
 
-	if (bCanFire) ServerFireAllowedUntil = Now;
-
 	bServerCanFire = bCanFire;
 
 	// 조준 회전 속도
@@ -223,41 +238,59 @@ void ATPSCharacterBase::UpdateServerFireState(float DeltaSeconds)
 
 	LastServerAimRotation = AimRotation;
 
-	// 조준 기록 (무기의 조준 시점과 같은 기준: 카메라 위치 + 컨트롤러 회전), 오래된 것은 앞에서부터 제거
+	// 상태 기록, 오래된 것은 앞에서부터 제거
 	if (CurrentWeapon)
 	{
-		FTPSServerAimSample& Sample = ServerAimHistory.AddDefaulted_GetRef();
+		FTPSServerStateSample& Sample = ServerStateHistory.AddDefaulted_GetRef();
 
-		Sample.Time = Now;
+		Sample.Time			 = Now;
+		Sample.ActorLocation = GetActorLocation();
+		Sample.ReadyElapsed  = bCanFire ? Now - ServerFireAllowedSince : -1.f;
+		Sample.AimTurnSpeed  = ServerAimTurnSpeed;
 
 		CurrentWeapon->GetAimView(Sample.ViewLocation, Sample.ViewDirection);
+
+		ServerCameraOffset = GetControlRotation().UnrotateVector(Sample.ViewLocation - Sample.ActorLocation);
 	}
 
 	int32 ExpiredCount = 0;
 
-	while (ExpiredCount < ServerAimHistory.Num() && Now - ServerAimHistory[ExpiredCount].Time > ServerAimHistoryTime) ++ExpiredCount;
+	while (ExpiredCount < ServerStateHistory.Num() && Now - ServerStateHistory[ExpiredCount].Time > ServerStateHistoryTime) ++ExpiredCount;
 
-	if (ExpiredCount > 0) ServerAimHistory.RemoveAt(0, ExpiredCount, EAllowShrinking::No);
+	if (ExpiredCount > 0) ServerStateHistory.RemoveAt(0, ExpiredCount, EAllowShrinking::No);
 }
 
 /**
- * 최근에 쏠 수 있었는지 (서버 검증)
- *	- 마지막으로 사격 가능했던 시각이 GraceTime보다 오래전이면 아님 (달리기·공중·재장전 중 발사 요청)
- *	- 그 사격 가능 구간이 준비 시간(- GraceTime)보다 짧으면 아님 (총이 올라오기 전 발사 요청)
+ * 이동마다 상태 기록 (서버, 원격 플레이어)
+ *	- 서버는 클라이언트 이동을 처리하기 직전에 그 이동의 조준 회전을 컨트롤러에 적용 -> 이 시점의 컨트롤러 회전 = 그 이동 순간의 조준
+ *	- 카메라 컴포넌트는 프레임마다 한 번 갱신되므로, 조준 시점 = 캐릭터 위치 + 컨트롤러 회전으로 돌린 카메라 오프셋 (Tick에서 갱신)
+ *	- 사격 가능 여부는 Tick 기준 값을 그대로 사용 (시작 시각은 Tick에서 기록)
  */
-bool ATPSCharacterBase::WasWeaponReadyRecently(float GraceTime) const
+void ATPSCharacterBase::HandleServerMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity)
 {
-	const float Now		  = static_cast<float>(GetWorld()->GetTimeSeconds());
-	const float ReadyTime = CurrentWeapon ? CurrentWeapon->GetReadyTime() : 0.f;
+	if (IsLocallyControlled() || !CurrentWeapon || !bServerFireStateInitialized) return;
 
-	if (Now - ServerFireAllowedUntil > GraceTime) return false;
+	const float	   Now			   = static_cast<float>(GetWorld()->GetTimeSeconds());
+	const FRotator ControlRotation = GetControlRotation();
 
-	return ServerFireAllowedUntil - ServerFireAllowedSince >= ReadyTime - GraceTime;
+	FTPSServerStateSample& Sample = ServerStateHistory.AddDefaulted_GetRef();
+
+	Sample.Time			 = Now;
+	Sample.ActorLocation = GetActorLocation();
+	Sample.ViewDirection = ControlRotation.Vector();
+	Sample.ViewLocation  = Sample.ActorLocation + ControlRotation.RotateVector(ServerCameraOffset);
+	Sample.ReadyElapsed  = (bServerCanFire && CanFireNow()) ? Now - ServerFireAllowedSince : -1.f;
+	Sample.AimTurnSpeed  = ServerAimTurnSpeed;
 }
 
-// 서버 기준 사격 가능이 된 뒤 지난 시간 (처음부터 가능했으면 아주 큰 값)
-float ATPSCharacterBase::GetServerFireReadyElapsed() const
+/**
+ * 지금 사격 가능이 된 뒤 지난 시간 (서버 검증, -1 = 사격 불가)
+ *	- 지난 Tick에 사격 불가였으면 이번에 막 가능해진 것이므로 아직 준비 안 됨으로 봄 (시작 시각이 다음 Tick에 기록됨)
+ */
+float ATPSCharacterBase::GetServerReadyElapsed() const
 {
+	if (!bServerCanFire || !CanFireNow()) return -1.f;
+
 	return static_cast<float>(GetWorld()->GetTimeSeconds()) - ServerFireAllowedSince;
 }
 
