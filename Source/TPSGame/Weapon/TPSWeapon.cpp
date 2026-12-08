@@ -7,7 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
-#include "Kismet/GameplayStatics.h"
+#include "Weapon/TPSWeaponFXComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Weapon/TPSWeaponBallisticsSubsystem.h"
 #include "TimerManager.h"
@@ -33,6 +33,9 @@ ATPSWeapon::ATPSWeapon()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	RootComponent = Mesh;
+
+	// 사격 연출 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 복제하지 않음)
+	FXComponent = CreateDefaultSubobject<UTPSWeaponFXComponent>(TEXT("FXComponent"));
 }
 
 void ATPSWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -210,7 +213,7 @@ void ATPSWeapon::PerformLocalFire()
 
 	OwnerCharacter->PlayFireAnimation();
 
-	PlayFireEffects(ShotOrigin);
+	if (FXComponent) FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin);
 }
 
 /**
@@ -555,7 +558,7 @@ void ATPSWeapon::CancelReload()
  *	- 쏜 사람의 화면(IsLocallyControlled)은 쏠 때 이미 모두 처리했으므로 제외 (서버가 직접 조종하는 호스트·AI는 서버 화면이 쏜 사람 화면)
  *	- 화면용 총알: 서버는 판정용 총알이 이미 있으므로 서버도 제외 (방향은 서버가 정밀도까지 적용한 값)
  *	- 총구 튐·사격 애니메이션: 발 번호로 같은 튐, 꺼져 있던 Tick을 켬
- *	- 사격 연출(사격음 등): PlayFireEffects
+ *	- 사격 연출(사격음·총구 화염 등): FXComponent
  */
 void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex)
 {
@@ -571,20 +574,7 @@ void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOri
 
 	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
 
-	PlayFireEffects(ShotOrigin);
-}
-
-/**
- * 사격 연출 한 발 (쏜 사람 화면: PerformLocalFire / 다른 화면: MulticastFireEffects)
- *	- 전용 서버는 화면이 없으므로 생략 (리슨 서버 호스트는 화면이 있어 실행)
- *	- 사격음: 총구 위치에서
- *	- 추후: 총구 화염(8-6-2), 탄피(8-6-5)
- */
-void ATPSWeapon::PlayFireEffects(const FVector& ShotOrigin)
-{
-	if (GetNetMode() == NM_DedicatedServer) return;
-
-	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, ShotOrigin);
+	if (FXComponent) FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin);
 }
 
 bool ATPSWeapon::HasReserveAmmo() const

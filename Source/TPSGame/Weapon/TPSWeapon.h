@@ -9,7 +9,7 @@
 #include "TPSWeapon.generated.h"
 
 class  USkeletalMeshComponent;
-class  USoundBase;
+class  UTPSWeaponFXComponent;
 class  UTPSItemData;
 class  UTPSInventoryComponent;
 class  UTPSCharacterWeaponAnimSet;
@@ -111,6 +111,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<USkeletalMeshComponent> Mesh;
 
+	// 사격 연출 (사격음, 총구 화염 등, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UTPSWeaponFXComponent> FXComponent;
+
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FName MuzzleSocketName = TEXT("Muzzle");
@@ -153,8 +157,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Recoil", meta = (ShowOnlyInnerProperties))
 	FTPSWeaponRecoilSettings RecoilSettings;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") TObjectPtr<USoundBase> FireSound;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool				   bDrawDebugTrace = false;	// 총알 경로 디버그 표시
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool bDrawDebugTrace = false;	// 총알 경로 디버그 표시
 
 	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
 	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)
@@ -202,10 +205,6 @@ private:
 
 	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용)
 	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative);
-
-	// 사격 연출 한 발 (화면이 있는 컴퓨터만, 쏜 사람 화면은 PerformLocalFire에서 즉시 / 다른 화면은 MulticastFireEffects에서)
-	//	- 현재: 사격음 / 추후: 총구 화염(8-6-2), 탄피(8-6-5)
-	void PlayFireEffects(const FVector& ShotOrigin);
 
 	void FinishReload();
 

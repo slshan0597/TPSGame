@@ -1,0 +1,43 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "Weapon/TPSWeaponFXComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+
+UTPSWeaponFXComponent::UTPSWeaponFXComponent()
+{
+	// 매 프레임 할 일이 없음 (무기가 한 발마다 호출)
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+/**
+ * 사격 연출 한 발
+ *	- 전용 서버는 화면이 없으므로 생략 (리슨 서버 호스트는 화면이 있어 실행)
+ *	- 사격음: 총구 위치에서
+ *	- 총구 화염: 총구 소켓에 붙여 생성 (반동·애니메이션으로 총이 움직여도 따라감)
+ *	  'KeepRelativeOffset'	: 위치(0)·회전(MuzzleFlashRotation)을 소켓 기준 값으로 사용
+ *	  'AutoRelease'			: 재생이 끝나면 풀로 돌려보내 다음 발에 다시 씀 (초당 10번 생성되는 효과의 생성 비용 절약, 수명은 풀이 관리)
+ */
+void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin) const
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
+
+	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, ShotOrigin);
+
+	if (MuzzleFlashSystem && WeaponMesh)
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAttached(
+			MuzzleFlashSystem,
+			WeaponMesh,
+			MuzzleSocketName,
+			FVector::ZeroVector,
+			MuzzleFlashRotation,
+			EAttachLocation::KeepRelativeOffset,
+			false,
+			true,
+			ENCPoolMethod::AutoRelease);
+	}
+}
