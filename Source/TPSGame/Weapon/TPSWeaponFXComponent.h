@@ -44,4 +44,13 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|MuzzleFlash")
 	FRotator MuzzleFlashRotation = FRotator::ZeroRotator;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|ShellEject")
+	TObjectPtr<UNiagaraSystem> ShellEjectSystem;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|ShellEject")
+	FName ShellEjectSocketName = TEXT("Eject");
+
+private:
+	void SpawnShellEject(USkeletalMeshComponent* WeaponMesh) const;
 };

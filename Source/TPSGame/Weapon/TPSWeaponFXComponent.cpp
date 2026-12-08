@@ -6,6 +6,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
+#include "NiagaraComponent.h"
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 {
@@ -40,4 +41,31 @@ void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, 
 			true,
 			ENCPoolMethod::AutoRelease);
 	}
+
+	if (ShellEjectSystem && WeaponMesh) SpawnShellEject(WeaponMesh);
+}
+
+void UTPSWeaponFXComponent::SpawnShellEject(USkeletalMeshComponent* WeaponMesh) const
+{
+	if (!WeaponMesh->DoesSocketExist(ShellEjectSocketName)) return;
+
+	const FTransform SocketTransform = WeaponMesh->GetSocketTransform(ShellEjectSocketName);
+
+	UNiagaraComponent* ShellComponent = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+		this,
+		ShellEjectSystem,
+		SocketTransform.GetLocation(),
+		SocketTransform.Rotator(),
+		FVector::OneVector,
+		false,
+		false,
+		ENCPoolMethod::AutoRelease);
+
+	if (!ShellComponent) return;
+
+	const AActor* Weapon  = GetOwner();
+	const AActor* Shooter = Weapon ? Weapon->GetOwner() : nullptr;
+
+	ShellComponent->SetVariableVec3(TEXT("InheritVelocity"), Shooter ? Shooter->GetVelocity() : FVector::ZeroVector);
+	ShellComponent->Activate(true);
 }
