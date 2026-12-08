@@ -9,11 +9,13 @@
 class USoundBase;
 class UNiagaraSystem;
 class USkeletalMeshComponent;
+class UCameraShakeBase;
+class APlayerController;
 
 /**
  * 무기 사격 연출 (무기가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
  *	- 무기가 한 발마다 PlayFireEffects 호출: 쏜 사람 화면은 PerformLocalFire에서 즉시, 다른 화면은 MulticastFireEffects에서
- *	- 현재: 사격음, 총구 화염 / 추후: 탄피 배출, 카메라 셰이크
+ *	- 연출: 사격음, 총구 화염, 노리쇠 알림, 탄피 배출 (모든 화면) / 카메라 흔들림 (쏜 사람 화면만, PlayFireCameraShake)
  *	- 설정: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(FXComponent)를 선택해 지정
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
@@ -31,6 +33,9 @@ public:
 	 *	- ShotOrigin		: 총구 위치 (사격음 위치)
 	 */
 	void PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin) const;
+
+	// 사격 카메라 흔들림 (쏜 사람 화면만, 무기가 쏜 사람의 발사 처리에서 호출, bADS: 조준 중이면 조준 배율)
+	void PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const;
 
 protected:
 	// 사격음 (발마다 재생, 사운드 큐로 여러 소리 중 무작위)
@@ -50,6 +55,15 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|ShellEject")
 	FName ShellEjectSocketName = TEXT("Eject");
+
+	// 사격 카메라 흔들림 (화면만 흔듦, 조준 방향·판정은 그대로)
+	//	- FireCameraShake	: 흔들림 에셋 (CameraShakeBase 블루프린트, Single Instance 권장: 연사 때 쌓이지 않음)
+	//	- ScaleHip / ScaleADS	: 비조준 / 조준 배율 (조준은 어깨에 붙여 덜 흔들림)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake")
+	TSubclassOf<UCameraShakeBase> FireCameraShake;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleHip = 1.f;
+	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleADS = 0.5f;
 
 private:
 	void SpawnShellEject(USkeletalMeshComponent* WeaponMesh) const;

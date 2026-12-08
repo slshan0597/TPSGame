@@ -116,8 +116,9 @@ public:
 
 	float GetFireModeAngle(ETPSFireMode Mode) const;
 
-	// 노리쇠 (무기 애니메이션이 사용)
+	// 노리쇠·방아쇠 (무기 애니메이션이 사용)
 	float GetBoltTravel()		const { return BoltTravel; }
+	float GetTriggerPullAngle() const { return TriggerPullAngle; }
 	float GetTimeBetweenShots() const { return TimeBetweenShots; }
 
 protected:
@@ -177,7 +178,8 @@ protected:
 	 *	- 메시 축	: 총구 +Y, 위 +Z
 	 *	- Bolt		: 노리쇠, 메시 -Y(뒤)로 이동
 	 *	- Safety	: 조정간 레버, 뼈 위치(축 핀)에서 메시 X축으로 회전, +각도 = 레버 내림 (안전 -> 연사 -> 단발 순으로 커짐)
-	 *	- Magazine·Trigger 등은 추가할 때 같은 방식으로 정함
+	 *	- Trigger	: 방아쇠, 뼈 위치(축 핀)에서 메시 X축으로 회전, +각도 = 당김 (아래쪽 끝이 뒤로)
+	 *	- Magazine 등은 추가할 때 같은 방식으로 정함
 	 */
 	 // 조정간
 	 //	- FireModes			: 이 무기에 있는 모드와 레버 순서 (배열 순서 = 레버 순서, 없는 모드는 넣지 않음), 칸마다 레버 각도 (도, 메시 X축, + = 내림)
@@ -190,6 +192,9 @@ protected:
 
 	// 노리쇠 최대 후퇴 거리 (cm, 메시 -Y 방향)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation", meta = (ClampMin = "0")) float BoltTravel = 10.f;
+
+	// 방아쇠 당김 각도 (도, 메시 X축, + = 당김)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation") float TriggerPullAngle = 18.f;
 
 	// 총알 경로 디버그 표시
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool bDrawDebugTrace = false;
@@ -290,6 +295,7 @@ private:
 	 *	- 호출은 한 컴퓨터에서 하지만, 실제 실행은 서버나 다른 클라이언트에서 일어남
 	 *	- 발사·재장전 요청(클라이언트 -> 서버)은 캐릭터의 ServerFireWeapon·ServerReloadWeapon (상태 변경 요청과 같은 채널이라 순서가 보장됨)
 	 */
+
 	// 'NetMulticast'	: 서버에서 호출하면 서버 자신과 접속한 모든 클라이언트에서 실행
 	// 'Unreliable'		: 도착을 보장하지 않음, 대신 빠르고 네트워크 부담이 적음 (화면용이라 빠져도 판정에는 영향 없음)
 	UFUNCTION(NetMulticast, Unreliable)

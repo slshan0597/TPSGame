@@ -8,6 +8,9 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "NiagaraComponent.h"
+#include "Camera/CameraShakeBase.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/PlayerController.h"
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 {
@@ -34,7 +37,7 @@ void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, 
 	// 노리쇠 왕복 (무기 메시에 무기 애님 블루프린트가 있을 때만)
 	if (UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr) WeaponAnim->NotifyFired();
 
-	if (MuzzleFlashSystem && WeaponMesh)
+	if (MuzzleFlashSystem && WeaponMesh && WeaponMesh->DoesSocketExist(MuzzleSocketName))
 	{
 		UNiagaraFunctionLibrary::SpawnSystemAttached(
 			MuzzleFlashSystem,
@@ -74,4 +77,16 @@ void UTPSWeaponFXComponent::SpawnShellEject(USkeletalMeshComponent* WeaponMesh) 
 
 	ShellComponent->SetVariableVec3(TEXT("InheritVelocity"), Shooter ? Shooter->GetVelocity() : FVector::ZeroVector);
 	ShellComponent->Activate(true);
+}
+
+/**
+ * 사격 카메라 흔들림 (쏜 사람 화면만)
+ *	- 카메라 매니저가 최종 화면에만 더함 -> 조준 계산(카메라 컴포넌트 + 컨트롤러 회전)·서버 검증·크로스헤어와 무관
+ *	- 배율: 비조준 / 조준
+ */
+void UTPSWeaponFXComponent::PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const
+{
+	if (!FireCameraShake || !ShooterController || !ShooterController->PlayerCameraManager) return;
+
+	ShooterController->PlayerCameraManager->StartCameraShake(FireCameraShake, bADS ? FireCameraShakeScaleADS : FireCameraShakeScaleHip);
 }

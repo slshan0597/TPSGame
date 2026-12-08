@@ -271,7 +271,11 @@ void ATPSWeapon::PerformLocalFire()
 
 	OwnerCharacter->PlayFireAnimation();
 
-	if (FXComponent) FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin);
+	if (FXComponent)
+	{
+		FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin);
+		FXComponent->PlayFireCameraShake(GetLocalPlayerController(), IsOwnerADS());	// 쏜 사람 화면만 (AI면 컨트롤러가 없어 생략)
+	}
 }
 
 /**
