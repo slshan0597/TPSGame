@@ -7,7 +7,7 @@
 
 /**
  * 무기 전용 트레이스 채널
- * Project Settings > Engine > Collision 에서 "첫 번째"로 추가한 Trace Channel(이름: Weapon)이 ECC_GameTraceChannel1 에 해당함
+ *	- Project Settings > Engine > Collision 에서 "첫 번째"로 추가한 Trace Channel(이름: Weapon)이 ECC_GameTraceChannel1 에 해당함
  */
 #define TPS_TRACE_WEAPON ECC_GameTraceChannel1
 
@@ -27,6 +27,39 @@ enum class ETPSAmmoType : uint8
 	Rifle,
 	Pistol,
 	Shotgun
+};
+
+/**
+ * 사격 모드 (조정간)
+ *	- 무기마다 가진 모드와 레버 순서는 무기의 FireModes 배열로 정함
+ */
+UENUM(BlueprintType)
+enum class ETPSFireMode : uint8
+{
+	Safe,	// 안전
+	Semi,	// 단발
+	Burst,	// 점사 (발 수는 무기의 BurstCount)
+	Auto	// 연사
+};
+
+/**
+ * 조정간 한 칸
+ *	- Mode			: 이 칸의 사격 모드
+ *	- SelectorAngle	: 이 칸일 때 레버 회전 각도 (도, 안전 위치 기준, 메시 X축, + = 레버 내림)
+ */
+USTRUCT(BlueprintType)
+struct FTPSFireModeSetting
+{
+	GENERATED_BODY()
+
+	FTPSFireModeSetting() = default;
+	FTPSFireModeSetting(ETPSFireMode InMode, float InSelectorAngle) : Mode(InMode), SelectorAngle(InSelectorAngle) {}
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FireMode")
+	ETPSFireMode Mode = ETPSFireMode::Safe;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FireMode")
+	float SelectorAngle = 0.f;
 };
 
 /**

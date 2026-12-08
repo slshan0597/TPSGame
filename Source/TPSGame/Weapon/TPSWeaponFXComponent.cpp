@@ -2,6 +2,7 @@
 
 
 #include "Weapon/TPSWeaponFXComponent.h"
+#include "Weapon/TPSWeaponAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -21,12 +22,17 @@ UTPSWeaponFXComponent::UTPSWeaponFXComponent()
  *	- 총구 화염: 총구 소켓에 붙여 생성 (반동·애니메이션으로 총이 움직여도 따라감)
  *	  'KeepRelativeOffset'	: 위치(0)·회전(MuzzleFlashRotation)을 소켓 기준 값으로 사용
  *	  'AutoRelease'			: 재생이 끝나면 풀로 돌려보내 다음 발에 다시 씀 (초당 10번 생성되는 효과의 생성 비용 절약, 수명은 풀이 관리)
+ *	- 노리쇠: 무기 메시의 무기 애님 인스턴스에 발사 알림 (후퇴 -> 복귀)
+ *	- 탄피	: Eject 소켓 위치에 생성 (붙이지 않음, 사수 속도 전달)
  */
 void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin) const
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 
 	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, ShotOrigin);
+
+	// 노리쇠 왕복 (무기 메시에 무기 애님 블루프린트가 있을 때만)
+	if (UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr) WeaponAnim->NotifyFired();
 
 	if (MuzzleFlashSystem && WeaponMesh)
 	{

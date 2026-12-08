@@ -105,6 +105,21 @@ public:
 	// 왼손 손잡이 위치 (월드, 왼손 IK 목표, 소켓이 없으면 무기 액터 위치)
 	FTransform GetLeftHandGripTransform() const;
 
+	// 장착 / 해제 (서버 전용, 사격 모드: 장착 = 기본 모드, 해제 = 안전)
+	void OnEquipped();
+	void OnUnequipped();
+
+	// 사격 모드 (조정간)
+	//	- GetFireModeAngle	: 해당 모드의 레버 각도 (이 무기에 없는 모드면 0)
+	UFUNCTION(BlueprintPure, Category = "Weapon|FireMode")
+	ETPSFireMode GetFireMode() const { return FireMode; }
+
+	float GetFireModeAngle(ETPSFireMode Mode) const;
+
+	// 노리쇠 (무기 애니메이션이 사용)
+	float GetBoltTravel()		const { return BoltTravel; }
+	float GetTimeBetweenShots() const { return TimeBetweenShots; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -157,7 +172,27 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Recoil", meta = (ShowOnlyInnerProperties))
 	FTPSWeaponRecoilSettings RecoilSettings;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool bDrawDebugTrace = false;	// 총알 경로 디버그 표시
+	/**
+	 * 무기 리그 규칙 (모든 무기 공통, 움직임은 뼈 축이 아니라 메시 축 기준)
+	 *	- 메시 축	: 총구 +Y, 위 +Z
+	 *	- Bolt		: 노리쇠, 메시 -Y(뒤)로 이동
+	 *	- Safety	: 조정간 레버, 뼈 위치(축 핀)에서 메시 X축으로 회전, +각도 = 레버 내림 (안전 -> 연사 -> 단발 순으로 커짐)
+	 *	- Magazine·Trigger 등은 추가할 때 같은 방식으로 정함
+	 */
+	 // 조정간
+	 //	- FireModes			: 이 무기에 있는 모드와 레버 순서 (배열 순서 = 레버 순서, 없는 모드는 넣지 않음), 칸마다 레버 각도 (도, 메시 X축, + = 내림)
+	 //	- DefaultFireMode	: 장착할 때 모드 (목록에 없으면 안전이 아닌 첫 모드)
+	 //	- BurstCount		: 점사 발 수 (점사가 있는 무기만 사용)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FireMode") TArray<FTPSFireModeSetting> FireModes;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FireMode") ETPSFireMode				  DefaultFireMode = ETPSFireMode::Auto;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FireMode", meta = (ClampMin = "2", ClampMax = "3")) int32 BurstCount = 3;
+
+	// 노리쇠 최대 후퇴 거리 (cm, 메시 -Y 방향)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation", meta = (ClampMin = "0")) float BoltTravel = 10.f;
+
+	// 총알 경로 디버그 표시
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool bDrawDebugTrace = false;
 
 	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
 	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)
@@ -260,9 +295,13 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex);
 
-	UPROPERTY(Replicated) int32 CurrentAmmo = 0;
-	UPROPERTY(Replicated) bool  bReloading  = false;
-	UPROPERTY(Replicated) int32 ShotSeed	= 0;	// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
+	UPROPERTY(Replicated) int32		   CurrentAmmo = 0;
+	UPROPERTY(Replicated) bool		   bReloading  = false;
+	UPROPERTY(Replicated) int32		   ShotSeed    = 0;						// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
+	UPROPERTY(Replicated) ETPSFireMode FireMode    = ETPSFireMode::Safe;	// 현재 사격 모드 (서버가 정함, 모두에게 복제 -> 레버 각도, 생성 직후·바닥은 안전)
+
+	// 이 무기에 있는 모드인지
+	bool HasFireMode(ETPSFireMode Mode) const;
 
 	int32 LocalShotIndex	  = 0;		// 쏜 발 수 (다음 발 번호, 쏜 사람 쪽)
 	int32 LastServerShotIndex = -1;		// 서버가 마지막으로 받은 발 번호 (같은 요청 반복·조작 차단)

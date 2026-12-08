@@ -36,6 +36,14 @@ ATPSWeapon::ATPSWeapon()
 
 	// 사격 연출 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 복제하지 않음)
 	FXComponent = CreateDefaultSubobject<UTPSWeaponFXComponent>(TEXT("FXComponent"));
+
+	// 조정간 기본값 (AK 계열: 안전 -> 연사 -> 단발, 무기 BP에서 무기별로 수정)
+	FireModes =
+	{
+		FTPSFireModeSetting(ETPSFireMode::Safe, 0.f),
+		FTPSFireModeSetting(ETPSFireMode::Auto, 12.f),
+		FTPSFireModeSetting(ETPSFireMode::Semi, 24.f)
+	};
 }
 
 void ATPSWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -45,6 +53,7 @@ void ATPSWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 	DOREPLIFETIME_CONDITION(ATPSWeapon, CurrentAmmo, COND_OwnerOnly);	// 탄창 수는 본인에게만 보냄
 	DOREPLIFETIME(ATPSWeapon, bReloading);								// 재장전 중은 모두에게 보냄
 	DOREPLIFETIME_CONDITION(ATPSWeapon, ShotSeed, COND_InitialOnly);	// 사격 시드는 처음 한 번만
+	DOREPLIFETIME(ATPSWeapon, FireMode);								// 사격 모드는 모두에게 보냄 (레버 각도)
 }
 
 void ATPSWeapon::BeginPlay()
@@ -83,6 +92,55 @@ void ATPSWeapon::SetOwner(AActor* NewOwner)
 void ATPSWeapon::SetCurrentAmmo(int32 NewAmmo)
 {
 	if (HasAuthority()) CurrentAmmo = FMath::Clamp(NewAmmo, 0, MagazineSize);
+}
+
+/**
+ * 장착 (서버): 기본 사격 모드로
+ *	- 기본 모드가 이 무기에 없으면 안전이 아닌 첫 모드, 그것도 없으면 안전
+ */
+void ATPSWeapon::OnEquipped()
+{
+	if (!HasAuthority()) return;
+
+	if (HasFireMode(DefaultFireMode))
+	{
+		FireMode = DefaultFireMode;
+
+		return;
+	}
+
+	for (const FTPSFireModeSetting& Setting : FireModes)
+	{
+		if (Setting.Mode != ETPSFireMode::Safe)
+		{
+			FireMode = Setting.Mode;
+
+			return;
+		}
+	}
+
+	FireMode = ETPSFireMode::Safe;
+}
+
+// 해제 (서버): 안전으로 (등에 맨 무기, 바닥의 무기)
+void ATPSWeapon::OnUnequipped()
+{
+	if (HasAuthority()) FireMode = ETPSFireMode::Safe;
+}
+
+float ATPSWeapon::GetFireModeAngle(ETPSFireMode Mode) const
+{
+	for (const FTPSFireModeSetting& Setting : FireModes)
+	{
+		if (Setting.Mode == Mode) return Setting.SelectorAngle;
+	}
+
+	return 0.f;
+}
+
+bool ATPSWeapon::HasFireMode(ETPSFireMode Mode) const
+{
+	return FireModes.ContainsByPredicate([Mode](const FTPSFireModeSetting& Setting) { return Setting.Mode == Mode; });
 }
 
 /**

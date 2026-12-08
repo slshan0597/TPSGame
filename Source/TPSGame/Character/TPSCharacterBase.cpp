@@ -136,6 +136,8 @@ ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> Weapo
 		Weapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, WeaponSocketName);
 
 		CurrentWeapon = Weapon;
+
+		Weapon->OnEquipped();	// 사격 모드를 기본 모드로
 	}
 
 	return Weapon;
