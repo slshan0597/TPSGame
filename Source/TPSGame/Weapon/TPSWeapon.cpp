@@ -173,7 +173,7 @@ void ATPSWeapon::Tick(float DeltaSeconds)
  *	  (서버(리슨 서버 호스트, AI)는 판정용 총알이 화면에도 보이므로 생략)
  *	- 서버에는 흩뜨리기 전 총신 방향을 보내고(검증용), 화면용 총알은 서버와 같은 발 번호로 흩뜨림
  *	- 반동: 플레이어는 총구 튐 + 조준 이동, AI는 총구 튐만 (다른 화면은 MulticastFireEffects)
- *	- 사격 애니메이션도 내 화면에서 바로
+ *	- 사격 애니메이션·연출(사격음 등)도 내 화면에서 바로 (서버 응답을 기다리면 지연만큼 늦고, 멀티캐스트가 빠지면 내 총소리도 빠짐)
  */
 void ATPSWeapon::PerformLocalFire()
 {
@@ -209,6 +209,8 @@ void ATPSWeapon::PerformLocalFire()
 	}
 
 	OwnerCharacter->PlayFireAnimation();
+
+	PlayFireEffects(ShotOrigin);
 }
 
 /**
@@ -550,26 +552,37 @@ void ATPSWeapon::CancelReload()
 
 /**
  * 사격 연출 (서버 + 모든 클라이언트)
- *	- 쏜 사람의 화면(IsLocallyControlled)은 쏠 때 이미 처리했으므로 제외
+ *	- 쏜 사람의 화면(IsLocallyControlled)은 쏠 때 이미 모두 처리했으므로 제외 (서버가 직접 조종하는 호스트·AI는 서버 화면이 쏜 사람 화면)
  *	- 화면용 총알: 서버는 판정용 총알이 이미 있으므로 서버도 제외 (방향은 서버가 정밀도까지 적용한 값)
- *	- 총구 튐·사격 애니메이션: 쏜 사람 화면 외 모두 (리슨 서버 호스트 화면 포함, 발 번호로 같은 튐, 꺼져 있던 Tick을 켬)
- *	- 사격음: 모든 화면
+ *	- 총구 튐·사격 애니메이션: 발 번호로 같은 튐, 꺼져 있던 Tick을 켬
+ *	- 사격 연출(사격음 등): PlayFireEffects
  */
 void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex)
 {
-	const APawn* OwnerPawn		= GetOwnerPawn();
-	const bool	 bShooterScreen = OwnerPawn && OwnerPawn->IsLocallyControlled();
+	const APawn* OwnerPawn = GetOwnerPawn();
 
-	if (!HasAuthority() && !bShooterScreen) SpawnBullet(ShotOrigin, ShotDirection, false);
+	if (OwnerPawn && OwnerPawn->IsLocallyControlled()) return;
 
-	if (!bShooterScreen)
-	{
-		Recoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilScale(), ShotSeed, ShotIndex);
+	if (!HasAuthority()) SpawnBullet(ShotOrigin, ShotDirection, false);
 
-		SetActorTickEnabled(true);
+	Recoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilScale(), ShotSeed, ShotIndex);
 
-		if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
-	}
+	SetActorTickEnabled(true);
+
+	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
+
+	PlayFireEffects(ShotOrigin);
+}
+
+/**
+ * 사격 연출 한 발 (쏜 사람 화면: PerformLocalFire / 다른 화면: MulticastFireEffects)
+ *	- 전용 서버는 화면이 없으므로 생략 (리슨 서버 호스트는 화면이 있어 실행)
+ *	- 사격음: 총구 위치에서
+ *	- 추후: 총구 화염(8-6-2), 탄피(8-6-5)
+ */
+void ATPSWeapon::PlayFireEffects(const FVector& ShotOrigin)
+{
+	if (GetNetMode() == NM_DedicatedServer) return;
 
 	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, ShotOrigin);
 }

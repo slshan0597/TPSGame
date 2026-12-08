@@ -203,6 +203,10 @@ private:
 	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용)
 	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative);
 
+	// 사격 연출 한 발 (화면이 있는 컴퓨터만, 쏜 사람 화면은 PerformLocalFire에서 즉시 / 다른 화면은 MulticastFireEffects에서)
+	//	- 현재: 사격음 / 추후: 총구 화염(8-6-2), 탄피(8-6-5)
+	void PlayFireEffects(const FVector& ShotOrigin);
+
 	void FinishReload();
 
 	UTPSInventoryComponent* GetOwnerInventory()  const;

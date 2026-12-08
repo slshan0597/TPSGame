@@ -20,9 +20,10 @@ public class TPSGame : ModuleRules
 			"UMG",
 			"Slate",
 			"NavigationSystem",
-			"GameplayTasks",
-			"AnimGraphRuntime"
-		});
+            "GameplayTasks",
+            "AnimGraphRuntime",
+            "Niagara"
+        });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
 
