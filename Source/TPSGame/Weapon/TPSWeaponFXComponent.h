@@ -40,6 +40,9 @@ public:
 	// 이 발의 예광탄 (발 번호가 주기에 맞으면 시스템, 아니면 nullptr, 모든 화면에서 같은 발 번호 -> 같은 결과)
 	UNiagaraSystem* GetTracerSystem(int32 ShotIndex) const;
 
+	// 궤적 (쏜 사람 화면의 모든 발, 쏜 사람인지는 무기가 판단)
+	UNiagaraSystem* GetTrailSystem() const;
+
 protected:
 	// 사격음 (발마다 재생, 사운드 큐로 여러 소리 중 무작위)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
@@ -68,11 +71,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleHip = 1.f;
 	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleADS = 0.5f;
 
-	// 예광탄 (탄도를 따라가는 빛 꼬리)
-	//	- TracerSystem		: 예광탄 시스템 (위치가 움직이면 꼬리를 남기는 시스템, 탄도 서브시스템이 매 프레임 옮김)
-	//	- TracerInterval	: N발마다 (발 번호 % N == 0, 첫 발 포함, 0 = 예광탄 없음)
+	// 예광탄·궤적 (탄도를 따라가는 꼬리, 위치가 움직이면 꼬리를 남기는 시스템, 탄도 서브시스템이 매 프레임 옮김)
+	//	- TracerSystem		: 예광탄 (빛나는 줄, 모든 화면, 주기에 맞는 발만)
+	//	- TrailSystem		: 궤적 (희미한 줄, 쏜 사람 화면만, 모든 발)
+	//	- TracerInterval	: N발마다 예광탄 (발 번호 % N == 0, 첫 발 포함, 0 = 예광탄 없음)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Tracer")
 	TObjectPtr<UNiagaraSystem> TracerSystem;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Tracer")
+	TObjectPtr<UNiagaraSystem> TrailSystem;
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Tracer", meta = (ClampMin = "0")) int32 TracerInterval = 3;
 

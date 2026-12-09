@@ -908,6 +908,7 @@ APlayerController* ATPSWeapon::GetLocalPlayerController() const
  *	- 초기 속도 = 방향 x 총구 속도
  *	- bAuthoritative: 서버 판정용(데미지) / 화면용(데미지 없음)
  *	- 예광탄: 이 컴퓨터 화면에 보이는 총알만 (클라이언트 = 화면용, 서버 = 판정용, 데디케이티드 서버 = 없음), 발 번호로 주기 판단
+ *	- 궤적	: 쏜 사람 화면만 (이 컴퓨터가 조종하는 플레이어의 총알, AI·다른 사람 제외), 모든 발
  */
 void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex)
 {
@@ -928,7 +929,12 @@ void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bo
 	Params.bDealDamage			= bAuthoritative;
 	Params.bDrawDebug			= bDrawDebugTrace;
 
-	if (FXComponent && GetNetMode() != NM_DedicatedServer) Params.TracerSystem = FXComponent->GetTracerSystem(ShotIndex);
+	if (FXComponent && GetNetMode() != NM_DedicatedServer)
+	{
+		Params.TracerSystem = FXComponent->GetTracerSystem(ShotIndex);
+
+		if (GetLocalPlayerController()) Params.TrailSystem = FXComponent->GetTrailSystem();
+	}
 
 	Ballistics->FireBullet(Origin, Direction * MuzzleVelocity, Params);
 }

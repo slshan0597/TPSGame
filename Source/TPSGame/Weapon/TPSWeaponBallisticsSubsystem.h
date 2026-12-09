@@ -27,7 +27,8 @@ struct FTPSWeaponBulletParams
 	bool  bDealDamage	   = false;	// 서버 판정용 총알만 true (클라이언트 화면용은 데미지 없음)
 	bool  bDrawDebug	   = false;	// 경로 디버그 표시
 
-	TWeakObjectPtr<UNiagaraSystem> TracerSystem;	// 예광탄 (이 컴퓨터 화면에 보이는 총알만, 비어 있으면 일반탄)
+	TWeakObjectPtr<UNiagaraSystem> TracerSystem;	// 예광탄 (모든 화면, 주기에 맞는 발만, 비어 있으면 없음)
+	TWeakObjectPtr<UNiagaraSystem> TrailSystem;		// 궤적 (쏜 사람 화면만, 비어 있으면 없음)
 };
 
 /**
@@ -57,6 +58,7 @@ private:
 		float							  Age	   = 0.f;
 		FTPSWeaponBulletParams			  Params;
 		TWeakObjectPtr<UNiagaraComponent> Tracer;	// 예광탄 (총알 위치를 따라감)
+		TWeakObjectPtr<UNiagaraComponent> Trail;	// 궤적 (총알 위치를 따라감)
 	};
 
 	struct FTPSBulletHit
@@ -78,10 +80,13 @@ private:
 	// 명중 처리 (판정용 총알만 데미지)
 	void ApplyHit(const FTPSBulletHit& BulletHit) const;
 
-	// 예광탄 끝내기 (다음 Tick에 끝 위치로 옮기고, 그다음 Tick에 끔 -> 마지막 구간까지 그려짐)
+	// 예광탄·궤적 컴포넌트 생성 (총구, 진행 방향, 풀링, 시스템이 없으면 nullptr)
+	UNiagaraComponent* SpawnTrailComponent(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const;
+
+	// 예광탄·궤적 끝내기 (다음 Tick에 끝 위치로 옮기고, 그다음 Tick에 끔 -> 마지막 구간까지 그려짐)
 	void StopTracer(FTPSBullet& Bullet, const FVector& EndLocation);
 
 	TArray<FTPSBullet>						  Bullets;
-	TArray<FTPSTracerStop>					  StoppingTracers;	// 이번 프레임에 끝난 예광탄 (다음 Tick에서 끝 위치로 옮김)
-	TArray<TWeakObjectPtr<UNiagaraComponent>> EndingTracers;	// 끝 위치로 옮긴 예광탄 (다음 Tick에서 끔)
+	TArray<FTPSTracerStop>					  StoppingTracers;	// 이번 프레임에 끝난 예광탄·궤적 (다음 Tick에서 끝 위치로 옮김)
+	TArray<TWeakObjectPtr<UNiagaraComponent>> EndingTracers;	// 끝 위치로 옮긴 예광탄·궤적 (다음 Tick에서 끔)
 };

@@ -21,25 +21,30 @@ void UTPSWeaponBallisticsSubsystem::FireBullet(const FVector& Origin, const FVec
 	Bullet.Velocity = Velocity;
 	Bullet.Params   = Params;
 
-	// 예광탄: 총구에서 생성, 이후 Tick에서 한 프레임 늦게 총알 위치를 따라감 (끄면 꼬리가 사라진 뒤 풀로 반환)
-	if (UNiagaraSystem* TracerSystem = Params.TracerSystem.Get())
-	{
-		Bullet.Tracer = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
-			this,
-			TracerSystem,
-			Origin,
-			Velocity.Rotation(),
-			FVector::OneVector,
-			false,
-			true,
-			ENCPoolMethod::AutoRelease);
-	}
+	// 예광탄·궤적: 총구에서 생성, 이후 Tick에서 한 프레임 늦게 총알 위치를 따라감 (끄면 꼬리가 사라진 뒤 풀로 반환)
+	Bullet.Tracer = SpawnTrailComponent(Params.TracerSystem.Get(), Origin, Velocity);
+	Bullet.Trail  = SpawnTrailComponent(Params.TrailSystem.Get(),  Origin, Velocity);
+}
+
+UNiagaraComponent* UTPSWeaponBallisticsSubsystem::SpawnTrailComponent(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const
+{
+	if (!System) return nullptr;
+
+	return UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+		this,
+		System,
+		Origin,
+		Velocity.Rotation(),
+		FVector::OneVector,
+		false,
+		true,
+		ENCPoolMethod::AutoRelease);
 }
 
 /**
  * 모든 총알 이동
- *	- 예광탄은 총알보다 한 프레임 늦게 따라감 (생성된 프레임에는 총구에 두어, 총구 -> 첫 위치 구간도 그려지게)
- *	- 예광탄 순서: 지난 프레임에 끝 위치로 옮긴 것 끄기 -> 지난 프레임에 끝난 것을 끝 위치로 옮기기 -> 날아가는 것을 이동 전 위치로 옮기기
+ *	- 예광탄·궤적은 총알보다 한 프레임 늦게 따라감 (생성된 프레임에는 총구에 두어, 총구 -> 첫 위치 구간도 그려지게)
+ *	- 예광탄·궤적 순서: 지난 프레임에 끝 위치로 옮긴 것 끄기 -> 지난 프레임에 끝난 것을 끝 위치로 옮기기 -> 날아가는 것을 이동 전 위치로 옮기기
  *	- 뒤에서부터 돌며 끝난 총알을 제거 ('RemoveAtSwap': 순서와 상관없이 마지막 원소와 바꿔 빠르게 제거)
  *	- 명중 처리(데미지)는 이동이 모두 끝난 뒤 (데미지로 다른 일이 일어나도 총알 목록이 바뀌는 중이 아니게)
  */
@@ -47,7 +52,7 @@ void UTPSWeaponBallisticsSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	// 지난 프레임에 끝 위치로 옮긴 예광탄 끄기 (마지막 구간이 그려진 뒤)
+	// 지난 프레임에 끝 위치로 옮긴 예광탄·궤적 끄기 (마지막 구간이 그려진 뒤)
 	for (const TWeakObjectPtr<UNiagaraComponent>& Tracer : EndingTracers)
 	{
 		if (UNiagaraComponent* Component = Tracer.Get()) Component->Deactivate();
@@ -55,7 +60,7 @@ void UTPSWeaponBallisticsSubsystem::Tick(float DeltaTime)
 
 	EndingTracers.Reset();
 
-	// 지난 프레임에 끝난 예광탄을 끝 위치로 옮기기 (다음 Tick에서 끔)
+	// 지난 프레임에 끝난 예광탄·궤적을 끝 위치로 옮기기 (다음 Tick에서 끔)
 	for (const FTPSTracerStop& Stop : StoppingTracers)
 	{
 		if (UNiagaraComponent* Component = Stop.Tracer.Get())
@@ -74,10 +79,10 @@ void UTPSWeaponBallisticsSubsystem::Tick(float DeltaTime)
 		FTPSBullet& Bullet = Bullets[i];
 		FHitResult	Hit;
 
-		// 예광탄을 이동 전 위치로 (생성된 프레임에는 총구 그대로)
-		if (UNiagaraComponent* Tracer = Bullet.Tracer.Get())
+		// 예광탄·궤적을 이동 전 위치로 (생성된 프레임에는 총구 그대로)
+		for (const TWeakObjectPtr<UNiagaraComponent>& Handle : { Bullet.Tracer, Bullet.Trail })
 		{
-			Tracer->SetWorldLocationAndRotation(Bullet.Location, Bullet.Velocity.Rotation());
+			if (UNiagaraComponent* Component = Handle.Get()) Component->SetWorldLocationAndRotation(Bullet.Location, Bullet.Velocity.Rotation());
 		}
 
 		if (StepBullet(Bullet, DeltaTime, Hit))
@@ -172,13 +177,16 @@ void UTPSWeaponBallisticsSubsystem::ApplyHit(const FTPSBulletHit& BulletHit) con
 }
 
 /**
- * 예광탄 끝내기 (명중 = 탄착점, 수명 끝 = 마지막 위치)
+ * 예광탄·궤적 끝내기 (명중 = 탄착점, 수명 끝 = 마지막 위치)
  *	- 다음 Tick에서 끝 위치로 옮겨 마지막 구간을 그리게 하고, 그다음 Tick에서 끔
  *	- 끈 뒤에는 남은 꼬리가 사라지면 시스템이 끝나고 풀로 반환 (AutoRelease)
  */
 void UTPSWeaponBallisticsSubsystem::StopTracer(FTPSBullet& Bullet, const FVector& EndLocation)
 {
-	if (Bullet.Tracer.IsValid()) StoppingTracers.Add({ Bullet.Tracer, EndLocation });
+	for (TWeakObjectPtr<UNiagaraComponent>* Handle : { &Bullet.Tracer, &Bullet.Trail })
+	{
+		if (Handle->IsValid()) StoppingTracers.Add({ *Handle, EndLocation });
 
-	Bullet.Tracer.Reset();
+		Handle->Reset();
+	}
 }

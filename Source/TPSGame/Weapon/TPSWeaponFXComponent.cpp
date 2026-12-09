@@ -97,3 +97,8 @@ UNiagaraSystem* UTPSWeaponFXComponent::GetTracerSystem(int32 ShotIndex) const
 
 	return ShotIndex % TracerInterval == 0 ? TracerSystem.Get() : nullptr;
 }
+
+UNiagaraSystem* UTPSWeaponFXComponent::GetTrailSystem() const
+{
+	return TrailSystem.Get();
+}
