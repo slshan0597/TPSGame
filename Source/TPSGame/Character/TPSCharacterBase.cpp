@@ -18,10 +18,12 @@ ATPSCharacterBase::ATPSCharacterBase()
 
 	HealthComponent = CreateDefaultSubobject<UTPSHealthComponent>(TEXT("HealthComponent"));
 
-	// 총알 판정은 캡슐로만 받음
-	// 메시는 무시해서 한 발이 두번 맞는 상황을 방지
-	GetCapsuleComponent()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Block);
-	GetMesh()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Ignore);
+	// 총알 판정은 메시의 피직스 에셋(부위별 바디)으로 받음
+	//	- 캡슐은 무시: 몸을 감싼 캡슐이 먼저 맞으면 팔·다리 사이 빈 곳도 명중이 됨
+	//	- 맞은 바디의 피지컬 머티리얼(PM_Flesh) -> 피탄 효과, 뼈 이름(Hit.BoneName) -> 이후 부위별 데미지
+	//	- 사망하면 HandleDeath에서 메시도 무시 (시체가 총알을 막지 않음)
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Ignore);
+	GetMesh()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Block);
 
 	// 이동 상태별 기본 규칙
 	//	- Default	: 모두 허용 (구조체 기본값)
@@ -39,6 +41,11 @@ ATPSCharacterBase::ATPSCharacterBase()
 void ATPSCharacterBase::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 서버: 화면에 안 보여도 메시 뼈를 매 프레임 갱신
+	//	- 총알 판정 = 피직스 에셋 바디라서 바디가 애니메이션 자세를 따라가야 함 (데디케이티드 서버는 아무것도 그리지 않음)
+	//	- 클라이언트는 BP 값(Always Tick Pose) 유지: 안 보이는 캐릭터의 뼈 갱신 비용 절약, 화면용 총알은 판정 없음
+	if (HasAuthority()) GetMesh()->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
 
 	// 체력 컴포넌트의 사망 알림('OnDeath')에 이 캐릭터의 'HandleDeath' 함수를 연결, 체력이 0이 되면 자동으로 연결된 함수가 호출됨
 	// 조건 없이 서버와 모든 클라이언트에 연결, 래그돌은 모든 화면에서 보여야 하기 때문
