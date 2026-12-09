@@ -51,6 +51,12 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;	// 조준(ADS) 단계
 
+	// 오른손 검지 (ABP가 검지 뼈만 섞음)
+	//	- TriggerFingerAlpha	: 검지를 블렌드 결과로 덮어쓰는 가중치 (사격 중 또는 조준 중 1, 비조준 대기 0 = 원래 자세)
+	//	- TriggerFingerCurl		: 굽힘 정도 (0 = 편 검지(Idle), 1 = 방아쇠에 건 검지(ADSPose)), 조준 대기는 1 - ADSFingerExtend
+	UPROPERTY(BlueprintReadOnly, Category = "Fire") float TriggerFingerAlpha = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Fire") float TriggerFingerCurl  = 0.f;
+
 	// 애니메이션 세트 (ABP 노드의 애니메이션 핀이 읽음, 현재 무기의 세트 또는 기본 세트)
 	UPROPERTY(BlueprintReadOnly, Category = "Animation") TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
 
@@ -72,6 +78,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") FName FireSlotName	   = TEXT("UpperBodyAdditive");	// 마네킹 ABP의 상체 Additive 슬롯 이름
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendInTime  = 0.05f;						// 섞여 들어가는 시간 (연사 중 다시 재생될 때도)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendOutTime = 0.1f;						// 끝날 때 빠지는 시간
+
+	// 방아쇠 검지 (비조준 대기 자세는 검지를 펴 둠, 쏘는 동안만 방아쇠에 검)
+	//	- HoldTime	: 마지막 발 뒤 방아쇠에 걸어 두는 시간 (초)
+	//	- InSpeed	: 방아쇠로 가는 빠르기 (쏘는 순간 바로 걸리게 빠르게)
+	//	- OutSpeed	: 다시 펴는 빠르기
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire", meta = (ClampMin = "0")) float TriggerFingerHoldTime = 0.2f;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire", meta = (ClampMin = "0")) float TriggerFingerInSpeed  = 20.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire", meta = (ClampMin = "0")) float TriggerFingerOutSpeed = 10.f;
+
+	// 조준 중 쏘지 않을 때 검지를 펴는 비율 (비조준 대기의 편 검지 = 1, 0 = 방아쇠에 건 채)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire", meta = (ClampMin = "0", ClampMax = "1")) float ADSFingerExtend = 0.5f;
 
 	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
@@ -109,9 +126,14 @@ private:
 	// 조준 자세 가중치 갱신
 	void UpdateADSAlpha(float DeltaSeconds);
 
-	float LastActorYaw			   = 0.f;	// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
-	float PreviousRemainingTurnYaw = 0.f;	// 이전 프레임의 남은 회전량 (회전 애니메이션이 이번 프레임에 돈 각도 계산용, 회전 중이 아니면 0)
-	float CurrentTurnYawWeight	   = 0.f;	// 이번 프레임 회전 애니메이션 가중치 (0이면 회전 구간이 아님 -> 제자리 회전 시작·재시작 가능)
+	// 방아쇠 검지 가중치 갱신
+	void UpdateTriggerFinger(float DeltaSeconds);
+
+	float TimeSinceLastFire		   = 1000.f;	// 마지막 사격 애니메이션 뒤 지난 시간 (PlayFireAnimation에서 0, 처음에는 쏘지 않은 상태)
+	float FireFingerAlpha		   = 0.f;		// 사격으로 방아쇠에 거는 정도 (사격 직후 1, 유지 시간 뒤 0)
+	float LastActorYaw			   = 0.f;		// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
+	float PreviousRemainingTurnYaw = 0.f;		// 이전 프레임의 남은 회전량 (회전 애니메이션이 이번 프레임에 돈 각도 계산용, 회전 중이 아니면 0)
+	float CurrentTurnYawWeight	   = 0.f;		// 이번 프레임 회전 애니메이션 가중치 (0이면 회전 구간이 아님 -> 제자리 회전 시작·재시작 가능)
 
 	// 부드러운 조준
 	FRotator SmoothedAimRotation   = FRotator::ZeroRotator;	// 카메라 방향을 부드럽게 따라가는 조준 방향

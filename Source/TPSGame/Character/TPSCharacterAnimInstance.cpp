@@ -38,6 +38,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateJump();
 	UpdateRootYawOffset(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
+	UpdateTriggerFinger(DeltaSeconds);
 	UpdateAim(DeltaSeconds);
 }
 
@@ -321,13 +322,35 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 }
 
 /**
+ * 방아쇠 검지
+ *	- 사격: 사격 직후 ~ 마지막 발 뒤 TriggerFingerHoldTime 동안 1 (빠르게), 그 뒤 0 (천천히)
+ *	- 덮어쓰는 가중치 = max(사격, 조준) -> 비조준 대기는 0 (원래 자세 그대로)
+ *	- 굽힘 = max(사격, 조준 x (1 - ADSFingerExtend)) -> 조준 대기는 검지를 비조준의 ADSFingerExtend만큼 폄, 쏘면 방아쇠
+ *	- 사격 애니메이션은 Additive라 검지 변화량이 0 (원본이 처음부터 굽은 상태) -> 쏠 때 검지를 따로 가져가야 함
+ *	- UpdateADSAlpha 다음에 호출 (이번 프레임 조준 가중치 사용)
+ */
+void UTPSCharacterAnimInstance::UpdateTriggerFinger(float DeltaSeconds)
+{
+	TimeSinceLastFire += DeltaSeconds;
+
+	const bool bOnTrigger = TimeSinceLastFire < TriggerFingerHoldTime;
+
+	FireFingerAlpha    = FMath::FInterpTo(FireFingerAlpha, bOnTrigger ? 1.f : 0.f, DeltaSeconds, bOnTrigger ? TriggerFingerInSpeed : TriggerFingerOutSpeed);
+	TriggerFingerAlpha = FMath::Max(FireFingerAlpha, ADSAlpha);
+	TriggerFingerCurl  = FMath::Max(FireFingerAlpha, ADSAlpha * (1.f - ADSFingerExtend));
+}
+
+/**
  * 사격 애니메이션
  *	- 애니메이션 세트의 Fire(Additive)를 상체 Additive 슬롯에 몽타주로 재생
  *	- 연사 중에는 한 발마다 처음부터 다시 재생 (이전 재생은 FireBlendInTime 동안 빠짐)
  *	- 'PlaySlotAnimationAsDynamicMontage'	: 애니메이션 시퀀스를 몽타주 에셋 없이 슬롯에 바로 재생
+ *	- 방아쇠 검지: 애니메이션이 없어도 사격 시각은 기록 (모든 화면에서 발마다 호출되므로 다른 화면도 같게 보임)
  */
 void UTPSCharacterAnimInstance::PlayFireAnimation()
 {
+	TimeSinceLastFire = 0.f;
+
 	if (!AnimSet || !AnimSet->Fire) return;
 
 	PlaySlotAnimationAsDynamicMontage(AnimSet->Fire.Get(), FireSlotName, FireBlendInTime, FireBlendOutTime);
