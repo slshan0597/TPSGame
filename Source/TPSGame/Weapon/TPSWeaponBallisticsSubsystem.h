@@ -8,6 +8,8 @@
 #include "TPSWeaponBallisticsSubsystem.generated.h"
 
 class AController;
+class UNiagaraSystem;
+class UNiagaraComponent;
 
 /**
  * 총알 설정 (발사하는 무기가 채워서 넘김)
@@ -18,12 +20,14 @@ struct FTPSWeaponBulletParams
 	TWeakObjectPtr<AActor>		Weapon;						// 데미지를 준 물체
 	TWeakObjectPtr<AController> InstigatorController;		// 쏜 사람 (킬 수 집계, AI 반격 판단)
 
-	bool  bShooterIsPlayer = false;		// AI끼리 피해를 주지 않기 위한 판단
+	bool  bShooterIsPlayer = false;	// AI끼리 피해를 주지 않기 위한 판단
 	float Damage		   = 0.f;
-	float DragCoefficient  = 0.f;		// 공기저항 계수 (1/cm)
-	float MaxLifetime	   = 3.f;		// 이 시간이 지나면 제거 (초)
-	bool  bDealDamage	   = false;		// 서버 판정용 총알만 true (클라이언트 화면용은 데미지 없음)
-	bool  bDrawDebug	   = false;		// 경로 디버그 표시
+	float DragCoefficient  = 0.f;	// 공기저항 계수 (1/cm)
+	float MaxLifetime	   = 3.f;	// 이 시간이 지나면 제거 (초)
+	bool  bDealDamage	   = false;	// 서버 판정용 총알만 true (클라이언트 화면용은 데미지 없음)
+	bool  bDrawDebug	   = false;	// 경로 디버그 표시
+
+	TWeakObjectPtr<UNiagaraSystem> TracerSystem;	// 예광탄 (이 컴퓨터 화면에 보이는 총알만, 비어 있으면 일반탄)
 };
 
 /**
@@ -48,10 +52,11 @@ public:
 private:
 	struct FTPSBullet
 	{
-		FVector				   Location = FVector::ZeroVector;
-		FVector				   Velocity = FVector::ZeroVector;
-		float				   Age		= 0.f;
-		FTPSWeaponBulletParams Params;
+		FVector							  Location = FVector::ZeroVector;
+		FVector							  Velocity = FVector::ZeroVector;
+		float							  Age	   = 0.f;
+		FTPSWeaponBulletParams			  Params;
+		TWeakObjectPtr<UNiagaraComponent> Tracer;	// 예광탄 (총알 위치를 따라감)
 	};
 
 	struct FTPSBulletHit
@@ -61,11 +66,22 @@ private:
 		FVector				   Direction = FVector::ZeroVector;
 	};
 
+	struct FTPSTracerStop
+	{
+		TWeakObjectPtr<UNiagaraComponent> Tracer;
+		FVector							  Location = FVector::ZeroVector;	// 끝 위치 (탄착점 또는 마지막 위치)
+	};
+
 	// 한 총알을 이번 프레임만큼 이동 (명중하면 OutHit을 채우고 true, 계속 날아가면 false)
 	bool StepBullet(FTPSBullet& Bullet, float DeltaTime, FHitResult& OutHit) const;
 
 	// 명중 처리 (판정용 총알만 데미지)
 	void ApplyHit(const FTPSBulletHit& BulletHit) const;
 
-	TArray<FTPSBullet> Bullets;
+	// 예광탄 끝내기 (다음 Tick에 끝 위치로 옮기고, 그다음 Tick에 끔 -> 마지막 구간까지 그려짐)
+	void StopTracer(FTPSBullet& Bullet, const FVector& EndLocation);
+
+	TArray<FTPSBullet>						  Bullets;
+	TArray<FTPSTracerStop>					  StoppingTracers;	// 이번 프레임에 끝난 예광탄 (다음 Tick에서 끝 위치로 옮김)
+	TArray<TWeakObjectPtr<UNiagaraComponent>> EndingTracers;	// 끝 위치로 옮긴 예광탄 (다음 Tick에서 끔)
 };

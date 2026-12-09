@@ -15,6 +15,7 @@
 #include "Camera/CameraComponent.h"
 #include "Character/TPSPlayerCharacter.h"
 #include "GameFramework/PlayerController.h"
+#include "NiagaraSystem.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -258,7 +259,7 @@ void ATPSWeapon::PerformLocalFire()
 
 	OwnerCharacter->ServerFireWeapon(this, ShotOrigin, ShotDirection, ShotIndex, LastLocalFireTime);
 
-	if (!HasAuthority()) SpawnBullet(ShotOrigin, ApplyDispersion(ShotDirection, ShotIndex), false);
+	if (!HasAuthority()) SpawnBullet(ShotOrigin, ApplyDispersion(ShotDirection, ShotIndex), false, ShotIndex);
 
 	if (GetLocalPlayerController())
 	{
@@ -566,7 +567,7 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 	// 정밀도만큼 흩뜨린 방향으로 판정용 총알 발사, 다른 화면에 화면용 총알·소리 요청 (같은 방향)
 	const FVector FinalDirection = ApplyDispersion(BulletDirection, ShotIndex);
 
-	SpawnBullet(ShotOrigin, FinalDirection, true);
+	SpawnBullet(ShotOrigin, FinalDirection, true, ShotIndex);
 	MulticastFireEffects(ShotOrigin, FinalDirection, ShotIndex);
 }
 
@@ -628,7 +629,7 @@ void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOri
 
 	if (OwnerPawn && OwnerPawn->IsLocallyControlled()) return;
 
-	if (!HasAuthority()) SpawnBullet(ShotOrigin, ShotDirection, false);
+	if (!HasAuthority()) SpawnBullet(ShotOrigin, ShotDirection, false, ShotIndex);
 
 	Recoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilScale(), ShotSeed, ShotIndex);
 
@@ -906,8 +907,9 @@ APlayerController* ATPSWeapon::GetLocalPlayerController() const
  * 총알 발사 (탄도 서브시스템에 넘김)
  *	- 초기 속도 = 방향 x 총구 속도
  *	- bAuthoritative: 서버 판정용(데미지) / 화면용(데미지 없음)
+ *	- 예광탄: 이 컴퓨터 화면에 보이는 총알만 (클라이언트 = 화면용, 서버 = 판정용, 데디케이티드 서버 = 없음), 발 번호로 주기 판단
  */
-void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative)
+void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex)
 {
 	UTPSWeaponBallisticsSubsystem* Ballistics = GetWorld()->GetSubsystem<UTPSWeaponBallisticsSubsystem>();
 
@@ -925,6 +927,8 @@ void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bo
 	Params.MaxLifetime			= BulletLifetime;
 	Params.bDealDamage			= bAuthoritative;
 	Params.bDrawDebug			= bDrawDebugTrace;
+
+	if (FXComponent && GetNetMode() != NM_DedicatedServer) Params.TracerSystem = FXComponent->GetTracerSystem(ShotIndex);
 
 	Ballistics->FireBullet(Origin, Direction * MuzzleVelocity, Params);
 }

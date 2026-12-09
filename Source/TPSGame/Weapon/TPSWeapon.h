@@ -205,7 +205,7 @@ protected:
 	//	- MaxDistance		: 총구에서 총신 방향으로 이 거리까지만 검사 (더 먼 곳은 표시하지 않음)
 	//	- AngleTolerance	: 맞힐 곳이 카메라에서 볼 때 조준점과 이 각도(도)보다 벌어지면 표시 (비스듬한 면의 아주 작은 총신 오차는 무시, 반동으로 생긴 어긋남은 더해서 제외)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockTolerance		 = 10.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleTooCloseDistance	 = 30.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleTooCloseDistance	 = 15.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockMaxDistance	 = 500.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockAngleTolerance = 0.5f;
 
@@ -243,8 +243,8 @@ private:
 	// 사격 방향을 측정해 서버로 보냄 (Tick에서 호출)
 	void PerformLocalFire();
 
-	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용)
-	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative);
+	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용, ShotIndex: 발 번호 -> 예광탄 주기)
+	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex);
 
 	void FinishReload();
 

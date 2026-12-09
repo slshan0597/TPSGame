@@ -37,6 +37,9 @@ public:
 	// 사격 카메라 흔들림 (쏜 사람 화면만, 무기가 쏜 사람의 발사 처리에서 호출, bADS: 조준 중이면 조준 배율)
 	void PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const;
 
+	// 이 발의 예광탄 (발 번호가 주기에 맞으면 시스템, 아니면 nullptr, 모든 화면에서 같은 발 번호 -> 같은 결과)
+	UNiagaraSystem* GetTracerSystem(int32 ShotIndex) const;
+
 protected:
 	// 사격음 (발마다 재생, 사운드 큐로 여러 소리 중 무작위)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
@@ -64,6 +67,14 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleHip = 1.f;
 	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleADS = 0.5f;
+
+	// 예광탄 (탄도를 따라가는 빛 꼬리)
+	//	- TracerSystem		: 예광탄 시스템 (위치가 움직이면 꼬리를 남기는 시스템, 탄도 서브시스템이 매 프레임 옮김)
+	//	- TracerInterval	: N발마다 (발 번호 % N == 0, 첫 발 포함, 0 = 예광탄 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Tracer")
+	TObjectPtr<UNiagaraSystem> TracerSystem;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Tracer", meta = (ClampMin = "0")) int32 TracerInterval = 3;
 
 private:
 	void SpawnShellEject(USkeletalMeshComponent* WeaponMesh) const;

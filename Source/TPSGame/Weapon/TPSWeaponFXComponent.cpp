@@ -90,3 +90,10 @@ void UTPSWeaponFXComponent::PlayFireCameraShake(APlayerController* ShooterContro
 
 	ShooterController->PlayerCameraManager->StartCameraShake(FireCameraShake, bADS ? FireCameraShakeScaleADS : FireCameraShakeScaleHip);
 }
+
+UNiagaraSystem* UTPSWeaponFXComponent::GetTracerSystem(int32 ShotIndex) const
+{
+	if (!TracerSystem || TracerInterval <= 0) return nullptr;
+
+	return ShotIndex % TracerInterval == 0 ? TracerSystem.Get() : nullptr;
+}
