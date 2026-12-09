@@ -11,6 +11,7 @@
 #include "Camera/CameraShakeBase.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
+#include "Weapon/TPSWeaponImpactSet.h"
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 {
@@ -101,4 +102,9 @@ UNiagaraSystem* UTPSWeaponFXComponent::GetTracerSystem(int32 ShotIndex) const
 UNiagaraSystem* UTPSWeaponFXComponent::GetTrailSystem() const
 {
 	return TrailSystem.Get();
+}
+
+UTPSWeaponImpactSet* UTPSWeaponFXComponent::GetImpactSet() const
+{
+	return ImpactSet.Get();
 }

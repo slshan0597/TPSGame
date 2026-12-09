@@ -12,6 +12,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
+#include "Weapon/TPSWeaponImpactSet.h"
 
 void UTPSWeaponBallisticsSubsystem::FireBullet(const FVector& Origin, const FVector& Velocity, const FTPSWeaponBulletParams& Params)
 {
@@ -87,8 +88,14 @@ void UTPSWeaponBallisticsSubsystem::Tick(float DeltaTime)
 
 		if (StepBullet(Bullet, DeltaTime, Hit))
 		{
+			const FVector Direction = Bullet.Velocity.GetSafeNormal();
+
 			StopTracer(Bullet, Hit.ImpactPoint);
-			Hits.Add({ Bullet.Params, Hit, Bullet.Velocity.GetSafeNormal() });
+
+			// 피탄 효과 (이 화면의 총알이 맞은 곳)
+			if (const UTPSWeaponImpactSet* ImpactSet = Bullet.Params.ImpactSet.Get()) ImpactSet->PlayImpact(this, Hit, Direction);
+
+			Hits.Add({ Bullet.Params, Hit, Direction });
 			Bullets.RemoveAtSwap(i);
 		}
 		else if (Bullet.Age >= Bullet.Params.MaxLifetime)
@@ -126,6 +133,8 @@ bool UTPSWeaponBallisticsSubsystem::StepBullet(FTPSBullet& Bullet, float DeltaTi
 	const FVector End	= Start + Bullet.Velocity * DeltaTime;
 
 	FCollisionQueryParams QueryParams(TEXT("TPSBulletTrace"), false);
+
+	QueryParams.bReturnPhysicalMaterial = true;	// 맞은 면의 피지컬 머티리얼 (피탄·탄흔을 면 종류별로 고름)
 
 	if (AActor* Shooter = Bullet.Params.Shooter.Get()) QueryParams.AddIgnoredActor(Shooter);
 	if (AActor* Weapon	= Bullet.Params.Weapon.Get())  QueryParams.AddIgnoredActor(Weapon);

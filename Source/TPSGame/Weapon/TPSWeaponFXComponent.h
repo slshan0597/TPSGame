@@ -11,6 +11,7 @@ class UNiagaraSystem;
 class USkeletalMeshComponent;
 class UCameraShakeBase;
 class APlayerController;
+class UTPSWeaponImpactSet;
 
 /**
  * 무기 사격 연출 (무기가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
@@ -42,6 +43,9 @@ public:
 
 	// 궤적 (쏜 사람 화면의 모든 발, 쏜 사람인지는 무기가 판단)
 	UNiagaraSystem* GetTrailSystem() const;
+
+	// 피탄 효과 표 (모든 화면, 탄도 서브시스템이 총알이 맞은 순간 사용)
+	UTPSWeaponImpactSet* GetImpactSet() const;
 
 protected:
 	// 사격음 (발마다 재생, 사운드 큐로 여러 소리 중 무작위)
@@ -82,6 +86,10 @@ protected:
 	TObjectPtr<UNiagaraSystem> TrailSystem;
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Tracer", meta = (ClampMin = "0")) int32 TracerInterval = 3;
+
+	// 피탄 효과 표 (면 종류별 효과, 탄 종류마다 데이터 에셋 하나)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Impact")
+	TObjectPtr<UTPSWeaponImpactSet> ImpactSet;
 
 private:
 	void SpawnShellEject(USkeletalMeshComponent* WeaponMesh) const;

@@ -16,6 +16,7 @@
 #include "Character/TPSPlayerCharacter.h"
 #include "GameFramework/PlayerController.h"
 #include "NiagaraSystem.h"
+#include "Weapon/TPSWeaponImpactSet.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -932,6 +933,7 @@ void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bo
 	if (FXComponent && GetNetMode() != NM_DedicatedServer)
 	{
 		Params.TracerSystem = FXComponent->GetTracerSystem(ShotIndex);
+		Params.ImpactSet	= FXComponent->GetImpactSet();
 
 		if (GetLocalPlayerController()) Params.TrailSystem = FXComponent->GetTrailSystem();
 	}

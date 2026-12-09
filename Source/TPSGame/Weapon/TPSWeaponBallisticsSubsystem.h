@@ -10,6 +10,7 @@
 class AController;
 class UNiagaraSystem;
 class UNiagaraComponent;
+class UTPSWeaponImpactSet;
 
 /**
  * 총알 설정 (발사하는 무기가 채워서 넘김)
@@ -27,8 +28,9 @@ struct FTPSWeaponBulletParams
 	bool  bDealDamage	   = false;	// 서버 판정용 총알만 true (클라이언트 화면용은 데미지 없음)
 	bool  bDrawDebug	   = false;	// 경로 디버그 표시
 
-	TWeakObjectPtr<UNiagaraSystem> TracerSystem;	// 예광탄 (모든 화면, 주기에 맞는 발만, 비어 있으면 없음)
-	TWeakObjectPtr<UNiagaraSystem> TrailSystem;		// 궤적 (쏜 사람 화면만, 비어 있으면 없음)
+	TWeakObjectPtr<UNiagaraSystem>		TracerSystem;	// 예광탄 (모든 화면, 주기에 맞는 발만, 비어 있으면 없음)
+	TWeakObjectPtr<UNiagaraSystem>		TrailSystem;	// 궤적 (쏜 사람 화면만, 비어 있으면 없음)
+	TWeakObjectPtr<UTPSWeaponImpactSet> ImpactSet;		// 피탄 효과 표 (이 컴퓨터 화면에 보이는 총알만, 비어 있으면 없음)
 };
 
 /**

@@ -11,6 +11,20 @@
  */
 #define TPS_TRACE_WEAPON ECC_GameTraceChannel1
 
+ /**
+  * 면 종류 (피지컬 머티리얼의 Surface Type, 피탄·탄흔·발걸음 공용)
+  *	- Project Settings > Engine > Physics > Physical Surface 에 등록한 순서 = 번호 (에셋에 번호로 저장되므로 순서는 바꾸지 않고 뒤에 추가만)
+  *	- 피지컬 머티리얼이 없는 면 = SurfaceType_Default (콘크리트·돌로 취급)
+  */
+#define TPS_SURFACE_DEFAULT	SurfaceType_Default
+#define TPS_SURFACE_METAL	SurfaceType1
+#define TPS_SURFACE_WOOD	SurfaceType2
+#define TPS_SURFACE_DIRT	SurfaceType3
+#define TPS_SURFACE_GRASS	SurfaceType4
+#define TPS_SURFACE_WATER	SurfaceType5
+#define TPS_SURFACE_GLASS	SurfaceType6
+#define TPS_SURFACE_FLESH	SurfaceType7
+
 UENUM(BlueprintType)
 enum class ETPSItemType : uint8
 {

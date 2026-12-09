@@ -22,7 +22,8 @@ public class TPSGame : ModuleRules
 			"NavigationSystem",
             "GameplayTasks",
             "AnimGraphRuntime",
-            "Niagara"
+            "Niagara",
+            "PhysicsCore"
         });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });
