@@ -33,6 +33,7 @@ ATPSWeapon::ATPSWeapon()
 	Mesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Mesh"));
 
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Mesh->SetReceivesDecals(false);		// 벽에 붙어 쏠 때 탄흔이 총에 투영되지 않게
 
 	RootComponent = Mesh;
 
@@ -1048,6 +1049,7 @@ void ATPSWeapon::GetAimView(FVector& OutLocation, FVector& OutDirection) const
  * 조준점 트레이스 (GetAimPoint가 사용)
  *	- 시작점을 캐릭터와 나란한 깊이까지 앞으로 옮겨, 카메라와 캐릭터 사이 물체가 조준점으로 잡히지 않게 함
  *	- 아무것도 맞지 않으면 사거리 끝 지점을 조준점으로 사용 (법선 = 0)
+ *	- 조준 채널(TPS_TRACE_AIM): 캐릭터는 캡슐로 받음 (팔·다리 사이로 조준점이 튀지 않게), 판정은 총알 채널의 피직스 에셋
  */
 FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FVector* OutNormal) const
 {
@@ -1068,7 +1070,8 @@ FVector ATPSWeapon::TraceAimPoint(const FVector& ViewLocation, const FVector& Vi
 	const FVector TraceStart = ViewLocation + ViewDirection * DistToPawn;
 	FHitResult	  ViewHit;
 
-	if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_WEAPON, Params))
+	// 조준 채널: 캐릭터는 캡슐, 월드 물체는 총알과 같음
+	if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_AIM, Params))
 	{
 		AimPoint = ViewHit.ImpactPoint;
 

@@ -10,6 +10,7 @@
  *	- Project Settings > Engine > Collision 에서 "첫 번째"로 추가한 Trace Channel(이름: Weapon)이 ECC_GameTraceChannel1 에 해당함
  */
 #define TPS_TRACE_WEAPON ECC_GameTraceChannel1
+#define TPS_TRACE_AIM	 ECC_GameTraceChannel2	// 조준점 (캐릭터는 캡슐로 받음 -> 팔다리 사이로 조준점이 뒤쪽 벽으로 튀지 않음, 월드 물체는 Weapon과 같이 Block)
 
  /**
   * 면 종류 (피지컬 머티리얼의 Surface Type, 피탄·탄흔·발걸음 공용)

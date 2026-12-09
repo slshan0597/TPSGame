@@ -13,6 +13,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Weapon/TPSWeaponImpactSet.h"
+#include "Weapon/TPSWeaponImpactSubsystem.h"
 
 void UTPSWeaponBallisticsSubsystem::FireBullet(const FVector& Origin, const FVector& Velocity, const FTPSWeaponBulletParams& Params)
 {
@@ -92,8 +93,11 @@ void UTPSWeaponBallisticsSubsystem::Tick(float DeltaTime)
 
 			StopTracer(Bullet, Hit.ImpactPoint);
 
-			// 피탄 효과 (이 화면의 총알이 맞은 곳)
-			if (const UTPSWeaponImpactSet* ImpactSet = Bullet.Params.ImpactSet.Get()) ImpactSet->PlayImpact(this, Hit, Direction);
+			// 피탄 연출 (이 화면의 총알이 맞은 곳, 효과·탄흔은 피탄 서브시스템)
+			if (const UTPSWeaponImpactSet* ImpactSet = Bullet.Params.ImpactSet.Get())
+			{
+				if (UTPSWeaponImpactSubsystem* Impacts = GetWorld()->GetSubsystem<UTPSWeaponImpactSubsystem>()) Impacts->PlayImpact(*ImpactSet, Hit, Direction);
+			}
 
 			Hits.Add({ Bullet.Params, Hit, Direction });
 			Bullets.RemoveAtSwap(i);

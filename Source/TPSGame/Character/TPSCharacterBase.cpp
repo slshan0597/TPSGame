@@ -25,6 +25,15 @@ ATPSCharacterBase::ATPSCharacterBase()
 	GetCapsuleComponent()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Ignore);
 	GetMesh()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Block);
 
+	// 조준점은 캡슐로 받음 (판정과 반대)
+	//	- 팔·다리 사이로 조준점이 뒤쪽 벽으로 튀어 조준 깊이·상체 보정이 출렁이지 않게
+	//	- 사망하면 캡슐은 충돌을 끄고 메시도 무시 (시체가 조준점을 막지 않음, 총알과 같게)
+	GetCapsuleComponent()->SetCollisionResponseToChannel(TPS_TRACE_AIM, ECR_Block);
+	GetMesh()->SetCollisionResponseToChannel(TPS_TRACE_AIM, ECR_Ignore);
+
+	// 탄흔이 몸에 투영되지 않게 (벽 탄흔 투영 범위 안을 지나가도 몸에 찍히지 않음)
+	GetMesh()->SetReceivesDecals(false);
+
 	// 이동 상태별 기본 규칙
 	//	- Default	: 모두 허용 (구조체 기본값)
 	//	- InAir		: 조준/사격/상체 동작 모두 불가 (공중 사격을 허용하려면 BP에서 체크 필요)
@@ -77,9 +86,10 @@ void ATPSCharacterBase::HandleDeath(AActor* Victim, AController* KillerControlle
 	GetCharacterMovement()->StopMovementImmediately();
 	GetCharacterMovement()->DisableMovement();
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));						// 캐릭터 메시의 충돌 설정을 엔진 기본 프로필인 'Ragdoll'로 변경
-	GetMesh()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Ignore);
-	GetMesh()->SetSimulatePhysics(true);										// 메시에 물리 시뮬레이션을 활성화
+	GetMesh()->SetCollisionProfileName(TEXT("Ragdoll"));					// 캐릭터 메시의 충돌 설정을 엔진 기본 프로필인 'Ragdoll'로 변경
+	GetMesh()->SetCollisionResponseToChannel(TPS_TRACE_WEAPON, ECR_Ignore);	// 시체는 총알을 막지 않음
+	GetMesh()->SetCollisionResponseToChannel(TPS_TRACE_AIM, ECR_Ignore);	// 시체는 조준점도 막지 않음 (Ragdoll 프로필은 새 채널을 기본값 Block으로 둠)
+	GetMesh()->SetSimulatePhysics(true);									// 메시에 물리 시뮬레이션을 활성화
 
 	// 게임 로직	: 서버에서만 실행
 	if (HasAuthority())
