@@ -34,7 +34,7 @@ public:
 	TArray<TObjectPtr<UTPSItemFragment>> Fragments;
 
 	// 원하는 종류의 조각을 찾아서 반환, 없으면 'nullptr'
-	//	- ex) const UTPSWeaponAmmoFragment* Ammo = Item->FindFragment<UTPSWeaponAmmoFragment>();
+	//	- ex) const UTPSAmmoFragment* Ammo = Item->FindFragment<UTPSAmmoFragment>();
 	template<typename T>
 	const T* FindFragment() const
 	{

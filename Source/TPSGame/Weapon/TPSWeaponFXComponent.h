@@ -12,6 +12,7 @@ class USkeletalMeshComponent;
 class UCameraShakeBase;
 class APlayerController;
 class UTPSWeaponImpactSet;
+class UStaticMesh;
 
 /**
  * 무기 사격 연출 (무기가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
@@ -32,8 +33,9 @@ public:
 	 *	- WeaponMesh		: 총구 소켓이 있는 무기 메시
 	 *	- MuzzleSocketName	: 총구 소켓 이름 (총구 화염이 붙는 곳)
 	 *	- ShotOrigin		: 총구 위치 (사격음 위치)
+	 *	- ShellMesh			: 탄피 메시 (무기가 장전한 탄약의 값, nullptr이면 나이아가라에 지정된 기본 메시)
 	 */
-	void PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin) const;
+	void PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh) const;
 
 	// 사격 카메라 흔들림 (쏜 사람 화면만, 무기가 쏜 사람의 발사 처리에서 호출, bADS: 조준 중이면 조준 배율)
 	void PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const;
@@ -87,10 +89,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Tracer", meta = (ClampMin = "0")) int32 TracerInterval = 3;
 
-	// 피탄 효과 표 (면 종류별 효과, 탄 종류마다 데이터 에셋 하나)
+	// 피탄 효과 표 (면 종류별 효과, 현재 탄약과 무관하게 공용, 탄약별로 달라야 하면 탄약 조각으로 옮김)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Impact")
 	TObjectPtr<UTPSWeaponImpactSet> ImpactSet;
 
 private:
-	void SpawnShellEject(USkeletalMeshComponent* WeaponMesh) const;
+	void SpawnShellEject(USkeletalMeshComponent* WeaponMesh, UStaticMesh* ShellMesh) const;
 };

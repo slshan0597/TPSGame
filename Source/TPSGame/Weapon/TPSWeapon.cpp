@@ -17,6 +17,8 @@
 #include "GameFramework/PlayerController.h"
 #include "NiagaraSystem.h"
 #include "Weapon/TPSWeaponImpactSet.h"
+#include "Weapon/Ammo/TPSAmmoFragment.h"
+#include "Item/TPSItemData.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -72,6 +74,18 @@ void ATPSWeapon::BeginPlay()
 
 	// 손잡이 -> 총구 거리 (메시 안의 고정 거리라 자세와 무관)
 	BarrelLength = static_cast<float>(FVector::Dist(GetMuzzleLocation(), GetActorLocation()));
+
+	// 탄약 설정 확인 (탄약 아이템이 없거나 탄약 조각이 없으면 발사하지 않으므로, 설정 실수를 로그로 알림)
+	const UTPSAmmoFragment* Ammo = GetAmmoFragment();
+
+	if (!Ammo)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[TPSWeapon] %s: Ammo Item has no TPSAmmoFragment, weapon cannot fire"), *GetName());
+	}
+	else if (Ammo->Caliber == ETPSAmmoType::None)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[TPSWeapon] %s: Ammo caliber is None, reload cannot take ammo"), *GetName());
+	}
 
 	// 서버에서만: 탄창을 가득 채우고 사격 시드를 정함 (복제로 모든 화면에 같은 값)
 	if (HasAuthority())
@@ -184,6 +198,14 @@ void ATPSWeapon::Reload()
 
 void ATPSWeapon::LocalFire()
 {
+	// 탄약 설정이 없으면 발사하지 않음 (BeginPlay에서 경고)
+	if (!GetAmmoFragment())
+	{
+		StopFire();
+
+		return;
+	}
+
 	if (bReloading) return;
 
 	if (CurrentAmmo <= 0)
@@ -280,7 +302,7 @@ void ATPSWeapon::PerformLocalFire()
 
 	if (FXComponent)
 	{
-		FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin);
+		FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin, GetShellMesh());
 		FXComponent->PlayFireCameraShake(GetLocalPlayerController(), IsOwnerADS());	// 쏜 사람 화면만 (AI면 컨트롤러가 없어 생략)
 	}
 }
@@ -603,7 +625,7 @@ void ATPSWeapon::FinishReload()
 	UTPSInventoryComponent* Inventory = GetOwnerInventory();
 
 	// 인벤토리가 없는 적(AI)는 예비 탄약 무한
-	const int32 Taken = Inventory ? Inventory->ConsumeAmmo(AmmoType, Needed) : Needed;
+	const int32 Taken = Inventory ? Inventory->ConsumeAmmo(GetAmmoType(), Needed) : Needed;
 
 	CurrentAmmo += Taken;
 	bReloading  =  false;
@@ -643,19 +665,49 @@ void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOri
 
 	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
 
-	if (FXComponent) FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin);
+	if (FXComponent) FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin, GetShellMesh());
 }
 
 bool ATPSWeapon::HasReserveAmmo() const
 {
 	const UTPSInventoryComponent* Inventory = GetOwnerInventory();
 
-	return !Inventory || Inventory->GetAmmo(AmmoType) > 0;		// 가방이 없는 경우: 적 AI -> 무한 탄약
+	return !Inventory || Inventory->GetAmmo(GetAmmoType()) > 0;		// 가방이 없는 경우: 적 AI -> 무한 탄약
 }
 
 UTPSInventoryComponent* ATPSWeapon::GetOwnerInventory() const
 {
 	return GetOwner() ? GetOwner()->FindComponentByClass<UTPSInventoryComponent>() : nullptr;
+}
+
+/**
+ * 탄약 (탄약 아이템의 탄약 조각에서 읽음)
+ *	- 조각은 매번 찾음 (조각 수가 적어 비용이 작고, 저장해 두지 않으므로 초기화 순서와 무관)
+ */
+const UTPSAmmoFragment* ATPSWeapon::GetAmmoFragment() const
+{
+	return AmmoItem ? AmmoItem->FindFragment<UTPSAmmoFragment>() : nullptr;
+}
+
+ETPSAmmoType ATPSWeapon::GetAmmoType() const
+{
+	const UTPSAmmoFragment* Ammo = GetAmmoFragment();
+
+	return Ammo ? Ammo->Caliber : ETPSAmmoType::None;
+}
+
+float ATPSWeapon::GetMuzzleVelocity() const
+{
+	const UTPSAmmoFragment* Ammo = GetAmmoFragment();
+
+	return Ammo ? Ammo->MuzzleVelocity * MuzzleVelocityScale : 0.f;
+}
+
+UStaticMesh* ATPSWeapon::GetShellMesh() const
+{
+	const UTPSAmmoFragment* Ammo = GetAmmoFragment();
+
+	return Ammo ? Ammo->ShellMesh.Get() : nullptr;
 }
 
 AController* ATPSWeapon::GetOwnerController() const
@@ -704,11 +756,15 @@ FVector ATPSWeapon::GetZeroedAimPoint(const FVector& Origin, const FVector& AimP
 	const FVector ToAim	   = AimPoint - Origin;
 	const float	  Distance = ToAim.Size();
 
-	if (Distance <= KINDA_SMALL_NUMBER || MuzzleVelocity <= 0.f || ZeroDistance <= 0.f) return AimPoint;
+	// 총구 속도는 무기(배율) x 탄약(기준), 공기저항은 탄약 -> 무기·탄약 조합마다 영점 각도가 맞게 나옴
+	const UTPSAmmoFragment* Ammo	 = GetAmmoFragment();
+	const float				Velocity = GetMuzzleVelocity();
 
-	const float FlightTime = DragCoefficient > 0.f
-		? (FMath::Exp(DragCoefficient * ZeroDistance) - 1.f) / (DragCoefficient * MuzzleVelocity)
-		: ZeroDistance / MuzzleVelocity;
+	if (!Ammo || Distance <= KINDA_SMALL_NUMBER || Velocity <= 0.f || ZeroDistance <= 0.f) return AimPoint;
+
+	const float Drag	   = Ammo->DragCoefficient;
+	const float FlightTime = Drag > 0.f ? (FMath::Exp(Drag * ZeroDistance) - 1.f) / (Drag * Velocity)
+										: ZeroDistance / Velocity;
 
 	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ());
 	const float TanZero = 0.5f * Gravity * FlightTime * FlightTime / ZeroDistance;
@@ -919,8 +975,9 @@ APlayerController* ATPSWeapon::GetLocalPlayerController() const
 void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex)
 {
 	UTPSWeaponBallisticsSubsystem* Ballistics = GetWorld()->GetSubsystem<UTPSWeaponBallisticsSubsystem>();
+	const UTPSAmmoFragment*		   Ammo		  = GetAmmoFragment();
 
-	if (!Ballistics) return;
+	if (!Ballistics || !Ammo) return;
 
 	APawn* OwnerPawn = GetOwnerPawn();
 	FTPSWeaponBulletParams Params;
@@ -929,8 +986,8 @@ void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bo
 	Params.Weapon				= this;
 	Params.InstigatorController = OwnerPawn ? OwnerPawn->GetController() : nullptr;
 	Params.bShooterIsPlayer		= OwnerPawn && OwnerPawn->IsPlayerControlled();
-	Params.Damage				= Damage;
-	Params.DragCoefficient		= DragCoefficient;
+	Params.Damage				= Ammo->Damage;
+	Params.DragCoefficient		= Ammo->DragCoefficient;
 	Params.MaxLifetime			= BulletLifetime;
 	Params.bDealDamage			= bAuthoritative;
 	Params.bDrawDebug			= bDrawDebugTrace;
@@ -943,7 +1000,7 @@ void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bo
 		if (GetLocalPlayerController()) Params.TrailSystem = FXComponent->GetTrailSystem();
 	}
 
-	Ballistics->FireBullet(Origin, Direction * MuzzleVelocity, Params);
+	Ballistics->FireBullet(Origin, Direction * GetMuzzleVelocity(), Params);
 }
 
 APawn* ATPSWeapon::GetOwnerPawn() const

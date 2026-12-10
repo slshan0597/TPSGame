@@ -8,6 +8,7 @@
 #include "Inventory/TPSInventoryComponent.h"
 #include "Weapon/TPSWeapon.h"
 #include "Weapon/TPSWeaponAimComponent.h"
+#include "Item/TPSItemData.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -217,7 +218,14 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 	{
 		const UTPSInventoryComponent* Inventory = Player->GetInventory();
 		const int32					  Reserve	= Inventory ? Inventory->GetAmmo(Weapon->GetAmmoType()) : 0;
-		const FString				  AmmoText  = FString::Printf(TEXT("%d / %d  %s"), Weapon->GetCurrentAmmo(), Reserve, TPSAmmoTypeName(Weapon->GetAmmoType()));
+		const UTPSItemData*			  AmmoItem  = Weapon->GetAmmoItem();
+
+		// 탄약 이름: 탄약 아이템의 표시 이름 (비어 있으면 에셋 이름, 탄약 아이템이 없으면 '-')
+		const FString AmmoName = !AmmoItem ? FString(TEXT("-"))
+										   : AmmoItem->DisplayName.IsEmpty() ? AmmoItem->GetName()
+																			 : AmmoItem->DisplayName.ToString();
+
+		const FString AmmoText = FString::Printf(TEXT("%d / %d  %s"), Weapon->GetCurrentAmmo(), Reserve, *AmmoName);
 
 		// 화면 오른쪽 아래에 노란색으로 그림
 		// X를 "화면 너비 - 340"으로 정해서, 화면 크기가 달라도 오른쪽 가장자리에서 일정한 위치에 표시

@@ -12,6 +12,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Weapon/TPSWeaponImpactSet.h"
+#include "Engine/StaticMesh.h"
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 {
@@ -27,9 +28,9 @@ UTPSWeaponFXComponent::UTPSWeaponFXComponent()
  *	  'KeepRelativeOffset'	: 위치(0)·회전(MuzzleFlashRotation)을 소켓 기준 값으로 사용
  *	  'AutoRelease'			: 재생이 끝나면 풀로 돌려보내 다음 발에 다시 씀 (초당 10번 생성되는 효과의 생성 비용 절약, 수명은 풀이 관리)
  *	- 노리쇠: 무기 메시의 무기 애님 인스턴스에 발사 알림 (후퇴 -> 복귀)
- *	- 탄피	: Eject 소켓 위치에 생성 (붙이지 않음, 사수 속도 전달)
+ *	- 탄피	: Eject 소켓 위치에 생성 (붙이지 않음, 사수 속도 전달, 탄약의 탄피 메시를 User 파라미터 'ShellMesh'로 전달)
  */
-void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin) const
+void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh) const
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 
@@ -52,10 +53,10 @@ void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, 
 			ENCPoolMethod::AutoRelease);
 	}
 
-	if (ShellEjectSystem && WeaponMesh) SpawnShellEject(WeaponMesh);
+	if (ShellEjectSystem && WeaponMesh) SpawnShellEject(WeaponMesh, ShellMesh);
 }
 
-void UTPSWeaponFXComponent::SpawnShellEject(USkeletalMeshComponent* WeaponMesh) const
+void UTPSWeaponFXComponent::SpawnShellEject(USkeletalMeshComponent* WeaponMesh, UStaticMesh* ShellMesh) const
 {
 	if (!WeaponMesh->DoesSocketExist(ShellEjectSocketName)) return;
 
@@ -77,6 +78,11 @@ void UTPSWeaponFXComponent::SpawnShellEject(USkeletalMeshComponent* WeaponMesh) 
 	const AActor* Shooter = Weapon ? Weapon->GetOwner() : nullptr;
 
 	ShellComponent->SetVariableVec3(TEXT("InheritVelocity"), Shooter ? Shooter->GetVelocity() : FVector::ZeroVector);
+
+	// 탄피 모양 (탄약의 탄피 메시, Mesh Renderer의 Mesh Parameter Binding에 연결된 User 파라미터)
+	//	- 풀에서 재사용되는 컴포넌트라 매번 지정 (없으면 나이아가라 User 파라미터의 기본 메시)
+	if (ShellMesh) ShellComponent->SetVariableObject(TEXT("ShellMesh"), ShellMesh);
+
 	ShellComponent->Activate(true);
 }
 

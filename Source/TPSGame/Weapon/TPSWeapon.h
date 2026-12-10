@@ -12,6 +12,9 @@ class  USkeletalMeshComponent;
 class  UTPSWeaponFXComponent;
 class  UTPSWeaponAimComponent;
 class  UTPSInventoryComponent;
+class  UTPSItemData;
+class  UTPSAmmoFragment;
+class  UStaticMesh;
 class  UTPSCharacterWeaponAnimSet;
 class  APawn;
 class  APlayerController;
@@ -69,7 +72,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetCurrentAmmo()  const { return CurrentAmmo; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetMagazineSize() const { return MagazineSize; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") bool						  IsReloading()		const { return bReloading; }
-	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType				  GetAmmoType()		const { return AmmoType; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType				  GetAmmoType()		const;		// 장전하는 탄약의 구경 (탄약 설정이 없으면 None)
+	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData*				  GetAmmoItem()		const { return AmmoItem; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSCharacterWeaponAnimSet* GetAnimSet()		const { return AnimSet; }
 
 	// 조준 (조준 시점·조준점·총구 가림, UTPSWeaponAimComponent)
@@ -132,20 +136,23 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
 
+	// 이 무기가 장전하는 탄약 아이템 (탄약 조각 UTPSAmmoFragment가 붙은 데이터 에셋, ex_ 'DA_Ammo_545x39')
+	//	- 구경·피해량·기준 총구 속도·공기저항·탄피 메시는 탄약 조각에서 읽음
+	//	- 없거나 탄약 조각이 없으면 발사하지 않음 (시작 시 Output Log 경고)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
-	ETPSAmmoType AmmoType = ETPSAmmoType::Rifle;
+	TObjectPtr<UTPSItemData> AmmoItem;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Damage			= 15.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;	// 분당 발사 수
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize	= 30;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime		= 2.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.2f;	// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.2f;		// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
 
-	// 탄도 (실제 총알, 기본값 = 5.45x39mm 근사)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float MuzzleVelocity  = 88000.f;	// 총구 속도 (cm/s, 880 m/s)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float DragCoefficient = 0.00001f;	// 공기저항 계수 (1/cm, 속도^2에 비례해 감속, 300m에서 약 650 m/s)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float BulletLifetime  = 3.f;		// 총알이 사라지기까지 시간 (초)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float ZeroDistance	  = 10000.f;	// 영점 거리 (cm, 100m: 이 거리에서 크로스헤어에 맞음, 가까우면 약간 위, 멀면 아래)
+	// 탄도 (탄 자체의 값(기준 총구 속도·공기저항)은 탄약 조각, 여기는 총의 값)
+	//	- MuzzleVelocityScale	: 총구 속도 배율 (실제 총구 속도 = 탄약 기준 총구 속도 x 이 값, 총열이 기준보다 짧으면 1보다 작게, 1 = 탄약 측정 기준 총열)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics", meta = (ClampMin = "0.1")) float MuzzleVelocityScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float BulletLifetime = 3.f;		// 총알이 사라지기까지 시간 (초)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float ZeroDistance	 = 10000.f;	// 영점 거리 (cm, 100m: 이 거리에서 크로스헤어에 맞음, 가까우면 약간 위, 멀면 아래)
 
 	// 정밀도 (총·탄 자체의 오차, 반동과 별개)
 	//	- 탄착군 지름 각도 (MOA: 1/60도, 100m에서 약 2.9cm), 사격 방향을 이 원뿔 안에서 흩뜨림
@@ -223,7 +230,15 @@ private:
 	void FinishReload();
 
 	UTPSInventoryComponent* GetOwnerInventory()  const;
-	AController*			GetOwnerController() const;
+	AController* GetOwnerController() const;
+
+	// 탄약
+	//	- GetAmmoFragment	: 탄약 아이템의 탄약 조각 (없으면 nullptr)
+	//	- GetMuzzleVelocity	: 실제 총구 속도 (cm/s, 탄약 기준 총구 속도 x 총구 속도 배율, 탄약 설정이 없으면 0)
+	//	- GetShellMesh		: 탄피 메시 (없으면 nullptr -> 나이아가라 기본 메시)
+	const UTPSAmmoFragment* GetAmmoFragment()   const;
+	float					GetMuzzleVelocity() const;
+	UStaticMesh*			GetShellMesh()		const;
 
 	// 영점을 적용한 조준점 (출발점 -> 조준점 방향을 영점 거리에서 크로스헤어에 맞도록 위로 올림)
 	FVector GetZeroedAimPoint(const FVector& Origin, const FVector& AimPoint) const;

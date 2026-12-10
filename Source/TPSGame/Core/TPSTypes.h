@@ -26,13 +26,16 @@
 #define TPS_SURFACE_GLASS	SurfaceType6
 #define TPS_SURFACE_FLESH	SurfaceType7
 
+  /**
+   * 탄약 구경 (인벤토리 수량과 무기 장전의 기준, 탄약 아이템의 탄약 조각이 하나를 가짐)
+   *	- 새 구경은 뒤에 추가 (값 이름은 'Ammo + 구경', 표시 이름은 실제 표기)
+   *	- 값 이름을 바꾸면 Config/DefaultEngine.ini 의 [CoreRedirects]에 EnumRedirects 추가 (저장된 BP 값 유지)
+   */
 UENUM(BlueprintType)
 enum class ETPSAmmoType : uint8
 {
 	None,
-	Rifle,
-	Pistol,
-	Shotgun
+	Ammo545x39 UMETA(DisplayName = "5.45x39mm")
 };
 
 /**
@@ -86,22 +89,11 @@ struct FTPSAmmoStack
 	GENERATED_BODY()
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo")
-	ETPSAmmoType AmmoType = ETPSAmmoType::Rifle;
+	ETPSAmmoType AmmoType = ETPSAmmoType::Ammo545x39;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo", meta = (ClampMin = "0"))
 	int32 Count = 0;
 };
-
-inline const TCHAR* TPSAmmoTypeName(ETPSAmmoType Type)
-{
-	switch (Type)
-	{
-	case ETPSAmmoType::Rifle:	return TEXT("Rifle");
-	case ETPSAmmoType::Pistol:	return TEXT("Pistol");
-	case ETPSAmmoType::Shotgun: return TEXT("Shotgun");
-	default:					return TEXT("-");
-	}
-}
 
 /**
  * 총구 가림 상태
