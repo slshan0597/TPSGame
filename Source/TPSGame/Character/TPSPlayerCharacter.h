@@ -12,6 +12,7 @@ class  UInputMappingContext;
 class  UInputAction;
 struct FInputActionValue;
 class  UTPSInventoryComponent;
+class  USkeletalMeshComponent;
 
 /**
  * 3인칭 숄더뷰 플레이어 캐릭터
@@ -59,6 +60,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSFOV			= 65.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSInterpSpeed	= 12.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax   = 80.f;		// 카메라(위)의 최대 각도
+
+	// 애니메이션 원본 메시 (숨은 마네킹, 메시 에셋·ABP는 블루프린트에서 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<USkeletalMeshComponent> AnimSourceMesh;
 
 	// 인벤토리
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<UTPSInventoryComponent> InventoryComponent;

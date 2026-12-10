@@ -9,6 +9,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/CollisionProfile.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "InputActionValue.h"
@@ -62,6 +64,24 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	FollowCamera->bUsePawnControlRotation = false;
 	FollowCamera->SetFieldOfView(DefaultFOV);
 
+	// 애니메이션 원본 메시 (숨은 마네킹)
+	//	- 마네킹 ABP(이동·제자리 회전·사격·조준)를 실제로 계산하는 곳, 보이는 메시(Mesh)의 리타겟 ABP가 이 포즈를 복사함
+	//	- 리타겟 ABP(Find Component By Tag)와 코드(GetSourceSmoothedAimPoint)는 이름이 아니라 태그 'AnimSource'로 찾음
+	//	- 메시 에셋·ABP는 블루프린트에서 지정
+	AnimSourceMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("AnimSource"));
+
+	AnimSourceMesh->SetupAttachment(RootComponent);																		// 캡슐에 부착
+	AnimSourceMesh->SetRelativeLocationAndRotation(GetMesh()->GetRelativeLocation(), GetMesh()->GetRelativeRotation());	// 보이는 메시와 같은 배치
+	AnimSourceMesh->SetVisibility(false);																				// 그리지 않음
+	AnimSourceMesh->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);								// 총알·조준 판정은 보이는 메시의 피직스 에셋과 캡슐이 맡음
+	AnimSourceMesh->ComponentTags.Add(TEXT("AnimSource"));
+
+	// 그려지지 않아도 모든 머신에서 매 프레임 포즈·뼈 갱신 (리타겟 원본이므로 클라이언트도 필요)
+	//	- 직접 만든 스켈레탈 메시의 엔진 기본값과 같은 값이지만 의도를 고정하기 위해 명시
+	//	- 보이는 메시(ACharacter 기본값 AlwaysTickPose)는 서버에서만 바꿈 (TPSCharacterBase::BeginPlay)
+	AnimSourceMesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	// 인벤토리
 	InventoryComponent = CreateDefaultSubobject<UTPSInventoryComponent>(TEXT("InventoryComponent"));
 
 	// 달리기 규칙: 조준/사격 불가 (조준/사격 키를 누르면 달리기가 먼저 풀림 -> IsSprintActive)
