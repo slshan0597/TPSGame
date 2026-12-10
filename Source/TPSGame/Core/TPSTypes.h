@@ -27,15 +27,6 @@
 #define TPS_SURFACE_FLESH	SurfaceType7
 
 UENUM(BlueprintType)
-enum class ETPSItemType : uint8
-{
-	Weapon,
-	Ammo,
-	Medical,
-	Valuable
-};
-
-UENUM(BlueprintType)
 enum class ETPSAmmoType : uint8
 {
 	None,

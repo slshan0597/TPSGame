@@ -11,7 +11,6 @@
 class  USkeletalMeshComponent;
 class  UTPSWeaponFXComponent;
 class  UTPSWeaponAimComponent;
-class  UTPSItemData;
 class  UTPSInventoryComponent;
 class  UTPSCharacterWeaponAnimSet;
 class  APawn;
@@ -71,7 +70,6 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetMagazineSize() const { return MagazineSize; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") bool						  IsReloading()		const { return bReloading; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType				  GetAmmoType()		const { return AmmoType; }
-	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData*				  GetItemData()		const { return ItemData; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSCharacterWeaponAnimSet* GetAnimSet()		const { return AnimSet; }
 
 	// 조준 (조준 시점·조준점·총구 가림, UTPSWeaponAimComponent)
@@ -129,10 +127,6 @@ protected:
 	// 왼손 손잡이 소켓 이름 (왼손 IK 목표)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FName LeftHandSocketName = TEXT("LeftHand");
-
-	// 이 무기를 나타내는 아이템 (드롭, 가치 계산용)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
-	TObjectPtr<UTPSItemData> ItemData;
 
 	// 이 무기를 들었을 때 캐릭터가 쓰는 애니메이션 세트 (무기 타입 공용, 타입 부모 BP에서 지정)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
