@@ -8,6 +8,9 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "Engine/World.h"
+#include "GameFramework/Character.h"
+#include "Components/CapsuleComponent.h"
+#include "DrawDebugHelpers.h"
 
 UTPSWeaponAimComponent::UTPSWeaponAimComponent()
 {
@@ -45,12 +48,11 @@ FVector UTPSWeaponAimComponent::GetAimPointAndNormal(FVector& OutNormal) const
 
 	GetAimView(ViewLocation, ViewDirection);
 
-	FHitResult	  AimHit;
-	const FVector AimPoint = TraceAimPoint(ViewLocation, ViewDirection, &AimHit);
+	const FTPSAimTraceResult Aim = TraceAimPoint(ViewLocation, ViewDirection);
 
-	if (AimHit.bBlockingHit) OutNormal = AimHit.ImpactNormal;
+	OutNormal = Aim.Normal;
 
-	return AimPoint;
+	return Aim.Point;
 }
 
 /**
@@ -117,43 +119,91 @@ void UTPSWeaponAimComponent::GetAimView(FVector& OutLocation, FVector& OutDirect
 
 /**
  * 조준점 트레이스 (GetAimPoint가 사용)
+ *	- 조준점은 총신이 겨눌 곳(상체 보정·AO)과 총구 가림 비교 기준일 뿐, 실제 명중은 총알(탄도 서브시스템, 총알 채널 = 피직스 에셋만)이 판정
  *	- 시작점을 캐릭터와 나란한 깊이까지 앞으로 옮겨, 카메라와 캐릭터 사이 물체가 조준점으로 잡히지 않게 함
- *	- 아무것도 맞지 않으면 사거리 끝 지점을 조준점으로 사용 (OutHit.bBlockingHit = false)
- *	- 조준 채널(TPS_TRACE_AIM): 캐릭터는 캡슐로 받음 (팔·다리 사이로 조준점이 튀지 않게), 판정은 총알 채널의 피직스 에셋
- *	- OutHit: 조준 대상(GetActor)·법선 (총구 가림 판정이 "조준한 캐릭터에 맞는지" 비교, 캐릭터 AO가 같은 면 판단)
+ *	- 같은 조준선(크로스헤어 정중앙)으로 두 번 검사
+ *	  1. 조준 채널	: 사거리 끝까지, 캐릭터는 캡슐, 월드 물체
+ *	  2. 총알 채널	: 몸(피직스 에셋, 캡슐 밖으로 나온 팔·다리 포함), 처음 맞은 것이 캐릭터일 때만
+ *					  끝 = 조준 채널이 맞은 곳까지 (캡슐이면 캡슐 뒤쪽 몸까지 지름만큼 더, 벽이면 벽까지)
+ *	- 결과
+ *	  몸	: 조준점 = 몸 표면, 대상 = 그 캐릭터 (캡슐 앞면을 겨누면 카메라·총구 위치 차이로 총신이 몸을 빗나감)
+ *	  캡슐	: 조준점 = 캡슐 충돌점, 대상 없음 (팔·다리 사이: 뒤 배경으로 튀지 않게 깊이만 캡슐, 몸을 조준한 것은 아님)
+ *	  외부	: 조준점 = 맞은 곳, 대상 = 그 물체 / 아무것도 없으면 사거리 끝, 대상 없음
+ *	- 깊이 변화는 몸 <-> 캡슐 앞면(수십 cm)뿐이라 거리와 관계없이 상시 사용해도 조준이 출렁이지 않음
  */
-FVector UTPSWeaponAimComponent::TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FHitResult* OutHit) const
+FTPSAimTraceResult UTPSWeaponAimComponent::TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const
 {
-	FVector	   AimPoint = ViewLocation + ViewDirection * AimRange;
-	FHitResult ViewHit;
+	const FVector TraceEnd = ViewLocation + ViewDirection * AimRange;
+
+	FTPSAimTraceResult Result;
+
+	Result.Point = TraceEnd;
 
 	const ATPSWeapon* Weapon	= GetWeapon();
 	const APawn*	  OwnerPawn = Weapon ? Weapon->GetOwnerPawn() : nullptr;
 	UWorld*			  World		= GetWorld();
 
-	if (OwnerPawn && World)
+	if (!OwnerPawn || !World) return Result;
+
+	// '|'				: 내적 (시점에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지)
+	//	'FMath::Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
+	const float   DistToPawn = FMath::Max((OwnerPawn->GetActorLocation() - ViewLocation) | ViewDirection, 0.f);
+	const FVector TraceStart = ViewLocation + ViewDirection * DistToPawn;
+
+	// 확인용 표시의 층 (조준점을 정한 곳: 0 = 외부, 1 = 캡슐, 2 = 몸)
+	int32 Layer = 0;
+
+	// 1. 조준 채널: 캐릭터는 캡슐, 월드 물체는 총알과 같음
+	FHitResult ViewHit;
+	FVector	   BodyTraceEnd = TraceEnd;
+
+	if (World->LineTraceSingleByChannel(ViewHit, TraceStart, TraceEnd, TPS_TRACE_AIM, Weapon->MakeTraceParams(TEXT("TPSAimTrace"))))
 	{
-		const FCollisionQueryParams Params = Weapon->MakeTraceParams(TEXT("TPSAimTrace"));
+		Result.Point  = ViewHit.ImpactPoint;
+		Result.Normal = ViewHit.ImpactNormal;
+		BodyTraceEnd  = ViewHit.ImpactPoint;
 
-		// '|'				: 내적 (시점에서 조준 방향으로 몇 cm 가면 캐릭터와 나란해지는지)
-		//	'FMath::Max'	: 캐릭터가 카메라 뒤에 있는 특이한 경우에도 카메라보다 뒤에서 시작하지 않게 함
-		const float   DistToPawn = FMath::Max((OwnerPawn->GetActorLocation() - ViewLocation) | ViewDirection, 0.f);
-		const FVector TraceStart = ViewLocation + ViewDirection * DistToPawn;
-
-		// 조준 채널: 캐릭터는 캡슐, 월드 물체는 총알과 같음
-		if (World->LineTraceSingleByChannel(ViewHit, TraceStart, AimPoint, TPS_TRACE_AIM, Params)) AimPoint = ViewHit.ImpactPoint;
+		// 캐릭터 캡슐: 깊이만 (대상은 몸에 맞았을 때만), 몸 검사는 캡슐 뒤쪽 몸까지
+		if (const ACharacter* CapsuleTarget = Cast<ACharacter>(ViewHit.GetActor()))
+		{
+			Layer		 =  1;
+			BodyTraceEnd += ViewDirection * (CapsuleTarget->GetCapsuleComponent()->GetScaledCapsuleRadius() * 2.f);
+		}
+		else
+		{
+			Result.Target = ViewHit.GetActor();
+		}
 	}
 
-	if (OutHit) *OutHit = ViewHit;
+	// 2. 총알 채널: 몸 (처음 맞은 것이 캐릭터일 때만, 벽이 먼저면 몸 아님)
+	FHitResult BodyHit;
 
-	return AimPoint;
+	if (World->LineTraceSingleByChannel(BodyHit, TraceStart, BodyTraceEnd, TPS_TRACE_WEAPON, Weapon->MakeTraceParams(TEXT("TPSAimBodyTrace")))
+		&& IsValid(Cast<APawn>(BodyHit.GetActor())))
+	{
+		Result.Point  = BodyHit.ImpactPoint;
+		Result.Normal = BodyHit.ImpactNormal;
+		Result.Target = BodyHit.GetActor();
+		Layer		  = 2;
+	}
+
+	// 확인용 표시 (내 캐릭터만, 이번 프레임만)
+	if (bDrawAimPointDebug && OwnerPawn->IsLocallyControlled())
+	{
+		const FColor Color = (Layer == 2) ? FColor::Red : (Layer == 1) ? FColor::Yellow : FColor::Green;
+
+		DrawDebugPoint(World, Result.Point, 10.f, Color, false, 0.f);
+	}
+
+	return Result;
 }
 
 /**
- * 총구 가림 상태
- *	- 1. 손(무기 위치) -> 총구					: 월드 물체에 맞으면 총신이 장애물을 뚫은 것 -> TooClose (캐릭터는 제외)
- *	- 2. 총구 -> 총신 방향으로 MaxDistance까지	: 탄이 실제로 맞힐 곳 (조준점 앞이든 너머든)
- *	     캐릭터		: 조준한 캐릭터면 Clear (조준은 캡슐, 판정은 피직스 에셋이라 생기는 차이는 묵인), 다른 캐릭터면 항상 Blocked (각도 검사·TooClose 없음)
+ * 총구 가림 상태 (검사 범위: 총구에서 MuzzleBlockMaxDistance)
+ *	- 1. 손(무기 위치) -> 총구							: 월드 물체에 맞으면 총신이 장애물을 뚫은 것 -> TooClose (캐릭터는 제외)
+ *	- 2. 총구 -> 총신 방향으로 MuzzleBlockMaxDistance	: 탄이 실제로 맞힐 곳 (조준점 앞이든 너머든)
+ *	     캐릭터		: 조준 대상(크로스헤어 정중앙의 몸)과 같으면 Clear (같은 몸 안의 좌표 차이 묵인), 다르면 항상 Blocked (각도 검사·TooClose 없음)
+ *					  크로스헤어가 팔·다리 사이(캡슐만)인데 그 캐릭터 몸에 맞는 것도 Blocked (몸을 조준하지 않았는데 맞음)
  *	     월드 물체	: 조준점보다 앞에서 막혔고 TooCloseDist 이하 -> TooClose, 카메라에서 볼 때 조준점과 AngleTolerance보다 벌어지면 -> Blocked
  *	- 캐릭터는 TooClose(사격 불가)로 보지 않음 (적이 총구 앞으로 붙기만 해도 쏠 수 없게 되는 것 방지, 캡슐이 몸보다 넓음)
  */
@@ -183,7 +233,7 @@ ETPSMuzzleBlockState UTPSWeaponAimComponent::GetMuzzleBlockState(FVector& OutBlo
 		return ETPSMuzzleBlockState::TooClose;
 	}
 
-	// 2. 탄이 실제로 맞힐 곳 (총구에서 총신 방향으로 MaxDistance까지)
+	// 2. 탄이 실제로 맞힐 곳 (총구에서 총신 방향으로 MuzzleBlockMaxDistance까지)
 	FVector ShotOrigin;
 	FVector ShotDirection;
 
@@ -194,9 +244,9 @@ ETPSMuzzleBlockState UTPSWeaponAimComponent::GetMuzzleBlockState(FVector& OutBlo
 
 	GetAimView(ViewLocation, ViewDirection);
 
-	FHitResult	  AimHit;
-	const FVector AimPoint	  = TraceAimPoint(ViewLocation, ViewDirection, &AimHit);
-	const float	  AimDistance = FVector::Dist(ShotOrigin, AimPoint);
+	const FTPSAimTraceResult Aim		 = TraceAimPoint(ViewLocation, ViewDirection);
+	const FVector			 AimPoint	 = Aim.Point;
+	const float				 AimDistance = FVector::Dist(ShotOrigin, AimPoint);
 
 	if (AimDistance <= MuzzleBlockTolerance) return ETPSMuzzleBlockState::Clear;
 
@@ -208,10 +258,10 @@ ETPSMuzzleBlockState UTPSWeaponAimComponent::GetMuzzleBlockState(FVector& OutBlo
 	OutBlockPoint  = Hit.ImpactPoint;
 	OutBlockNormal = Hit.ImpactNormal;
 
-	// 캐릭터: 조준한 캐릭터인지만 비교
+	// 캐릭터: 조준 대상(크로스헤어 정중앙의 몸)과 같은지만 비교
 	if (IsValid(Cast<APawn>(Hit.GetActor())))
 	{
-		return (Hit.GetActor() == AimHit.GetActor()) ? ETPSMuzzleBlockState::Clear : ETPSMuzzleBlockState::Blocked;
+		return (Hit.GetActor() == Aim.Target) ? ETPSMuzzleBlockState::Clear : ETPSMuzzleBlockState::Blocked;
 	}
 
 	// 사격 불가: 조준점보다 앞의 장애물이 총구에 너무 가까움 (조준점 자체를 가까이서 겨누는 것은 해당 없음, 총구가 이미 벽 안이면 1번 검사가 잡음)
@@ -222,7 +272,7 @@ ETPSMuzzleBlockState UTPSWeaponAimComponent::GetMuzzleBlockState(FVector& OutBlo
 	// 카메라에서 볼 때 맞힐 곳과 조준점이 벌어진 각도
 	//	- 허용치 = 기본 + 반동 어긋남(지금 총구 튐 + 비조준에서 상체가 못 따라온 조준 이동) (의도한 반동으로 생긴 어긋남은 표시하지 않음, 가라앉으면 기본으로)
 	const FVector ToImpact		 = (Hit.ImpactPoint - ViewLocation).GetSafeNormal();
-	const FVector ToAim			 = (AimPoint - ViewLocation).GetSafeNormal();
+	const FVector ToAim		     = (AimPoint - ViewLocation).GetSafeNormal();
 	const float	  ImpactAngle	 = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ToImpact, ToAim), -1.f, 1.f)));
 	const float	  AngleTolerance = MuzzleBlockAngleTolerance + Weapon->GetRecoilDeviation();
 

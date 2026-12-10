@@ -7,8 +7,21 @@
 #include "Core/TPSTypes.h"
 #include "TPSWeaponAimComponent.generated.h"
 
-class  ATPSWeapon;
-struct FHitResult;
+class ATPSWeapon;
+
+/**
+ * 조준점 트레이스 결과 (조준 컴포넌트 내부, 호출한 프레임 안에서만 사용)
+ *	- Point		: 조준점 (총신이 겨눌 곳, 총구 가림 비교 기준), 아무것도 안 맞으면 사거리 끝
+ *	- Normal	: 조준점 면의 법선 (아무것도 안 맞으면 0, 캐릭터 AO가 같은 면 판단)
+ *	- Target	: 조준 대상 (총구 가림이 "조준한 대상에 맞는지" 비교)
+ *				  캐릭터는 크로스헤어 정중앙이 몸(피직스 에셋)에 맞았을 때만, 캡슐만 맞았으면(팔·다리 사이) 없음, 월드 물체는 그 물체, 아무것도 없으면 nullptr
+ */
+struct FTPSAimTraceResult
+{
+	FVector		  Point  = FVector::ZeroVector;
+	FVector		  Normal = FVector::ZeroVector;
+	const AActor* Target = nullptr;
+};
 
 /**
  * 무기 조준 (무기가 기본 컴포넌트로 가짐, 계산만 하고 복제하지 않음)
@@ -59,17 +72,20 @@ protected:
 	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
 	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)
 	//	- TooCloseDistance	: 앞의 장애물이 총구에서 이 거리 안이면 사격 불가
-	//	- MaxDistance		: 총구에서 총신 방향으로 이 거리까지만 검사 (더 먼 곳은 표시하지 않음)
+	//	- MaxDistance		: 총구에서 총신 방향으로 이 거리까지만 검사 (더 먼 곳은 카메라·총구 위치 차이로 생기는 어긋남이 작아 표시하지 않음)
 	//	- AngleTolerance	: 맞힐 곳이 카메라에서 볼 때 조준점과 이 각도(도)보다 벌어지면 표시 (비스듬한 면의 아주 작은 총신 오차는 무시, 반동으로 생긴 어긋남은 더해서 제외)
 	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleBlockTolerance	   = 10.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleTooCloseDistance    = 15.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleBlockMaxDistance    = 500.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleBlockAngleTolerance = 0.5f;
 
+	// 조준점 확인용 표시 (내 캐릭터만, 조준점을 정한 층: 초록 = 외부, 노랑 = 캡슐, 빨강 = 몸)
+	UPROPERTY(EditDefaultsOnly, Category = "Aim|Debug") bool bDrawAimPointDebug = false;
+
 private:
 	// 이 컴포넌트를 가진 무기 (없으면 nullptr)
 	ATPSWeapon* GetWeapon() const;
 
-	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용, OutHit을 주면 맞은 결과(대상·법선)도 반환, 안 맞으면 bBlockingHit = false)
-	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FHitResult* OutHit = nullptr) const;
+	// 시점 위치/방향에서 조준점·법선·조준 대상을 찾는 트레이스 (몸 -> 캡슐 -> 외부)
+	FTPSAimTraceResult TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const;
 };
