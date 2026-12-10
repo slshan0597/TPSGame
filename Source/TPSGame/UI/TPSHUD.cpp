@@ -14,6 +14,43 @@
 #include "Engine/Font.h"
 #include "Engine/World.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/CollisionProfile.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+ATPSHUD::ATPSHUD()
+{
+	// 총구 가림 표시는 애니메이션(총구 위치)·카메라 이동이 끝난 뒤 배치 (DrawHUD는 월드를 그린 뒤라 한 프레임 늦음)
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.TickGroup	  = TG_PostUpdateWork;
+
+	// HUD 액터는 기본적으로 숨김 -> 컴포넌트가 화면에 그려지도록 해제 (표시 여부는 컴포넌트 Visibility로)
+	SetHidden(false);
+
+	MuzzleMarker  = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("MuzzleMarker"));
+	RootComponent = MuzzleMarker;
+
+	MuzzleMarker->SetCollisionProfileName(UCollisionProfile::NoCollision_ProfileName);
+	MuzzleMarker->SetCastShadow(false);
+	MuzzleMarker->SetReceivesDecals(false);
+	MuzzleMarker->SetVisibility(false);
+}
+
+void ATPSHUD::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// 상태(O / X)·색을 바꿀 수 있도록 머티리얼 인스턴스 생성 (블루프린트에서 지정한 머티리얼 기준)
+	if (MuzzleMarker->GetMaterial(0)) MarkerMaterial = MuzzleMarker->CreateAndSetMaterialInstanceDynamic(0);
+}
+
+void ATPSHUD::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	UpdateMuzzleMarker();
+}
 
 /**
  * 그리기 (매 프레임마다 엔진에 의해 호출됨)
@@ -24,7 +61,7 @@ void ATPSHUD::DrawHUD()
 
 	if (!Canvas) return;
 
-	UFont*				 Font	= GEngine->GetMediumFont();
+	UFont*				 Font   = GEngine->GetMediumFont();
 	ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(GetOwningPawn());
 
 	if (!Player || Player->IsDead()) return;
@@ -35,7 +72,6 @@ void ATPSHUD::DrawHUD()
 	const ATPSWeapon* Weapon = Player->GetWeapon();
 
 	DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetRecoilDeviation() : 0.f);
-	DrawMuzzleBlockMarker(Player);
 	DrawPlayerStatus(Player, Font);
 }
 
@@ -68,58 +104,79 @@ void ATPSHUD::DrawCrosshair(float CenterX, float CenterY, bool bAiming, float De
 
 /**
  * 총구 가림 표시 (무기가 준비된 상태에서만)
- *	- Blocked	: 막힌 지점에 흰색 'O'
- *	- TooClose	: 막힌 지점에 빨간색 'X'
+ *	- Blocked	: 탄이 맞을 곳에 흰색 'O' / TooClose : 빨간색 'X' (머티리얼 Shape·Color)
+ *	- 월드에 놓는 평면: 맞은 면의 법선을 따라 눕히고, 앞에 있는 물체(다리·엄폐물)에 가려짐
+ *	- 위치: 착탄 지점에서 카메라 쪽으로 MarkerCameraOffset (카메라를 향한 선 위라 화면 위치는 그대로, 깊이만 앞으로)
+ *	- 크기: 화면에서 MarkerPixelSize 픽셀 (깊이 x 2 x tan(시야각 절반) / 화면 너비 = 픽셀 하나의 월드 크기)
  *	- 달리기/공중/재장전 등 사격 불가 상태는 총을 내려 총구 방향이 조준과 무관하므로 표시하지 않음 (검사도 생략)
  *	- 임시: 달리기 판정이지만 실제 속도가 걷기 속도보다 느린 경우(벽에 막힘 등)는 표시 (달리기 판정이 입력 기준이라 생기는 문제, 판정 개선 시 제거)
  */
-void ATPSHUD::DrawMuzzleBlockMarker(ATPSPlayerCharacter* Player)
+void ATPSHUD::UpdateMuzzleMarker()
 {
-	const ATPSWeapon* Weapon = Player->GetWeapon();
+	ETPSMuzzleBlockState State = ETPSMuzzleBlockState::Clear;
+	FVector				 BlockPoint;
+	FVector				 BlockNormal;
+	FVector				 ViewLocation;
+	FVector				 ViewDirection;
 
-	const bool bSlowSprint = Player->IsSprintActive() && Player->GetVelocity().Size2D() < Player->GetDefaultWalkSpeed();	// 임시
+	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(GetOwningPawn());
+	const ATPSWeapon*		   Weapon = Player ? Player->GetWeapon() : nullptr;
 
-	if (!Weapon || !(Player->IsWeaponReady() || bSlowSprint)) return;
-
-	FVector					   BlockPoint;
-	const ETPSMuzzleBlockState State = Weapon->GetAimComponent()->GetMuzzleBlockState(BlockPoint);
-
-	if (State == ETPSMuzzleBlockState::Clear) return;
-
-	// 'Project'	: 월드 좌표 -> 화면 좌표, 카메라 뒤면 Z가 0
-	const FVector Screen = Project(BlockPoint);
-
-	if (Screen.Z <= 0.f) return;
-
-	const float Size = 8.f;
-
-	if (State == ETPSMuzzleBlockState::TooClose)
+	if (Weapon && !Player->IsDead())
 	{
-		const FLinearColor Color = FLinearColor::Red;
+		const bool bSlowSprint = Player->IsSprintActive() && Player->GetVelocity().Size2D() < Player->GetDefaultWalkSpeed();	// 임시
 
-		DrawLine(Screen.X - Size, Screen.Y - Size, Screen.X + Size, Screen.Y + Size, Color, 2.f);	// '\'
-		DrawLine(Screen.X - Size, Screen.Y + Size, Screen.X + Size, Screen.Y - Size, Color, 2.f);	// '/'
-	}
-	else
-	{
-		// 원을 16개의 짧은 선으로 그림
-		const FLinearColor Color	= FLinearColor::White;
-		const int32		   Segments = 16;
-
-		for (int32 i = 0; i < Segments; ++i)
+		if (Player->IsWeaponReady() || bSlowSprint)
 		{
-			const float A0 = 2.f * PI * i / Segments;
-			const float A1 = 2.f * PI * (i + 1) / Segments;
+			const UTPSWeaponAimComponent* Aim = Weapon->GetAimComponent();
 
-			DrawLine(
-				Screen.X + FMath::Cos(A0) * Size,
-				Screen.Y + FMath::Sin(A0) * Size,
-				Screen.X + FMath::Cos(A1) * Size,
-				Screen.Y + FMath::Sin(A1) * Size,
-				Color,
-				2.f);
+			State = Aim->GetMuzzleBlockState(BlockPoint, BlockNormal);
+
+			Aim->GetAimView(ViewLocation, ViewDirection);
 		}
 	}
+
+	int32 ViewportWidth  = 0;
+	int32 ViewportHeight = 0;
+
+	if (PlayerOwner) PlayerOwner->GetViewportSize(ViewportWidth, ViewportHeight);
+
+	const UStaticMesh* MarkerMesh = MuzzleMarker->GetStaticMesh();
+
+	if (State == ETPSMuzzleBlockState::Clear || ViewportWidth <= 0 || !MarkerMesh)
+	{
+		MuzzleMarker->SetVisibility(false);
+
+		return;
+	}
+
+	// 모양·색 (상태가 바뀔 때만)
+	if (State != MarkerState && MarkerMaterial)
+	{
+		const bool bTooClose = (State == ETPSMuzzleBlockState::TooClose);
+
+		MarkerMaterial->SetScalarParameterValue(TEXT("Shape"), bTooClose ? 1.f : 0.f);
+		MarkerMaterial->SetVectorParameterValue(TEXT("Color"), bTooClose ? TooCloseColor : BlockedColor);
+	}
+
+	MarkerState = State;
+
+	// 위치: 카메라 쪽으로 당김 (착탄 지점과 카메라 사이 거리의 절반을 넘지 않게)
+	const FVector ToView   = ViewLocation - BlockPoint;
+	const FVector Location = BlockPoint + ToView.GetSafeNormal() * FMath::Min(MarkerCameraOffset, static_cast<float>(ToView.Size()) * 0.5f);
+
+	// 방향: 평면의 위(+Z)를 맞은 면의 법선으로 (법선이 없으면 카메라를 향함)
+	const FVector Normal = BlockNormal.IsNearlyZero() ? -ViewDirection : BlockNormal;
+
+	// 크기: 화면에서 일정한 픽셀
+	const float FOV		  = (PlayerOwner && PlayerOwner->PlayerCameraManager) ? PlayerOwner->PlayerCameraManager->GetFOVAngle() : 90.f;
+	const float Depth	  = FMath::Max(static_cast<float>(FVector::DotProduct(Location - ViewLocation, ViewDirection)), 1.f);
+	const float WorldSize = 2.f * Depth * FMath::Tan(FMath::DegreesToRadians(FOV * 0.5f)) * MarkerPixelSize / ViewportWidth;
+	const float MeshSize  = FMath::Max(static_cast<float>(MarkerMesh->GetBounds().BoxExtent.X) * 2.f, 1.f);	// 엔진 Plane = 100cm
+
+	MuzzleMarker->SetWorldLocationAndRotation(Location, FRotationMatrix::MakeFromZ(Normal).Rotator());
+	MuzzleMarker->SetWorldScale3D(FVector(WorldSize / MeshSize));
+	MuzzleMarker->SetVisibility(true);
 }
 
 // 글자를 화면 "가로 가운데"에 그리는 도우미 함수

@@ -7,7 +7,8 @@
 #include "Core/TPSTypes.h"
 #include "TPSWeaponAimComponent.generated.h"
 
-class ATPSWeapon;
+class  ATPSWeapon;
+struct FHitResult;
 
 /**
  * 무기 조준 (무기가 기본 컴포넌트로 가짐, 계산만 하고 복제하지 않음)
@@ -42,11 +43,11 @@ public:
 
 	/**
 	 * 총구 가림 상태 (HUD 표시, 사격 제한 공용)
-	 *	- Blocked / TooClose면 탄이 맞을 위치를 OutBlockPoint로 반환
+	 *	- Blocked / TooClose면 탄이 맞을 위치를 OutBlockPoint, 맞을 면의 법선을 OutBlockNormal로 반환
 	 *	- 호출할 때마다 트레이스 최대 3번 (총신 + 조준점 + 사격 방향)
 	 */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Aim")
-	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint) const;
+	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint, FVector& OutBlockNormal) const;
 
 	// 조준점을 찾는 최대 거리 (서버 검증의 기대 방향 깊이 범위도 사용)
 	float GetAimRange() const { return AimRange; }
@@ -69,6 +70,6 @@ private:
 	// 이 컴포넌트를 가진 무기 (없으면 nullptr)
 	ATPSWeapon* GetWeapon() const;
 
-	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용, OutNormal을 주면 맞은 면의 법선도 반환)
-	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FVector* OutNormal = nullptr) const;
+	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용, OutHit을 주면 맞은 결과(대상·법선)도 반환, 안 맞으면 bBlockingHit = false)
+	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FHitResult* OutHit = nullptr) const;
 };

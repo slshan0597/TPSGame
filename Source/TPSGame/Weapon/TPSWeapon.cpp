@@ -249,8 +249,9 @@ void ATPSWeapon::PerformLocalFire()
 	if (!OwnerCharacter) return;
 
 	FVector BlockPoint;
+	FVector BlockNormal;
 
-	if (AimComponent->GetMuzzleBlockState(BlockPoint) == ETPSMuzzleBlockState::TooClose) return;
+	if (AimComponent->GetMuzzleBlockState(BlockPoint, BlockNormal) == ETPSMuzzleBlockState::TooClose) return;
 
 	FVector ShotOrigin;
 	FVector ShotDirection;
