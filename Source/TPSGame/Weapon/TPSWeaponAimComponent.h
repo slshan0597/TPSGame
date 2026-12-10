@@ -1,0 +1,74 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Core/TPSTypes.h"
+#include "TPSWeaponAimComponent.generated.h"
+
+class ATPSWeapon;
+
+/**
+ * 무기 조준 (무기가 기본 컴포넌트로 가짐, 계산만 하고 복제하지 않음)
+ *	- 조준선		: 조준 시점(카메라·컨트롤러, 다른 화면은 복제된 조준 시점) + 조준점 트레이스
+ *						-> 캐릭터 AO·상체 보정(조준점), 조준 시점 복제·서버 상태 기록, 서버 검증(조준선·사거리)이 사용
+ *	- 총구 가림		: 조준점과 총신이 실제로 맞힐 곳을 비교 -> HUD 표시, 사격 제한(TooClose)
+ *	- 무기가 맡는 것: 총구 위치·사격 방향, 총신이 겨눌 점(영점·총구 튐), 반동, 탄도, 서버 검증
+ *	- 설정			: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(AimComponent)를 선택해 지정
+ */
+UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
+class TPSGAME_API UTPSWeaponAimComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	UTPSWeaponAimComponent();
+
+	/**
+	 * 조준점 계산 (상체 조준, 총구 가림 표시 공용)
+	 *	- 내 캐릭터·서버의 AI·서버가 보는 원격 플레이어	: 카메라 위치 + 컨트롤러 회전 기준
+	 *	- 클라이언트 화면의 다른 플레이어					: 서버가 복제한 조준 시점 기준 (쏜 사람 화면과 같은 조준선)
+	 *	- 'BlueprintPure = false'							: 실행 핀이 있는 노드로 만듦 (호출할 때마다 트레이스가 실행되므로 한 번만 부르고 변수로 저장해서 사용)
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Aim")
+	FVector GetAimPoint() const;
+
+	// 조준점 + 맞은 면의 법선 (아무것도 맞지 않으면 법선 = 0, 캐릭터 AO가 같은 면이 이어지는지 판단할 때 사용)
+	FVector GetAimPointAndNormal(FVector& OutNormal) const;
+
+	// 조준 시점 (위치 + 방향), GetAimPoint의 트레이스 기준과 같음 (캐릭터 AO의 부드러운 조준, 조준 시점 복제, 서버 검증도 사용)
+	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
+
+	/**
+	 * 총구 가림 상태 (HUD 표시, 사격 제한 공용)
+	 *	- Blocked / TooClose면 탄이 맞을 위치를 OutBlockPoint로 반환
+	 *	- 호출할 때마다 트레이스 최대 3번 (총신 + 조준점 + 사격 방향)
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Aim")
+	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint) const;
+
+	// 조준점을 찾는 최대 거리 (서버 검증의 기대 방향 깊이 범위도 사용)
+	float GetAimRange() const { return AimRange; }
+
+protected:
+	// 조준점을 찾는 최대 거리 (먼 목표도 실제 지점을 찾아야 총신이 정확히 향함, 총알 사거리는 탄도로 결정)
+	UPROPERTY(EditDefaultsOnly, Category = "Aim") float AimRange = 100000.f;
+
+	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
+	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)
+	//	- TooCloseDistance	: 앞의 장애물이 총구에서 이 거리 안이면 사격 불가
+	//	- MaxDistance		: 총구에서 총신 방향으로 이 거리까지만 검사 (더 먼 곳은 표시하지 않음)
+	//	- AngleTolerance	: 맞힐 곳이 카메라에서 볼 때 조준점과 이 각도(도)보다 벌어지면 표시 (비스듬한 면의 아주 작은 총신 오차는 무시, 반동으로 생긴 어긋남은 더해서 제외)
+	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleBlockTolerance	   = 10.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleTooCloseDistance    = 15.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleBlockMaxDistance    = 500.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleBlockAngleTolerance = 0.5f;
+
+private:
+	// 이 컴포넌트를 가진 무기 (없으면 nullptr)
+	ATPSWeapon* GetWeapon() const;
+
+	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용, OutNormal을 주면 맞은 면의 법선도 반환)
+	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FVector* OutNormal = nullptr) const;
+};

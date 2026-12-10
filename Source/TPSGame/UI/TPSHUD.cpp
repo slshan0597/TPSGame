@@ -7,6 +7,7 @@
 #include "Character/TPSHealthComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
 #include "Weapon/TPSWeapon.h"
+#include "Weapon/TPSWeaponAimComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -81,7 +82,7 @@ void ATPSHUD::DrawMuzzleBlockMarker(ATPSPlayerCharacter* Player)
 	if (!Weapon || !(Player->IsWeaponReady() || bSlowSprint)) return;
 
 	FVector					   BlockPoint;
-	const ETPSMuzzleBlockState State = Weapon->GetMuzzleBlockState(BlockPoint);
+	const ETPSMuzzleBlockState State = Weapon->GetAimComponent()->GetMuzzleBlockState(BlockPoint);
 
 	if (State == ETPSMuzzleBlockState::Clear) return;
 

@@ -5,6 +5,7 @@
 #include "Character/TPSCharacterBase.h"
 #include "Character/TPSPlayerCharacter.h"
 #include "Weapon/TPSWeapon.h"
+#include "Weapon/TPSWeaponAimComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -242,11 +243,11 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	FVector ViewLocation;
 	FVector ViewDirection;
 
-	Weapon->GetAimView(ViewLocation, ViewDirection);
+	Weapon->GetAimComponent()->GetAimView(ViewLocation, ViewDirection);
 
 	// 깊이 기준 = 총구 깊이 (시점에서 조준 방향으로 총구까지), 조준점 깊이는 그 뒤로 얼마나 먼지로 (총구보다 가까우면 10cm)
 	FVector		   AimHitNormal;
-	const FVector  AimHitPoint	 = Weapon->GetAimPointAndNormal(AimHitNormal);
+	const FVector  AimHitPoint   = Weapon->GetAimComponent()->GetAimPointAndNormal(AimHitNormal);
 	const float	   MuzzleDepth	 = FMath::Max(FVector::DotProduct(Weapon->GetMuzzleLocation() - ViewLocation, ViewDirection), 0.f);
 	const float	   AimDepth		 = FVector::Dist(ViewLocation, AimHitPoint) - MuzzleDepth;
 	const FRotator ViewRotation  = ViewDirection.Rotation();

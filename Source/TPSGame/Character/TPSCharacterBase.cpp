@@ -5,6 +5,7 @@
 #include "Core/TPSTypes.h"
 #include "Character/TPSHealthComponent.h"
 #include "Weapon/TPSWeapon.h"
+#include "Weapon/TPSWeaponAimComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -268,7 +269,7 @@ void ATPSCharacterBase::UpdateServerFireState(float DeltaSeconds)
 		Sample.ReadyElapsed  = bCanFire ? Now - ServerFireAllowedSince : -1.f;
 		Sample.AimTurnSpeed  = ServerAimTurnSpeed;
 
-		CurrentWeapon->GetAimView(Sample.ViewLocation, Sample.ViewDirection);
+		CurrentWeapon->GetAimComponent()->GetAimView(Sample.ViewLocation, Sample.ViewDirection);
 
 		ServerCameraOffset = GetControlRotation().UnrotateVector(Sample.ViewLocation - Sample.ActorLocation);
 	}
@@ -316,7 +317,7 @@ void ATPSCharacterBase::UpdateReplicatedAimView()
 	FVector ViewLocation;
 	FVector ViewDirection;
 
-	CurrentWeapon->GetAimView(ViewLocation, ViewDirection);
+	CurrentWeapon->GetAimComponent()->GetAimView(ViewLocation, ViewDirection);
 
 	RepAimView.ViewOffset = ViewDirection.Rotation().UnrotateVector(ViewLocation - GetActorLocation());
 	RepAimView.Direction  = ViewDirection;

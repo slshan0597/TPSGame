@@ -4,6 +4,7 @@
 #include "Character/TPSCharacterRetargetAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
 #include "Weapon/TPSWeapon.h"
+#include "Weapon/TPSWeaponAimComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
@@ -58,7 +59,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 	// 2. 목표: 부드러운 조준점 (없으면 실제 조준점) -> 무기가 영점·총구 튐을 적용한 총신 목표점
 	FVector AimPointWorld;
 
-	if (!GetSourceSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimPoint();
+	if (!GetSourceSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimComponent()->GetAimPoint();
 
 	AimPointWorld = Weapon->GetBarrelAimPoint(AimPointWorld);
 

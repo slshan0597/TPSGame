@@ -10,6 +10,7 @@
 
 class  USkeletalMeshComponent;
 class  UTPSWeaponFXComponent;
+class  UTPSWeaponAimComponent;
 class  UTPSItemData;
 class  UTPSInventoryComponent;
 class  UTPSCharacterWeaponAnimSet;
@@ -73,28 +74,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData*				  GetItemData()		const { return ItemData; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSCharacterWeaponAnimSet* GetAnimSet()		const { return AnimSet; }
 
-	/**
-	 * 조준점 계산 (상체 조준, 총구 가림 표시 공용)
-	 *	- 내 캐릭터·서버의 AI·서버가 보는 원격 플레이어	: 카메라 위치 + 컨트롤러 회전 기준
-	 *	- 클라이언트 화면의 다른 플레이어					: 서버가 복제한 조준 시점 기준 (쏜 사람 화면과 같은 조준선)
-	 *	- 'BlueprintPure = false'	: 실행 핀이 있는 노드로 만듦 (호출할 때마다 트레이스가 실행되므로 한 번만 부르고 변수로 저장해서 사용)
-	 */
-	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
-	FVector GetAimPoint() const;
+	// 조준 (조준 시점·조준점·총구 가림, UTPSWeaponAimComponent)
+	UTPSWeaponAimComponent* GetAimComponent() const { return AimComponent; }
 
-	// 조준점 + 맞은 면의 법선 (아무것도 맞지 않으면 법선 = 0, 캐릭터 AO가 같은 면이 이어지는지 판단할 때 사용)
-	FVector GetAimPointAndNormal(FVector& OutNormal) const;
-
-	// 조준 시점 (위치 + 방향), GetAimPoint의 트레이스 기준과 같음 (캐릭터 AO의 부드러운 조준, 서버 검증도 사용)
-	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
-
-	/**
-	 * 총구 가림 상태 (HUD 표시, 사격 제한 공용)
-	 *	- Blocked / TooClose면 탄이 맞을 위치를 OutBlockPoint로 반환
-	 *	- 호출할 때마다 트레이스 최대 3번 (조준점 + 총신 + 사격 방향)
-	 */
-	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Weapon|Aim")
-	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint) const;
+	// 공용 도우미 (조준 컴포넌트도 사용)
+	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
+	//	- MakeTraceParams	: 무기 자신과 주인을 제외한 트레이스 설정
+	APawn*				  GetOwnerPawn()				  const;
+	FCollisionQueryParams MakeTraceParams(FName TraceTag) const;
 
 	// 총구 위치/방향 (상체 조준 보정, 총구 가림 판정 공용)
 	//	- 위치: 'Muzzle' 소켓이 없으면 무기 액터 위치
@@ -131,6 +118,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<UTPSWeaponFXComponent> FXComponent;
 
+	// 조준 (조준 시점·조준점·총구 가림, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UTPSWeaponAimComponent> AimComponent;
+
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FName MuzzleSocketName = TEXT("Muzzle");
@@ -151,7 +142,6 @@ protected:
 	ETPSAmmoType AmmoType = ETPSAmmoType::Rifle;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Damage			= 15.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float Range			= 100000.f;	// 조준점을 찾는 최대 거리 (먼 목표도 실제 지점을 찾아야 총신이 정확히 향함, 총알 사거리는 탄도로 결정)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;	// 분당 발사 수
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize	= 30;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime		= 2.f;
@@ -199,16 +189,6 @@ protected:
 	// 총알 경로 디버그 표시
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool bDrawDebugTrace = false;
 
-	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
-	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)
-	//	- TooCloseDistance	: 앞의 장애물이 총구에서 이 거리 안이면 사격 불가
-	//	- MaxDistance		: 총구에서 총신 방향으로 이 거리까지만 검사 (더 먼 곳은 표시하지 않음)
-	//	- AngleTolerance	: 맞힐 곳이 카메라에서 볼 때 조준점과 이 각도(도)보다 벌어지면 표시 (비스듬한 면의 아주 작은 총신 오차는 무시, 반동으로 생긴 어긋남은 더해서 제외)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockTolerance		 = 10.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleTooCloseDistance	 = 15.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockMaxDistance	 = 500.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Aim") float MuzzleBlockAngleTolerance = 0.5f;
-
 	// 서버 검증 (원격 플레이어의 발은 쏜 시각의 서버 상태 기록으로 검사 = 되감기)
 	//	- 모든 발: 발 번호, 연사 속도(쏜 시각 기준 발사 예산), 출발점 거리, 큰 각도(최후 안전장치)
 	//	- 원격 플레이어만 (서버가 직접 조종하는 호스트·AI는 쏘는 쪽 검사를 그대로 믿음): 쏜 시각, 사격 가능 상태·준비 시간, 사격 경로, 기대 방향과의 오차
@@ -250,15 +230,6 @@ private:
 
 	UTPSInventoryComponent* GetOwnerInventory()  const;
 	AController*			GetOwnerController() const;
-
-	// 공용 도우미
-	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
-	//	- MakeTraceParams	: 무기 자신과 주인을 제외한 트레이스 설정
-	APawn*				  GetOwnerPawn()				  const;
-	FCollisionQueryParams MakeTraceParams(FName TraceTag) const;
-
-	// 시점 위치/방향에서 조준점을 찾는 트레이스 (GetAimPoint가 사용, OutNormal을 주면 맞은 면의 법선도 반환)
-	FVector TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection, FVector* OutNormal = nullptr) const;
 
 	// 영점을 적용한 조준점 (출발점 -> 조준점 방향을 영점 거리에서 크로스헤어에 맞도록 위로 올림)
 	FVector GetZeroedAimPoint(const FVector& Origin, const FVector& AimPoint) const;
