@@ -44,10 +44,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Spine Aim") float SpineBlendTime = 0.2f;				// 켜고 끄는 시간 (상태 전환 블렌드와 같게)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Spine Aim") FName SourceMeshTag  = TEXT("AnimSource");	// 마네킹(애니메이션 원본) 메시의 태그 (부드러운 조준점을 읽음)
 
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName	RightHandBoneName	 = TEXT("CC_Base_R_Hand");	// 총이 붙은 손 (왼손 위치·총구 위치의 기준 뼈)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName	LeftHandBoneName	 = TEXT("CC_Base_L_Hand");	// 확인용 표시에서 실제 손 위치를 읽을 뼈
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") float	LeftHandIKBlendTime  = 0.2f;					// 켜고 끄는 시간 (0이면 즉시, 9단계에서 동작 애니메이션을 보고 결정)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FRotator LeftHandGripRotation = FRotator::ZeroRotator;	// 손잡이 소켓 기준 왼손 뼈 회전 (ADS Idle에서 측정한 값)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName RightHandBoneName	 = TEXT("CC_Base_R_Hand");	// 총이 붙은 손 (왼손 위치·총구 위치의 기준 뼈)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName LeftHandBoneName	 = TEXT("CC_Base_L_Hand");	// 확인용 표시에서 실제 손 위치를 읽을 뼈
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") float LeftHandIKBlendTime = 0.2f;					// 켜고 끄는 시간 (0이면 즉시, 9단계에서 동작 애니메이션을 보고 결정)
+
+	// 손잡이 소켓 기준 왼손 뼈 회전 (ADS Idle에서 측정한 값, CC_Base 리그 전용이므로 다른 리그는 ABP에서 다시 측정해 덮어쓸 것)
+	// FRotator 인자 순서는 (Pitch, Yaw, Roll)이고, 에디터 Details의 X / Y / Z는 Roll / Pitch / Yaw로 표시됨
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FRotator LeftHandGripRotation = FRotator(64.85f, 97.85f, -40.65f);
 
 	// 디버깅
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Debug") bool bDrawLeftHandIKDebug	   = false;	// 확인용 표시 (초록 = IK 목표, 빨강 = 실제 왼손 뼈 위치)

@@ -21,7 +21,12 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	GetCapsuleComponent()->InitCapsuleSize(42.f, 96.f);		// 캐릭터 충돌 캡슐의 크기 (반지름: 42cm, 절반 높이: 96cm (전체 약 1.9m))
+	GetCapsuleComponent()->InitCapsuleSize(30.f, 84.f);		// 캐릭터 충돌 캡슐의 크기 (반지름: 30cm, 절반 높이: 84cm (전체 약 1.7m))
+
+	// 캐릭터 메시 배치: 캡슐 바닥에 발이 닿게 절반 높이만큼 내리고, 메시 정면(+Y)을 캐릭터 정면(+X)으로 돌림
+	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -84.f), FRotator(0.f, -90.f, 0.f));
+
+	BaseEyeHeight = 68.f;	// 눈 높이 (캡슐 중심 기준, 카메라가 없을 때의 시점·복제 조준 시점을 받기 전 기준)
 
 	// 캐릭터(캡슐)는 카메라 좌우 방향으로 즉시 회전 (사격·판정 기준)
 	//	- 화면의 하체는 애님 인스턴스가 부드럽게 따라 돌림 (RootYawOffset), 상체는 부드러운 조준을 따라감 (AO)

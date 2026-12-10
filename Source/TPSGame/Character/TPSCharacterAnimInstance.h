@@ -72,11 +72,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetBlendOutSpeed = 10.f;				// 움직이거나 공중에 뜨면 하체가 몸 방향으로 돌아오는 속도
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceStartAngle		= 60.f;				// 서 있을 때 하체가 이만큼 뒤처지면 제자리 회전 시작 (RootYawOffsetLimit보다 작게)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlacePlayRate		= 1.5f;				// 제자리 회전 기본 재생 속도 (시작 각도에서)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceMaxPlayRate		= 3.0f;				// 하체가 한계까지 뒤처졌을 때 재생 속도 (빨리 따라잡기)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceMaxPlayRate		= 2.0f;				// 하체가 한계까지 뒤처졌을 때 재생 속도 (빨리 따라잡기)
 
 	// 사격 애니메이션 (애니메이션 세트의 Fire를 이 슬롯에 재생)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") FName FireSlotName	   = TEXT("UpperBodyAdditive");	// 마네킹 ABP의 상체 Additive 슬롯 이름
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendInTime  = 0.05f;						// 섞여 들어가는 시간 (연사 중 다시 재생될 때도)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendInTime  = 0.f;						// 섞여 들어가는 시간 (연사 중 다시 재생될 때도)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendOutTime = 0.1f;						// 끝날 때 빠지는 시간
 
 	// 방아쇠 검지 (비조준 대기 자세는 검지를 펴 둠, 쏘는 동안만 방아쇠에 검)

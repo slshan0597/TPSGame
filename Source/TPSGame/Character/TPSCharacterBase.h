@@ -145,9 +145,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	TSubclassOf<ATPSWeapon> DefaultWeaponClass;
 
-	// 무기를 붙일 스켈레탈 메시 소켓(또는 본) 이름
+	// 무기를 붙일 스켈레탈 메시 소켓(또는 본) 이름 (캐릭터 메시의 오른손 무기 소켓)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	FName WeaponSocketName = TEXT("hand_r");
+	FName WeaponSocketName = TEXT("WeaponSocket");
 
 	// 이동 상태별 행동 규칙 (Class Defaults에서 수정 가능, 표에 없는 상태는 모두 허용)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rules")

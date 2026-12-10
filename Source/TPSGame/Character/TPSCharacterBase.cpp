@@ -149,7 +149,7 @@ ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> Weapo
 		// 무기를 캐릭터 메시의 소캣(손)에 붙임
 		//	- 'GetMesh()'						: 캐릭터의 스켈레탈 메시
 		//	- 'SnapToTargetNotIncludingScale'	: 붙이는 규칙 (위치/회전은 소켓에 맞춤, 무기 자신의 크기는 유지)
-		//	- 'WeaponSocketName'				: 붙일 위치 (기본 값은 오른손 뼈 'hand_r')
+		//	- 'WeaponSocketName'				: 붙일 위치 (기본 값은 오른손 무기 소켓 'WeaponSocket')
 		Weapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, WeaponSocketName);
 
 		CurrentWeapon = Weapon;

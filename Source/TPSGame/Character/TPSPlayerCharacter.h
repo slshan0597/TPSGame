@@ -63,17 +63,16 @@ protected:
 	// 인벤토리
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<UTPSInventoryComponent> InventoryComponent;
 
-	// 이동
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float ADSWalkSpeed	  = 150.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed	  = 600.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 400.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float ADSWalkSpeed	  = 200.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed	  = 900.f;
 
 	// 달리기가 허용되는 이동 각도 (정면 기준)
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintMaxAngle = 50.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintMaxAngle = 60.f;
 
 	// 점프 높이 (및 중력 배율)
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float GravityMultiplier = 2.0f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float JumpHeight		   = 183.5f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float JumpHeight		   = 150.f;
 
 	// 입력
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputMappingContext> DefaultMappingContext;

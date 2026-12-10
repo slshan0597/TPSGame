@@ -73,7 +73,7 @@ protected:
 	TSubclassOf<UCameraShakeBase> FireCameraShake;
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleHip = 1.f;
-	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleADS = 0.5f;
+	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleADS = 0.25f;
 
 	// 예광탄·궤적 (탄도를 따라가는 꼬리, 위치가 움직이면 꼬리를 남기는 시스템, 탄도 서브시스템이 매 프레임 옮김)
 	//	- TracerSystem		: 예광탄 (빛나는 줄, 모든 화면, 주기에 맞는 발만)
