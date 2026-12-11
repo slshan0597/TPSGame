@@ -1,0 +1,312 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Core/TPSTypes.h"
+#include "Item/Weapon/TPSWeaponRecoil.h"
+#include "TPSWeapon.generated.h"
+
+class  USkeletalMeshComponent;
+class  UTPSWeaponFXComponent;
+class  UTPSWeaponAimComponent;
+class  UTPSInventoryComponent;
+class  UTPSItemData;
+class  UTPSAmmoFragment;
+class  UStaticMesh;
+class  UTPSCharacterWeaponAnimSet;
+class  APawn;
+class  APlayerController;
+struct FCollisionQueryParams;
+
+/**
+ * 투사체 무기 (서버 권한 방식)
+ *	- 연사 타이밍과 사격 방향(총구 위치 + 총신 방향)은 발사하는 쪽(로컬 플레이어 / 서버 AI)에서 계산
+ *	- 사격 방향은 이번 프레임 애니메이션이 끝난 뒤 측정 (Tick, TG_PostUpdateWork)
+ *	- 서버는 받은 위치·방향을 검증한 뒤 판정용 총알 발사, 탄약 차감 (비행·명중·데미지는 UTPSBulletBallisticsSubsystem)
+ *	- 화면용 총알: 쏜 사람은 즉시, 다른 사람은 Multicast로 받아서 발사 (데미지 없음)
+ */
+UCLASS()
+class TPSGAME_API ATPSWeapon : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ATPSWeapon();
+
+	virtual void Tick(float DeltaSeconds)												 override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void SetOwner(AActor* NewOwner)												 override;	// 주인이 바뀌면 서버 검증 기록(발 번호·발사 예산·시계 차·검증 전용 반동) 초기화
+
+	// 사격 출발점(총구)과 방향(총신, 총구 튐이 탄도에 반영)
+	void GetShotOriginAndDirection(FVector& OutOrigin, FVector& OutDirection) const;
+
+	// 사격 불가 -> 가능이 된 뒤 발사할 수 있기까지의 시간 (총이 올라오는 동안)
+	float GetReadyTime() const { return ReadyTime; }
+
+	// 총신이 겨눌 점 (상체 보정의 목표) = 조준점 + 영점 + 총구 튐
+	FVector GetBarrelAimPoint(const FVector& AimPoint) const;
+
+	// 반동으로 총구가 크로스헤어에서 벗어난 정도 (도, 총구 튐 + 비조준 상체가 못 따라온 조준 이동, 적응형 크로스헤어·총구 가림 판정 공용)
+	UFUNCTION(BlueprintPure, Category = "Weapon|Recoil")
+	float GetRecoilDeviation() const;
+
+	void StartFire();
+	void StopFire();
+	void Reload();
+	void CancelReload();	// 서버 전용, 탄약 변화 없음
+
+	// 서버 처리 (캐릭터의 ServerFireWeapon·ServerReloadWeapon이 호출)
+	//	- HandleShot			: 발사 요청 검증 후 판정용 총알 발사 (ClientTime: 쏜 시각, 쏘는 쪽 시계 / 호스트·AI는 무시)
+	//	- StartReloadOnServer	: 재장전 시작
+	void HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex, float ClientTime);
+	void StartReloadOnServer();
+
+	// 바닥의 무기를 주웠을 때 장전된 탄 수 설정 (서버 전용)
+	void SetCurrentAmmo(int32 NewAmmo);
+
+	// 예비 탄약이 있는지 확인 (인벤토리가 본인에게 복제되므로 본인 화면에서도 사용 가능)
+	bool HasReserveAmmo() const;
+
+	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetCurrentAmmo()  const { return CurrentAmmo; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetMagazineSize() const { return MagazineSize; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") bool						  IsReloading()		const { return bReloading; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType				  GetAmmoType()		const;		// 장전하는 탄약의 구경 (탄약 설정이 없으면 None)
+	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData*				  GetAmmoItem()		const { return AmmoItem; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSCharacterWeaponAnimSet* GetAnimSet()		const { return AnimSet; }
+
+	// 조준 (조준 시점·조준점·총구 가림, UTPSWeaponAimComponent)
+	UTPSWeaponAimComponent* GetAimComponent() const { return AimComponent; }
+
+	// 공용 도우미 (조준 컴포넌트도 사용)
+	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
+	//	- MakeTraceParams	: 무기 자신과 주인을 제외한 트레이스 설정
+	APawn*				  GetOwnerPawn()				  const;
+	FCollisionQueryParams MakeTraceParams(FName TraceTag) const;
+
+	// 총구 위치/방향 (상체 조준 보정, 총구 가림 판정 공용)
+	//	- 위치: 'Muzzle' 소켓이 없으면 무기 액터 위치
+	//	- 방향: 무기 규칙상 총구 방향 = 메시의 +Y
+	FVector GetMuzzleLocation()	 const;
+	FVector GetMuzzleDirection() const;
+
+	// 왼손 손잡이 위치 (월드, 왼손 IK 목표, 소켓이 없으면 무기 액터 위치)
+	FTransform GetLeftHandGripTransform() const;
+
+	// 장착 / 해제 (서버 전용, 사격 모드: 장착 = 기본 모드, 해제 = 안전)
+	void OnEquipped();
+	void OnUnequipped();
+
+	// 사격 모드 (조정간)
+	//	- GetFireModeAngle	: 해당 모드의 레버 각도 (이 무기에 없는 모드면 0)
+	UFUNCTION(BlueprintPure, Category = "Weapon|FireMode")
+	ETPSFireMode GetFireMode() const { return FireMode; }
+
+	float GetFireModeAngle(ETPSFireMode Mode) const;
+
+	// 노리쇠·방아쇠 (무기 애니메이션이 사용)
+	float GetBoltTravel()		const { return BoltTravel; }
+	float GetTriggerPullAngle() const { return TriggerPullAngle; }
+	float GetTimeBetweenShots() const { return TimeBetweenShots; }
+
+protected:
+	virtual void BeginPlay() override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<USkeletalMeshComponent> Mesh;
+
+	// 사격 연출 (사격음, 총구 화염 등, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UTPSWeaponFXComponent> FXComponent;
+
+	// 조준 (조준 시점·조준점·총구 가림, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UTPSWeaponAimComponent> AimComponent;
+
+	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	FName MuzzleSocketName = TEXT("Muzzle");
+
+	// 왼손 손잡이 소켓 이름 (왼손 IK 목표)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	FName LeftHandSocketName = TEXT("LeftHand");
+
+	// 이 무기를 들었을 때 캐릭터가 쓰는 애니메이션 세트 (무기 타입 공용, 타입 부모 BP에서 지정)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
+
+	// 이 무기가 장전하는 탄약 아이템 (탄약 조각 UTPSAmmoFragment가 붙은 데이터 에셋, ex_ 'DA_Ammo_545x39')
+	//	- 구경·피해량·기준 총구 속도·공기저항·탄피 메시는 탄약 조각에서 읽음
+	//	- 없거나 탄약 조각이 없으면 발사하지 않음 (시작 시 Output Log 경고)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	TObjectPtr<UTPSItemData> AmmoItem;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;	// 분당 발사 수
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize	= 30;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime		= 2.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.2f;		// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
+
+	// 탄도 (탄 자체의 값(기준 총구 속도·공기저항)은 탄약 조각, 여기는 총의 값)
+	//	- MuzzleVelocityScale	: 총구 속도 배율 (실제 총구 속도 = 탄약 기준 총구 속도 x 이 값, 총열이 기준보다 짧으면 1보다 작게, 1 = 탄약 측정 기준 총열)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics", meta = (ClampMin = "0.1")) float MuzzleVelocityScale = 1.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float BulletLifetime = 3.f;		// 총알이 사라지기까지 시간 (초)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float ZeroDistance	 = 10000.f;	// 영점 거리 (cm, 100m: 이 거리에서 크로스헤어에 맞음, 가까우면 약간 위, 멀면 아래)
+
+	// 정밀도 (총·탄 자체의 오차, 반동과 별개)
+	//	- 탄착군 지름 각도 (MOA: 1/60도, 100m에서 약 2.9cm), 사격 방향을 이 원뿔 안에서 흩뜨림
+	//	- 서버가 시드 + 발 번호로 적용 -> 쏜 사람 화면도 같은 값, 조작으로 없앨 수 없음
+	//	- 추후 탄약 등급·부착물(총열 등) 배율을 GetAccuracyMOA에서 곱함
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Ballistics") float AccuracyMOA = 2.f;
+
+	// 반동 (설정 설명은 FTPSWeaponRecoilSettings, 'ShowOnlyInnerProperties': 구조체 안 항목을 바로 펼쳐 표시)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Recoil", meta = (ShowOnlyInnerProperties))
+	FTPSWeaponRecoilSettings RecoilSettings;
+
+	/**
+	 * 무기 리그 규칙 (모든 무기 공통, 움직임은 뼈 축이 아니라 메시 축 기준)
+	 *	- 메시 축	: 총구 +Y, 위 +Z
+	 *	- Bolt		: 노리쇠, 메시 -Y(뒤)로 이동
+	 *	- Safety	: 조정간 레버, 뼈 위치(축 핀)에서 메시 X축으로 회전, +각도 = 레버 내림 (안전 -> 연사 -> 단발 순으로 커짐)
+	 *	- Trigger	: 방아쇠, 뼈 위치(축 핀)에서 메시 X축으로 회전, +각도 = 당김 (아래쪽 끝이 뒤로)
+	 *	- Magazine 등은 추가할 때 같은 방식으로 정함
+	 */
+	 // 조정간
+	 //	- FireModes			: 이 무기에 있는 모드와 레버 순서 (배열 순서 = 레버 순서, 없는 모드는 넣지 않음), 칸마다 레버 각도 (도, 메시 X축, + = 내림)
+	 //	- DefaultFireMode	: 장착할 때 모드 (목록에 없으면 안전이 아닌 첫 모드)
+	 //	- BurstCount		: 점사 발 수 (점사가 있는 무기만 사용)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FireMode") TArray<FTPSFireModeSetting> FireModes;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FireMode") ETPSFireMode				  DefaultFireMode = ETPSFireMode::Auto;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FireMode", meta = (ClampMin = "2", ClampMax = "3")) int32 BurstCount = 3;
+
+	// 노리쇠 최대 후퇴 거리 (cm, 메시 -Y 방향)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation", meta = (ClampMin = "0")) float BoltTravel = 10.f;
+
+	// 방아쇠 당김 각도 (도, 메시 X축, + = 당김)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Animation") float TriggerPullAngle = 18.f;
+
+	// 총알 경로 디버그 표시
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool bDrawDebugTrace = false;
+
+	// 서버 검증 (원격 플레이어의 발은 쏜 시각의 서버 상태 기록으로 검사 = 되감기)
+	//	- 모든 발: 발 번호, 연사 속도(쏜 시각 기준 발사 예산), 출발점 거리, 큰 각도(최후 안전장치)
+	//	- 원격 플레이어만 (서버가 직접 조종하는 호스트·AI는 쏘는 쪽 검사를 그대로 믿음): 쏜 시각, 사격 가능 상태·준비 시간, 사격 경로, 기대 방향과의 오차
+	//	- 쏜 시각		: 쏘는 쪽 시계 + 서버가 관찰한 가장 작은 시간 차(= 가장 짧은 지연) -> 서버 시계 기준, 캐릭터의 상태 기록 시간보다 오래되면 거부
+	//	- 되감기 구간	: 쏜 시각 - ServerRewindMargin ~ 지금 (서버는 클라이언트의 상태를 도착한 뒤 반영하므로, 쏜 순간의 상태는 쏜 시각 이후 기록에 있음)
+	//	- ServerFireBurstShots		: 발사 예산 최대치 (쏜 시각 간격 / 발사 간격만큼 채워지고 한 발에 1 소모, 쏘는 쪽 프레임 단위 오차와 지연 변화를 흡수)
+	//	- ServerRewindMargin		: 되감기 구간 앞쪽 여유 (이동 정보와 발사 요청의 도착 시간 차이, 프레임 오차)
+	//	- ServerRewindInterpStep	: 이웃한 상태 기록의 조준이 이 각도(도)보다 벌어지면 그 사이를 나눠서 평가 (네트워크에서 합쳐져 서버에 도착하지 않은 중간 조준 보완)
+	//	- ServerFireGraceTime		: 준비 시간 유예 (사격 가능이 된 뒤 ReadyTime - 이 값 이상 지났으면 준비됨)
+	//	- ShotAngleTolerance		: 기대 방향과의 허용 오차 = 기본(조준 / 비조준) + 쏜 순간의 총구 튐(검증 전용 반동) + (비조준만) 조준 회전 속도 x ShotAngleTurnLagTimeHip
+	//									(비조준 상체가 카메라를 늦게 따라오는 시간, 상태 기록마다 그 순간의 회전 속도로 따로 계산해 하나라도 허용치 안이면 통과)
+	//	- ShotNearObstacleDistance	: 받은 사격 방향 바로 앞 이 거리 안이 장애물이면 방향 검사 생략 (벽에 붙어 쏘면 총신이 크게 벗어나지만 탄은 바로 앞 벽에 맞음)
+	//	- bEnforceShotDirection		: 방향 오차로 실제 거부할지 (허용치 측정 중에는 끄고 로그만)
+	//	- bLogShotValidation		: 원격 플레이어의 발마다 검사 값과 거부 원인을 Output Log에 출력 (측정·디버깅용)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotOriginDistance    = 300.f;	// 총구가 캐릭터에서 이 거리보다 멀면 거부
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotAngleError		   = 60.f;	// 사격 방향이 조준 방향과 이 각도보다 다르면 거부
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ServerFireBurstShots	   = 2.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ServerRewindMargin	   = 0.05f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ServerRewindInterpStep   = 1.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ServerFireGraceTime	   = 0.15f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ShotAngleToleranceADS    = 3.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ShotAngleToleranceHip    = 6.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ShotAngleTurnLagTimeHip  = 0.12f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ShotNearObstacleDistance = 300.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") bool  bEnforceShotDirection    = true;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") bool  bLogShotValidation	   = false;
+
+private:
+	// 발사 요청 (로컬 연사 타이머에서 호출, 실제 발사는 이번 프레임 애니메이션이 끝난 뒤 Tick에서)
+	void LocalFire();
+
+	// 사격 방향을 측정해 서버로 보냄 (Tick에서 호출)
+	void PerformLocalFire();
+
+	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용, ShotIndex: 발 번호 -> 예광탄 주기)
+	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex);
+
+	void FinishReload();
+
+	UTPSInventoryComponent* GetOwnerInventory()  const;
+	AController* GetOwnerController() const;
+
+	// 탄약
+	//	- GetAmmoFragment	: 탄약 아이템의 탄약 조각 (없으면 nullptr)
+	//	- GetMuzzleVelocity	: 실제 총구 속도 (cm/s, 탄약 기준 총구 속도 x 총구 속도 배율, 탄약 설정이 없으면 0)
+	//	- GetShellMesh		: 탄피 메시 (없으면 nullptr -> 나이아가라 기본 메시)
+	const UTPSAmmoFragment* GetAmmoFragment()   const;
+	float					GetMuzzleVelocity() const;
+	UStaticMesh*			GetShellMesh()		const;
+
+	// 영점을 적용한 조준점 (출발점 -> 조준점 방향을 영점 거리에서 크로스헤어에 맞도록 위로 올림)
+	FVector GetZeroedAimPoint(const FVector& Origin, const FVector& AimPoint) const;
+
+	// 출발점에서 총신이 겨눌 점 (영점 + 총구 튐 BarrelKick, GetBarrelAimPoint는 출발점 = 지금 총구, 튐 = 지금 반동)
+	FVector GetBarrelAimPointFrom(const FVector& Origin, const FVector& AimPoint, const FVector2D& BarrelKick) const;
+
+	// 서버 검증
+	//	- GetExpectedShotDirection	: 받은 출발점에서 기대되는 사격 방향 (조준선 위에서 받은 방향과 가장 가까운 점을 겨눈 총신, 조준선은 되감기 구간의 상태 기록 중 하나, BarrelKick: 쏜 순간의 총구 튐)
+	//	- GetShotAngleTolerance		: 기대 방향과의 허용 각도 (AimTurnSpeed: 그 상태의 조준 회전 속도, RecoilDeviation: 쏜 순간의 총구 튐 크기)
+	//	- IsShotPathBlocked			: 몸 -> 손 -> 총구 경로가 막혔는지 (총구를 벽 너머로 내민 사격, BodyLocation: 쏜 순간의 캐릭터 위치)
+	//	- IsShotNearObstacle		: 받은 사격 방향 바로 앞(ShotNearObstacleDistance 안)이 장애물(캐릭터 제외)인지
+	FVector GetExpectedShotDirection(const FVector& ShotOrigin, const FVector& ShotDirection, const FVector& ViewLocation, const FVector& ViewDirection, const FVector2D& BarrelKick) const;
+	float	GetShotAngleTolerance(float AimTurnSpeed, float RecoilDeviation)																										  const;
+	bool	IsShotPathBlocked(const FVector& BodyLocation, const FVector& ShotOrigin, const FVector& ShotDirection)																	  const;
+	bool	IsShotNearObstacle(const FVector& ShotOrigin, const FVector& ShotDirection)																								  const;
+
+	// 정밀도
+	//	- GetAccuracyMOA	: 최종 정밀도 (무기 x 추후 탄약·부착물 배율)
+	//	- ApplyDispersion	: 사격 방향을 정밀도 원뿔 안에서 흩뜨림 (시드 + 발 번호 -> 서버·쏜 사람 화면이 같은 값)
+	float	GetAccuracyMOA()										   const;
+	FVector ApplyDispersion(const FVector& Direction, int32 ShotIndex) const;
+
+	// 반동 입력
+	//	- IsOwnerADS				: 조준 중인지 (조준 단계는 다른 플레이어에게도 복제됨, AI는 비조준으로 봄)
+	//	- GetRecoilScale			: 수직(X)·수평(Y) 배율 = 이동 중 배율 x 부착물 (추후 손잡이 등)
+	//	- GetLocalPlayerController	: 이 컴퓨터가 조종하는 플레이어의 컨트롤러 (조준 이동 대상, AI·다른 사람이면 nullptr)
+	bool			   IsOwnerADS()				  const;
+	FVector2D		   GetRecoilScale()			  const;
+	APlayerController* GetLocalPlayerController() const;
+
+	/**
+	 * 네트워크 함수 (RPC - Remote Procedure Call)
+	 *	- 호출은 한 컴퓨터에서 하지만, 실제 실행은 서버나 다른 클라이언트에서 일어남
+	 *	- 발사·재장전 요청(클라이언트 -> 서버)은 캐릭터의 ServerFireWeapon·ServerReloadWeapon (상태 변경 요청과 같은 채널이라 순서가 보장됨)
+	 */
+
+	// 'NetMulticast'	: 서버에서 호출하면 서버 자신과 접속한 모든 클라이언트에서 실행
+	// 'Unreliable'		: 도착을 보장하지 않음, 대신 빠르고 네트워크 부담이 적음 (화면용이라 빠져도 판정에는 영향 없음)
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex);
+
+	UPROPERTY(Replicated) int32		   CurrentAmmo = 0;
+	UPROPERTY(Replicated) bool		   bReloading  = false;
+	UPROPERTY(Replicated) int32		   ShotSeed    = 0;						// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
+	UPROPERTY(Replicated) ETPSFireMode FireMode    = ETPSFireMode::Safe;	// 현재 사격 모드 (서버가 정함, 모두에게 복제 -> 레버 각도, 생성 직후·바닥은 안전)
+
+	// 이 무기에 있는 모드인지
+	bool HasFireMode(ETPSFireMode Mode) const;
+
+	int32 LocalShotIndex	  = 0;		// 쏜 발 수 (다음 발 번호, 쏜 사람 쪽)
+	int32 LastServerShotIndex = -1;		// 서버가 마지막으로 받은 발 번호 (같은 요청 반복·조작 차단)
+	float BarrelLength		  = 0.f;	// 손잡이(무기 위치) -> 총구 거리 (서버의 사격 경로 검사, 무기 고유값)
+
+	FTPSWeaponRecoil Recoil;							// 반동 상태와 계산 (총구 튐·조준 이동)
+	FTPSWeaponRecoil ValidationRecoil;					// 서버 검증 전용 반동 (원격 플레이어의 쏜 시각 간격으로 진행 -> 쏜 순간의 총구 튐 재현, 화면용 Recoil은 받아들인 시각 기준)
+	float			 ValidationRecoilTime = -1000.f;	// 검증 전용 반동을 마지막으로 진행한 쏜 시각
+
+	// 타이머 핸들
+	//	- 언리얼의 타이머는 "몇 초 뒤에, 또는 몇 초마다 함수를 실행"하라는 예약 기능
+	//	- 핸들은 그 예약을 가리키는 "번호표", 후에 이 번호표로 예약을 취소할 수 있음
+	FTimerHandle FireTimerHandle;		// 연사 예약
+	FTimerHandle ReloadTimerHandle;		// 재장전 완료 예약
+
+	float TimeBetweenShots		 = 0.1f;
+	float LastLocalFireTime		 = -1000.f;
+	float ServerFireBudget		 = 0.f;								// 서버 발사 예산 (쏜 시각 간격만큼 채워지고 한 발에 1 소모, 최대 ServerFireBurstShots)
+	float LastServerFireTime	 = -1000.f;							// 서버가 마지막으로 받아들인 발의 쏜 시각 (서버 시계)
+	float ServerClientTimeOffset = TNumericLimits<float>::Max();	// 서버 시계 - 쏘는 쪽 시계의 가장 작은 값 (= 가장 짧은 지연, 쏜 시각을 서버 시계로 바꿀 때 더함)
+	bool  bLocalShotPending		 = false;							// 이번 프레임에 발사 요청이 있음 (Tick에서 처리, 요청·반동이 없으면 Tick을 꺼 둠)
+};

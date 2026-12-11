@@ -3,9 +3,9 @@
 
 #include "Character/TPSCharacterAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
-#include "Character/TPSPlayerCharacter.h"
-#include "Weapon/TPSWeapon.h"
-#include "Weapon/TPSWeaponAimComponent.h"
+#include "Character/Player/TPSPlayerCharacter.h"
+#include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Components/SkeletalMeshComponent.h"

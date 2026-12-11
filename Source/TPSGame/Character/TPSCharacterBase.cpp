@@ -3,9 +3,9 @@
 
 #include "Character/TPSCharacterBase.h"
 #include "Core/TPSTypes.h"
-#include "Character/TPSHealthComponent.h"
-#include "Weapon/TPSWeapon.h"
-#include "Weapon/TPSWeaponAimComponent.h"
+#include "Character/TPSCharacterHealthComponent.h"
+#include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -17,7 +17,7 @@ ATPSCharacterBase::ATPSCharacterBase()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
-	HealthComponent = CreateDefaultSubobject<UTPSHealthComponent>(TEXT("HealthComponent"));
+	HealthComponent = CreateDefaultSubobject<UTPSCharacterHealthComponent>(TEXT("HealthComponent"));
 
 	// 총알 판정은 메시의 피직스 에셋(부위별 바디)으로 받음
 	//	- 캡슐은 무시: 몸을 감싼 캡슐이 먼저 맞으면 팔·다리 사이 빈 곳도 명중이 됨

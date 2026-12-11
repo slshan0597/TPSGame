@@ -7,7 +7,7 @@
 #include "Core/TPSTypes.h"
 #include "TPSCharacterBase.generated.h"
 
-class UTPSHealthComponent;
+class UTPSCharacterHealthComponent;
 class ATPSWeapon;
 
 // 서버 상태 기록 한 칸 (원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사하기 위해 서버가 매 Tick + 클라이언트 이동을 처리할 때마다 저장)
@@ -48,7 +48,7 @@ public:
 	ATPSCharacterBase();
 
 	UFUNCTION(BlueprintPure, Category = "Health")
-	UTPSHealthComponent* GetHealthComponent() const { return HealthComponent; }
+	UTPSCharacterHealthComponent* GetHealthComponent() const { return HealthComponent; }
 
 	UFUNCTION(BlueprintPure, Category = "Health")
 	bool IsDead() const;
@@ -136,7 +136,7 @@ protected:
 	virtual void HandleDeath(AActor* Victim, AController* KillerController);
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
-	TObjectPtr<UTPSHealthComponent> HealthComponent;
+	TObjectPtr<UTPSCharacterHealthComponent> HealthComponent;
 
 	// 시체가 사라지기까지의 시간(초)
 	UPROPERTY(EditDefaultsOnly, Category = "Health")

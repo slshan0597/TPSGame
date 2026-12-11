@@ -3,11 +3,11 @@
 
 #include "UI/TPSHUD.h"
 #include "Core/TPSTypes.h"
-#include "Character/TPSPlayerCharacter.h"
-#include "Character/TPSHealthComponent.h"
+#include "Character/Player/TPSPlayerCharacter.h"
+#include "Character/TPSCharacterHealthComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
-#include "Weapon/TPSWeapon.h"
-#include "Weapon/TPSWeaponAimComponent.h"
+#include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Item/TPSItemData.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/Canvas.h"
@@ -198,7 +198,7 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 	const float Bottom = Canvas->ClipY - 80.f;
 
 	// 체력 표시
-	if (const UTPSHealthComponent* Health = Player->GetHealthComponent())
+	if (const UTPSCharacterHealthComponent* Health = Player->GetHealthComponent())
 	{
 		// 현재 체력 비율
 		const float Ratio = (Health->GetMaxHealth() > 0.f) ? (Health->GetHealth() / Health->GetMaxHealth()) : 0.f;

@@ -3,8 +3,8 @@
 
 #include "Character/TPSCharacterRetargetAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
-#include "Weapon/TPSWeapon.h"
-#include "Weapon/TPSWeaponAimComponent.h"
+#include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
