@@ -11,7 +11,6 @@
 #include "Camera/CameraShakeBase.h"
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
-#include "Item/Ammo/TPSBulletImpactSet.h"
 #include "Engine/StaticMesh.h"
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
@@ -96,21 +95,4 @@ void UTPSWeaponFXComponent::PlayFireCameraShake(APlayerController* ShooterContro
 	if (!FireCameraShake || !ShooterController || !ShooterController->PlayerCameraManager) return;
 
 	ShooterController->PlayerCameraManager->StartCameraShake(FireCameraShake, bADS ? FireCameraShakeScaleADS : FireCameraShakeScaleHip);
-}
-
-UNiagaraSystem* UTPSWeaponFXComponent::GetTracerSystem(int32 ShotIndex) const
-{
-	if (!TracerSystem || TracerInterval <= 0) return nullptr;
-
-	return ShotIndex % TracerInterval == 0 ? TracerSystem.Get() : nullptr;
-}
-
-UNiagaraSystem* UTPSWeaponFXComponent::GetTrailSystem() const
-{
-	return TrailSystem.Get();
-}
-
-UTPSBulletImpactSet* UTPSWeaponFXComponent::GetImpactSet() const
-{
-	return ImpactSet.Get();
 }

@@ -2,9 +2,13 @@
 
 
 #include "Item/Ammo/TPSBulletBallisticsSubsystem.h"
+#include "Item/Ammo/TPSAmmoFragment.h"
+#include "Item/Ammo/TPSBulletImpactSet.h"
+#include "Item/Ammo/TPSBulletImpactSubsystem.h"
 #include "Core/TPSTypes.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
+#include "GameFramework/PlayerController.h"
 #include "GameFramework/DamageType.h"
 #include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
@@ -12,20 +16,39 @@
 #include "NiagaraFunctionLibrary.h"
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
-#include "Item/Ammo/TPSBulletImpactSet.h"
-#include "Item/Ammo/TPSBulletImpactSubsystem.h"
+#include "Sound/SoundBase.h"
 
-void UTPSBulletBallisticsSubsystem::FireBullet(const FVector& Origin, const FVector& Velocity, const FTPSBulletParams& Params)
+/**
+ * 총알 발사
+ *	- 효과는 화면이 있는 컴퓨터만 (데디케이티드 서버 제외), 이 화면에 맞게 고름
+ *	  예광탄			: 예광탄인 발 (탄약의 예광탄 주기, 모든 화면에서 같은 발 번호 -> 같은 결과)
+ *	  궤적				: 쏜 사람의 화면, 모든 발
+ *	  지나가는 소리		: 쏜 사람이 아닌 화면, 예광탄인 발
+ *	- 예광탄·궤적: 총구에서 생성, 이후 Tick에서 한 프레임 늦게 총알 위치를 따라감
+ */
+void UTPSBulletBallisticsSubsystem::FireBullet(const UTPSAmmoFragment& Ammo, const FTPSBulletLaunch& Launch)
 {
 	FTPSBullet& Bullet = Bullets.AddDefaulted_GetRef();
 
-	Bullet.Location = Origin;
-	Bullet.Velocity = Velocity;
-	Bullet.Params   = Params;
+	Bullet.Launch	= Launch;
+	Bullet.Ammo		= &Ammo;
+	Bullet.Location = Launch.Origin;
+	Bullet.Velocity = Launch.Velocity;
 
-	// 예광탄·궤적: 총구에서 생성, 이후 Tick에서 한 프레임 늦게 총알 위치를 따라감 (끄면 꼬리가 사라진 뒤 풀로 반환)
-	Bullet.Tracer = SpawnTrailComponent(Params.TracerSystem.Get(), Origin, Velocity);
-	Bullet.Trail  = SpawnTrailComponent(Params.TrailSystem.Get(),  Origin, Velocity);
+	if (GetWorld()->GetNetMode() == NM_DedicatedServer) return;
+
+	const bool bTracer = Ammo.IsTracerShot(Launch.ShotIndex);
+
+	if (bTracer) Bullet.Tracer = SpawnTrailComponent(Ammo.TracerSystem.Get(), Launch.Origin, Launch.Velocity);
+
+	if (Launch.bShooterView)
+	{
+		Bullet.Trail = SpawnTrailComponent(Ammo.TrailSystem.Get(), Launch.Origin, Launch.Velocity);
+	}
+	else
+	{
+		Bullet.bFlybyPending = bTracer && Ammo.FlybySound != nullptr;
+	}
 }
 
 UNiagaraComponent* UTPSBulletBallisticsSubsystem::SpawnTrailComponent(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const
@@ -44,72 +67,96 @@ UNiagaraComponent* UTPSBulletBallisticsSubsystem::SpawnTrailComponent(UNiagaraSy
 }
 
 /**
- * 모든 총알 이동
- *	- 예광탄·궤적은 총알보다 한 프레임 늦게 따라감 (생성된 프레임에는 총구에 두어, 총구 -> 첫 위치 구간도 그려지게)
- *	- 예광탄·궤적 순서: 지난 프레임에 끝 위치로 옮긴 것 끄기 -> 지난 프레임에 끝난 것을 끝 위치로 옮기기 -> 날아가는 것을 이동 전 위치로 옮기기
- *	- 뒤에서부터 돌며 끝난 총알을 제거 ('RemoveAtSwap': 순서와 상관없이 마지막 원소와 바꿔 빠르게 제거)
- *	- 명중 처리(데미지)는 이동이 모두 끝난 뒤 (데미지로 다른 일이 일어나도 총알 목록이 바뀌는 중이 아니게)
+ * 모든 총알 처리 (단계별)
+ *	- Stopping	: 예광탄·궤적을 끝 위치로 -> Ending
+ *	- Ending	: 예광탄·궤적 끄기 -> Done
+ *	- Flying	: 예광탄·궤적을 이동 전 위치로 (총알보다 한 프레임 늦게 따라감, 생성된 프레임에는 총구) -> 이동 -> 지나가는 소리 -> 명중·수명이면 끝내기
+ *	- 명중 데미지는 이동이 모두 끝난 뒤 (데미지로 다른 일이 일어나도 총알 목록을 도는 중이 아니게), 그 뒤 Done 제거
  */
 void UTPSBulletBallisticsSubsystem::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	// 지난 프레임에 끝 위치로 옮긴 예광탄·궤적 끄기 (마지막 구간이 그려진 뒤)
-	for (const TWeakObjectPtr<UNiagaraComponent>& Tracer : EndingTracers)
-	{
-		if (UNiagaraComponent* Component = Tracer.Get()) Component->Deactivate();
-	}
+	const bool bHasScreen = GetWorld()->GetNetMode() != NM_DedicatedServer;
 
-	EndingTracers.Reset();
+	// 이 화면의 듣는 위치 (지나가는 소리, 프레임마다 한 번)
+	FVector	   ListenerLocation;
+	const bool bHasListener = GetListenerLocation(ListenerLocation);
 
-	// 지난 프레임에 끝난 예광탄·궤적을 끝 위치로 옮기기 (다음 Tick에서 끔)
-	for (const FTPSTracerStop& Stop : StoppingTracers)
-	{
-		if (UNiagaraComponent* Component = Stop.Tracer.Get())
-		{
-			Component->SetWorldLocation(Stop.Location);
-			EndingTracers.Add(Component);
-		}
-	}
+	// 이번 프레임에 명중한 총알 (목록 번호, 맞은 곳)
+	TArray<TPair<int32, FHitResult>> Hits;
 
-	StoppingTracers.Reset();
-
-	TArray<FTPSBulletHit> Hits;
-
-	for (int32 i = Bullets.Num() - 1; i >= 0; --i)
+	for (int32 i = 0; i < Bullets.Num(); ++i)
 	{
 		FTPSBullet& Bullet = Bullets[i];
-		FHitResult	Hit;
 
-		// 예광탄·궤적을 이동 전 위치로 (생성된 프레임에는 총구 그대로)
-		for (const TWeakObjectPtr<UNiagaraComponent>& Handle : { Bullet.Tracer, Bullet.Trail })
+		if (Bullet.Phase == EBulletPhase::Stopping)
 		{
-			if (UNiagaraComponent* Component = Handle.Get()) Component->SetWorldLocationAndRotation(Bullet.Location, Bullet.Velocity.Rotation());
-		}
-
-		if (StepBullet(Bullet, DeltaTime, Hit))
-		{
-			const FVector Direction = Bullet.Velocity.GetSafeNormal();
-
-			StopTracer(Bullet, Hit.ImpactPoint);
-
-			// 피탄 연출 (이 화면의 총알이 맞은 곳, 효과·탄흔은 피탄 서브시스템)
-			if (const UTPSBulletImpactSet* ImpactSet = Bullet.Params.ImpactSet.Get())
+			for (UNiagaraComponent* Component : { Bullet.Tracer.Get(), Bullet.Trail.Get() })
 			{
-				if (UTPSBulletImpactSubsystem* Impacts = GetWorld()->GetSubsystem<UTPSBulletImpactSubsystem>()) Impacts->PlayImpact(*ImpactSet, Hit, Direction);
+				if (Component) Component->SetWorldLocation(Bullet.Location);
 			}
 
-			Hits.Add({ Bullet.Params, Hit, Direction });
-			Bullets.RemoveAtSwap(i);
+			Bullet.Phase = EBulletPhase::Ending;
+
+			continue;
 		}
-		else if (Bullet.Age >= Bullet.Params.MaxLifetime)
+
+		if (Bullet.Phase == EBulletPhase::Ending)
 		{
-			StopTracer(Bullet, Bullet.Location);
-			Bullets.RemoveAtSwap(i);
+			for (UNiagaraComponent* Component : { Bullet.Tracer.Get(), Bullet.Trail.Get() })
+			{
+				if (Component) Component->Deactivate();
+			}
+
+			Bullet.Phase = EBulletPhase::Done;
+
+			continue;
+		}
+
+		if (Bullet.Phase != EBulletPhase::Flying) continue;
+
+		const UTPSAmmoFragment* Ammo = Bullet.Ammo.Get();
+
+		if (!Ammo)
+		{
+			FinishBullet(Bullet, Bullet.Location);
+
+			continue;
+		}
+
+		for (UNiagaraComponent* Component : { Bullet.Tracer.Get(), Bullet.Trail.Get() })
+		{
+			if (Component) Component->SetWorldLocationAndRotation(Bullet.Location, Bullet.Velocity.Rotation());
+		}
+
+		const FVector Start = Bullet.Location;
+		FHitResult	  Hit;
+		const bool	  bHit  = StepBullet(Bullet, *Ammo, DeltaTime, Hit);
+		const FVector End   = bHit ? FVector(Hit.ImpactPoint) : Bullet.Location;
+
+		if (Bullet.bFlybyPending && bHasListener) TryPlayFlyby(Bullet, *Ammo, Start, End, ListenerLocation);
+
+		if (bHit)
+		{
+			// 피탄 연출 (이 화면의 총알이 맞은 곳, 효과·탄흔은 피탄 서브시스템)
+			if (bHasScreen && Ammo->ImpactSet)
+			{
+				if (UTPSBulletImpactSubsystem* Impacts = GetWorld()->GetSubsystem<UTPSBulletImpactSubsystem>()) Impacts->PlayImpact(*Ammo->ImpactSet, Hit, Bullet.Velocity.GetSafeNormal());
+			}
+
+			Hits.Emplace(i, Hit);
+			FinishBullet(Bullet, End);
+		}
+		else if (Bullet.Age >= Bullet.Launch.MaxLifetime)
+		{
+			FinishBullet(Bullet, End);
 		}
 	}
 
-	for (const FTPSBulletHit& BulletHit : Hits) ApplyHit(BulletHit);
+	for (const TPair<int32, FHitResult>& Pair : Hits) ApplyHit(Bullets[Pair.Key], Pair.Value);
+
+	Bullets.RemoveAll([](const FTPSBullet& Bullet) { return Bullet.Phase == EBulletPhase::Done; });
 }
 
 TStatId UTPSBulletBallisticsSubsystem::GetStatId() const
@@ -119,16 +166,16 @@ TStatId UTPSBulletBallisticsSubsystem::GetStatId() const
 
 /**
  * 총알 한 프레임 이동
- *	- 가속도 = 중력(월드 기본 중력) + 공기저항(-계수 x 속력 x 속도, 속도^2에 비례해 진행 반대 방향)
+ *	- 가속도 = 중력(월드 기본 중력) + 공기저항(-계수 x 속력 x 속도, 속도^2에 비례해 진행 반대 방향, 계수는 탄약)
  *	- 속도를 먼저 바꾸고 그 속도로 이동 (짧은 시간 간격에서 충분히 정확)
  *	- 이번 프레임에 이동한 구간(시작 -> 끝)만 트레이스 -> 빠른 총알도 벽을 건너뛰지 않음
  */
-bool UTPSBulletBallisticsSubsystem::StepBullet(FTPSBullet& Bullet, float DeltaTime, FHitResult& OutHit) const
+bool UTPSBulletBallisticsSubsystem::StepBullet(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo, float DeltaTime, FHitResult& OutHit) const
 {
 	UWorld* World = GetWorld();
 
 	const FVector Gravity(0.f, 0.f, World->GetGravityZ());
-	const FVector Drag = -Bullet.Params.DragCoefficient * Bullet.Velocity.Size() * Bullet.Velocity;
+	const FVector Drag = -Ammo.DragCoefficient * Bullet.Velocity.Size() * Bullet.Velocity;
 
 	Bullet.Velocity += (Gravity + Drag) * DeltaTime;
 	Bullet.Age		+= DeltaTime;
@@ -140,15 +187,15 @@ bool UTPSBulletBallisticsSubsystem::StepBullet(FTPSBullet& Bullet, float DeltaTi
 
 	QueryParams.bReturnPhysicalMaterial = true;	// 맞은 면의 피지컬 머티리얼 (피탄·탄흔을 면 종류별로 고름)
 
-	if (AActor* Shooter = Bullet.Params.Shooter.Get()) QueryParams.AddIgnoredActor(Shooter);
-	if (AActor* Weapon	= Bullet.Params.Weapon.Get())  QueryParams.AddIgnoredActor(Weapon);
+	if (AActor* Shooter = Bullet.Launch.Shooter.Get())	    QueryParams.AddIgnoredActor(Shooter);
+	if (AActor* Causer  = Bullet.Launch.DamageCauser.Get()) QueryParams.AddIgnoredActor(Causer);
 
 	const bool bHit = World->LineTraceSingleByChannel(OutHit, Start, End, TPS_TRACE_WEAPON, QueryParams);
 
 	// 디버그: 서버 판정용 = 노랑, 클라이언트 화면용 = 하늘색, 명중 = 빨간 점
-	if (Bullet.Params.bDrawDebug)
+	if (Bullet.Launch.bDrawDebug)
 	{
-		const FColor Color = Bullet.Params.bDealDamage ? FColor::Yellow : FColor::Cyan;
+		const FColor Color = Bullet.Launch.bAuthoritative ? FColor::Yellow : FColor::Cyan;
 
 		DrawDebugLine(World, Start, bHit ? FVector(OutHit.ImpactPoint) : End, Color, false, 1.f, 0, 1.f);
 
@@ -163,43 +210,88 @@ bool UTPSBulletBallisticsSubsystem::StepBullet(FTPSBullet& Bullet, float DeltaTi
 }
 
 /**
- * 명중 처리
- *	- 판정용 총알만 데미지 (클라이언트 화면용은 멈추기만 함)
+ * 명중 데미지
+ *	- 판정용 총알만 (클라이언트 화면용은 멈추기만 함)
  *	- AI끼리는 서로 피해를 주지 않음 (PvP와 PvE는 허용)
+ *	- 피해량은 탄약, 방향은 맞은 순간의 진행 방향
  *	- 'ApplyPointDamage': 맞은 액터의 'OnTakeAnyDamage' 방송 -> 체력 컴포넌트가 체력 감소
  */
-void UTPSBulletBallisticsSubsystem::ApplyHit(const FTPSBulletHit& BulletHit) const
+void UTPSBulletBallisticsSubsystem::ApplyHit(const FTPSBullet& Bullet, const FHitResult& Hit) const
 {
-	const FTPSBulletParams& Params   = BulletHit.Params;
-	AActor*						  HitActor = BulletHit.Hit.GetActor();
+	const UTPSAmmoFragment* Ammo	 = Bullet.Ammo.Get();
+	AActor*					HitActor = Hit.GetActor();
 
-	if (!Params.bDealDamage || !HitActor) return;
+	if (!Bullet.Launch.bAuthoritative || !Ammo || !HitActor) return;
 
 	const APawn* HitPawn = Cast<APawn>(HitActor);
 
-	if (HitPawn && !HitPawn->IsPlayerControlled() && !Params.bShooterIsPlayer) return;
+	if (HitPawn && !HitPawn->IsPlayerControlled() && !Bullet.Launch.bShooterIsPlayer) return;
 
 	UGameplayStatics::ApplyPointDamage(
 		HitActor,
-		Params.Damage,
-		BulletHit.Direction,
-		BulletHit.Hit,
-		Params.InstigatorController.Get(),
-		Params.Weapon.Get(),
+		Ammo->Damage,
+		Bullet.Velocity.GetSafeNormal(),
+		Hit,
+		Bullet.Launch.InstigatorController.Get(),
+		Bullet.Launch.DamageCauser.Get(),
 		UDamageType::StaticClass());
 }
 
 /**
- * 예광탄·궤적 끝내기 (명중 = 탄착점, 수명 끝 = 마지막 위치)
- *	- 다음 Tick에서 끝 위치로 옮겨 마지막 구간을 그리게 하고, 그다음 Tick에서 끔
- *	- 끈 뒤에는 남은 꼬리가 사라지면 시스템이 끝나고 풀로 반환 (AutoRelease)
+ * 총알 끝내기 (명중 = 탄착점, 수명 끝 = 마지막 위치)
+ *	- 예광탄·궤적이 있으면 Stopping (다음 Tick에 끝 위치로, 그다음 Tick에 끔), 없으면 바로 Done
  */
-void UTPSBulletBallisticsSubsystem::StopTracer(FTPSBullet& Bullet, const FVector& EndLocation)
+void UTPSBulletBallisticsSubsystem::FinishBullet(FTPSBullet& Bullet, const FVector& EndLocation)
 {
-	for (TWeakObjectPtr<UNiagaraComponent>* Handle : { &Bullet.Tracer, &Bullet.Trail })
-	{
-		if (Handle->IsValid()) StoppingTracers.Add({ *Handle, EndLocation });
+	Bullet.Location		 = EndLocation;
+	Bullet.bFlybyPending = false;
+	Bullet.Phase		 = (Bullet.Tracer.IsValid() || Bullet.Trail.IsValid()) ? EBulletPhase::Stopping : EBulletPhase::Done;
+}
 
-		Handle->Reset();
-	}
+/**
+ * 지나가는 소리
+ *	- 듣는 위치를 구간 Start -> End에 수직으로 내린 위치의 비율 T (0 = Start, 1 = End)
+ *	  0 <= T < 1	: 이번 프레임에 가장 가까운 지점을 지나감 -> 그 지점과의 거리가 FlybyRadius 안이면 재생
+ *	  T < 0			: 이미 멀어지는 중 (듣는 위치가 총구 뒤 등) -> 재생 안 함
+ *	  T >= 1		: 아직 다가오는 중 -> 다음 프레임에 다시 판단 (그 전에 명중해 끝났으면 지나가지 않았으므로 재생 안 함)
+ *	- 구간 전체를 검사하므로 총알이 한 프레임에 크게 이동해도 건너뛰지 않음
+ *	- 소리 위치 = 가장 가까운 지점 (방향·거리감, 감쇠는 사운드 큐 설정)
+ */
+void UTPSBulletBallisticsSubsystem::TryPlayFlyby(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo, const FVector& Start, const FVector& End, const FVector& ListenerLocation) const
+{
+	const FVector Segment  = End - Start;
+	const double  LengthSq = Segment.SizeSquared();
+
+	if (LengthSq <= KINDA_SMALL_NUMBER) return;
+
+	const double T = FVector::DotProduct(ListenerLocation - Start, Segment) / LengthSq;
+
+	if (T < 0.0 || T >= 1.0) return;
+
+	const FVector Closest = Start + Segment * T;
+
+	if (FVector::DistSquared(Closest, ListenerLocation) > FMath::Square(static_cast<double>(Ammo.FlybyRadius))) return;
+
+	Bullet.bFlybyPending = false;
+
+	UGameplayStatics::PlaySoundAtLocation(this, Ammo.FlybySound.Get(), Closest);
+}
+
+/**
+ * 이 화면의 듣는 위치
+ *	- 첫 번째 플레이어 컨트롤러가 이 컴퓨터의 플레이어일 때만 (데디케이티드 서버의 컨트롤러는 원격 플레이어 것이라 제외)
+ *	- 'GetAudioListenerPosition': 실제 소리를 듣는 위치 (기본은 카메라 위치)
+ */
+bool UTPSBulletBallisticsSubsystem::GetListenerLocation(FVector& OutLocation) const
+{
+	APlayerController* PC = GetWorld()->GetFirstPlayerController();
+
+	if (!PC || !PC->IsLocalController()) return false;
+
+	FVector FrontDirection;
+	FVector RightDirection;
+
+	PC->GetAudioListenerPosition(OutLocation, FrontDirection, RightDirection);
+
+	return true;
 }

@@ -15,8 +15,6 @@
 #include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "GameFramework/PlayerController.h"
-#include "NiagaraSystem.h"
-#include "Item/Ammo/TPSBulletImpactSet.h"
 #include "Item/Ammo/TPSAmmoFragment.h"
 #include "Item/TPSItemData.h"
 
@@ -762,9 +760,8 @@ FVector ATPSWeapon::GetZeroedAimPoint(const FVector& Origin, const FVector& AimP
 
 	if (!Ammo || Distance <= KINDA_SMALL_NUMBER || Velocity <= 0.f || ZeroDistance <= 0.f) return AimPoint;
 
-	const float Drag	   = Ammo->DragCoefficient;
-	const float FlightTime = Drag > 0.f ? (FMath::Exp(Drag * ZeroDistance) - 1.f) / (Drag * Velocity)
-										: ZeroDistance / Velocity;
+	// 비행 시간은 탄약이 계산 (공기저항은 탄의 성질, 시작 속도는 무기가 넘김)
+	const float FlightTime = Ammo->GetFlightTime(Velocity, ZeroDistance);
 
 	const float Gravity = FMath::Abs(GetWorld()->GetGravityZ());
 	const float TanZero = 0.5f * Gravity * FlightTime * FlightTime / ZeroDistance;
@@ -967,10 +964,9 @@ APlayerController* ATPSWeapon::GetLocalPlayerController() const
 
 /**
  * 총알 발사 (탄도 서브시스템에 넘김)
- *	- 초기 속도 = 방향 x 총구 속도
+ *	- 무기가 정하는 것: 출발점, 초기 속도(방향 x 실제 총구 속도), 쏜 사람, 발 번호, 판정용 여부, 이 화면이 쏜 사람의 화면인지
+ *	- 탄약 조각이 정하는 것: 피해량, 공기저항, 예광탄·궤적·지나가는 소리·피탄 (탄도 서브시스템이 이 화면에 맞게 고름)
  *	- bAuthoritative: 서버 판정용(데미지) / 화면용(데미지 없음)
- *	- 예광탄: 이 컴퓨터 화면에 보이는 총알만 (클라이언트 = 화면용, 서버 = 판정용, 데디케이티드 서버 = 없음), 발 번호로 주기 판단
- *	- 궤적	: 쏜 사람 화면만 (이 컴퓨터가 조종하는 플레이어의 총알, AI·다른 사람 제외), 모든 발
  */
 void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex)
 {
@@ -979,28 +975,22 @@ void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bo
 
 	if (!Ballistics || !Ammo) return;
 
-	APawn* OwnerPawn = GetOwnerPawn();
-	FTPSBulletParams Params;
+	APawn*			 OwnerPawn = GetOwnerPawn();
+	FTPSBulletLaunch Launch;
 
-	Params.Shooter				= OwnerPawn;
-	Params.Weapon				= this;
-	Params.InstigatorController = OwnerPawn ? OwnerPawn->GetController() : nullptr;
-	Params.bShooterIsPlayer		= OwnerPawn && OwnerPawn->IsPlayerControlled();
-	Params.Damage				= Ammo->Damage;
-	Params.DragCoefficient		= Ammo->DragCoefficient;
-	Params.MaxLifetime			= BulletLifetime;
-	Params.bDealDamage			= bAuthoritative;
-	Params.bDrawDebug			= bDrawDebugTrace;
+	Launch.Origin				= Origin;
+	Launch.Velocity				= Direction * GetMuzzleVelocity();
+	Launch.Shooter				= OwnerPawn;
+	Launch.DamageCauser			= this;
+	Launch.InstigatorController = OwnerPawn ? OwnerPawn->GetController() : nullptr;
+	Launch.ShotIndex			= ShotIndex;
+	Launch.MaxLifetime			= BulletLifetime;
+	Launch.bShooterIsPlayer		= OwnerPawn && OwnerPawn->IsPlayerControlled();
+	Launch.bAuthoritative		= bAuthoritative;
+	Launch.bShooterView			= GetLocalPlayerController() != nullptr;
+	Launch.bDrawDebug			= bDrawDebugTrace;
 
-	if (FXComponent && GetNetMode() != NM_DedicatedServer)
-	{
-		Params.TracerSystem = FXComponent->GetTracerSystem(ShotIndex);
-		Params.ImpactSet	= FXComponent->GetImpactSet();
-
-		if (GetLocalPlayerController()) Params.TrailSystem = FXComponent->GetTrailSystem();
-	}
-
-	Ballistics->FireBullet(Origin, Direction * GetMuzzleVelocity(), Params);
+	Ballistics->FireBullet(*Ammo, Launch);
 }
 
 APawn* ATPSWeapon::GetOwnerPawn() const
