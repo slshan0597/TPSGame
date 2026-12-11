@@ -12,6 +12,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/StaticMesh.h"
+#include "Audio/TPSAudioLibrary.h"
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 {
@@ -22,7 +23,7 @@ UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 /**
  * 사격 연출 한 발
  *	- 전용 서버는 화면이 없으므로 생략 (리슨 서버 호스트는 화면이 있어 실행)
- *	- 사격음: 총구 위치에서
+ *	- 사격음: 공용 재생 함수 (쏜 사람의 화면은 2D, 다른 화면은 총구 위치에서 3D)
  *	- 총구 화염: 총구 소켓에 붙여 생성 (반동·애니메이션으로 총이 움직여도 따라감)
  *	  'KeepRelativeOffset'	: 위치(0)·회전(MuzzleFlashRotation)을 소켓 기준 값으로 사용
  *	  'AutoRelease'			: 재생이 끝나면 풀로 돌려보내 다음 발에 다시 씀 (초당 10번 생성되는 효과의 생성 비용 절약, 수명은 풀이 관리)
@@ -33,7 +34,7 @@ void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, 
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 
-	if (FireSound) UGameplayStatics::PlaySoundAtLocation(this, FireSound, ShotOrigin);
+	UTPSAudioLibrary::PlaySound(this, FireSound.Get(), ShotOrigin, GetOwner());	// 소리를 낸 액터 = 무기 (주인 캐릭터로 내 소리인지 판단)
 
 	// 노리쇠 왕복 (무기 메시에 무기 애님 블루프린트가 있을 때만)
 	if (UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr) WeaponAnim->NotifyFired();

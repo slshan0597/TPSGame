@@ -149,6 +149,12 @@ void ATPSPlayerCharacter::PawnClientRestart()
 			// 카메라(위) 각도 제한
 			if (PC->PlayerCameraManager) PC->PlayerCameraManager->ViewPitchMax = CameraPitchMax;
 		}
+
+		// 소리 듣는 기준 (방향은 카메라, 거리 감쇠는 캐릭터 눈 높이)
+		//	- 'SetAudioListenerAttenuationOverride'	: 거리 감쇠 계산 위치만 이 컴포넌트 + 오프셋으로 옮김 (좌우 방향은 카메라 그대로)
+		//	- 캡슐 중심 + 눈 높이 = GetPawnViewLocation과 같은 점 (탄도 서브시스템의 지나가는 소리 판정과 같은 기준)
+		//	- 이 캐릭터가 사라지면 엔진이 카메라 기준으로 되돌림 (약한 참조), 새 캐릭터를 조종하면 여기서 다시 지정
+		PC->SetAudioListenerAttenuationOverride(GetRootComponent(), FVector(0.f, 0.f, BaseEyeHeight));
 	}
 }
 

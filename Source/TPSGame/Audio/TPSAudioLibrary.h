@@ -1,0 +1,30 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Kismet/BlueprintFunctionLibrary.h"
+#include "TPSAudioLibrary.generated.h"
+
+class USoundBase;
+
+/**
+ * 효과음 공용 재생 (모든 효과음이 이 함수를 거침)
+ *	- 내 소리	: 소리를 낸 액터가 이 화면에서 조종 중인 내 캐릭터(또는 그 캐릭터가 가진 무기 등)면 2D (감쇠·방향 없음)
+ *	- 그 외		: 3D, 공용 감쇠(거리 외 설정, TPS Audio 설정) + 사운드 큐 감쇠의 거리 묶음
+ *	- 데디케이티드 서버는 엔진이 재생하지 않음
+ */
+UCLASS()
+class TPSGAME_API UTPSAudioLibrary : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
+public:
+	// 효과음 재생 (Sound: 소리, Location: 3D일 때 위치, Source: 소리를 낸 액터, 없으면 월드 소리로 보고 3D)
+	UFUNCTION(BlueprintCallable, Category = "TPS|Audio", meta = (WorldContext = "WorldContextObject"))
+	static void PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source);
+
+	// 소리를 낸 액터가 이 화면에서 조종 중인 내 캐릭터인지 (주인을 따라 올라가며 확인: 무기 -> 캐릭터)
+	UFUNCTION(BlueprintPure, Category = "TPS|Audio")
+	static bool IsLocalSource(const AActor* Source);
+};

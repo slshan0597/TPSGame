@@ -101,7 +101,7 @@ private:
 	// 지나가는 소리 (이번 프레임 구간 Start -> End에서 듣는 위치와 가장 가까운 점을 지나고, 그 거리가 탄약의 FlybyRadius 안이면 그 점에서 한 번 재생)
 	void TryPlayFlyby(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo, const FVector& Start, const FVector& End, const FVector& ListenerLocation) const;
 
-	// 이 화면의 듣는 위치 (로컬 플레이어 컨트롤러의 오디오 리스너, 없으면 false: 데디케이티드 서버 등)
+	// 이 화면의 듣는 위치 (거리 판정 기준: 조종 중인 캐릭터의 눈 높이, 캐릭터가 없으면 카메라, 로컬 플레이어가 없으면 false: 데디케이티드 서버 등)
 	bool GetListenerLocation(FVector& OutLocation) const;
 
 	TArray<FTPSBullet> Bullets;

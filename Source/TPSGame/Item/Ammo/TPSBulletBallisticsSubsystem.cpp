@@ -17,6 +17,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
+#include "Audio/TPSAudioLibrary.h"
 
 /**
  * 총알 발사
@@ -255,7 +256,7 @@ void UTPSBulletBallisticsSubsystem::FinishBullet(FTPSBullet& Bullet, const FVect
  *	  T < 0			: 이미 멀어지는 중 (듣는 위치가 총구 뒤 등) -> 재생 안 함
  *	  T >= 1		: 아직 다가오는 중 -> 다음 프레임에 다시 판단 (그 전에 명중해 끝났으면 지나가지 않았으므로 재생 안 함)
  *	- 구간 전체를 검사하므로 총알이 한 프레임에 크게 이동해도 건너뛰지 않음
- *	- 소리 위치 = 가장 가까운 지점 (방향·거리감, 감쇠는 사운드 큐 설정)
+ *	- 소리 위치 = 가장 가까운 지점 (공용 재생 함수: 공용 감쇠 + 사운드 큐의 거리)
  */
 void UTPSBulletBallisticsSubsystem::TryPlayFlyby(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo, const FVector& Start, const FVector& End, const FVector& ListenerLocation) const
 {
@@ -274,19 +275,28 @@ void UTPSBulletBallisticsSubsystem::TryPlayFlyby(FTPSBullet& Bullet, const UTPSA
 
 	Bullet.bFlybyPending = false;
 
-	UGameplayStatics::PlaySoundAtLocation(this, Ammo.FlybySound.Get(), Closest);
+	UTPSAudioLibrary::PlaySound(this, Ammo.FlybySound.Get(), Closest, Bullet.Launch.Shooter.Get());	// 쏜 사람 (내 총알은 이미 제외 -> 항상 3D)
 }
 
 /**
- * 이 화면의 듣는 위치
+ * 이 화면의 듣는 위치 (거리 판정 기준)
  *	- 첫 번째 플레이어 컨트롤러가 이 컴퓨터의 플레이어일 때만 (데디케이티드 서버의 컨트롤러는 원격 플레이어 것이라 제외)
- *	- 'GetAudioListenerPosition': 실제 소리를 듣는 위치 (기본은 카메라 위치)
+ *	- 조종 중인 캐릭터가 있으면 눈 높이 ('GetPawnViewLocation' = 캡슐 중심 + BaseEyeHeight)
+ *	  -> 플레이어 캐릭터가 지정한 소리 거리 감쇠 기준(SetAudioListenerAttenuationOverride)과 같은 점
+ *	- 캐릭터가 없으면 (관전 등) 실제 소리를 듣는 위치 ('GetAudioListenerPosition', 카메라)
  */
 bool UTPSBulletBallisticsSubsystem::GetListenerLocation(FVector& OutLocation) const
 {
 	APlayerController* PC = GetWorld()->GetFirstPlayerController();
 
 	if (!PC || !PC->IsLocalController()) return false;
+
+	if (const APawn* Pawn = PC->GetPawn())
+	{
+		OutLocation = Pawn->GetPawnViewLocation();
+
+		return true;
+	}
 
 	FVector FrontDirection;
 	FVector RightDirection;
