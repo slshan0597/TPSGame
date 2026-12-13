@@ -232,6 +232,7 @@ bool ATPSWeapon::HasFireMode(ETPSFireMode Mode) const
  *	  (노리쇠가 돌아오기 전에는 방아쇠가 걸리지 않음, 검지·방아쇠만 움직이고 소리, 내 화면 전용)
  *	  사격 가능 상태(달리기는 누르는 순간 양보하므로 가능)면 이번 누름에 한 발을 보장 -> 준비 시간 중 놓아도 준비되면 쏨
  *	  공중·상체 동작 중에 누르면 보장하지 않음 (누르고 있으면 가능해질 때 쏨)
+ *	  보장한 발이 남은 채 다시 누르면 새 누름으로 세지 않음 (진행 중인 점사는 끝까지, 준비 시간 중 연타해도 한 발)
  *	- 놓을 때: 사격 자세 유지 시간 시작 (달리기·자동 재장전을 미루고, 그 사이 다시 누르면 준비 시간 없이 바로 사격)
  *	- 탄창이 비면 빈 격발·놓음으로 사격 자세 유지를 늘리지 않음 -> 마지막 발 + 유지 시간이 지나면 클릭과 상관없이 자동 재장전
  */
@@ -243,11 +244,15 @@ void ATPSWeapon::StartFire()
 	ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner());
 	const bool		   bCanFire		  = OwnerCharacter && OwnerCharacter->CanFireNow();
 
-	bTriggerHeld   = true;
-	ShotsThisPress = 0;
+	bTriggerHeld = true;
 
 	// 방아쇠를 누르고 있는 동안 Tick으로 발사 처리 (탄창이 비어 있어도 켬: 누른 채 재장전이 끝나면 이어서 사격)
 	SetActorTickEnabled(true);
+
+	// 이전 누름의 보장한 발이 아직 남았으면 이번 누름은 새로 세지 않음 (진행 중인 점사는 끝까지, 다시 당겨도 발 수가 늘지 않음)
+	if (OwedShots > 0) return;
+
+	ShotsThisPress = 0;
 
 	if (GetCurrentAmmo() <= 0)
 	{
@@ -323,7 +328,8 @@ int32 ATPSWeapon::GetMaxShotsPerPress() const
  *	- 막는 것: 탄약 설정 없음(BeginPlay에서 경고)·재장전 중·탄창 0, 이번 누름의 발 수 제한(모드), 연사 간격, 무기 준비(사격 가능 + 준비 시간)
  *	- 탄창이 비거나 발 수 제한에 닿으면 보장한 발을 지움 (빈 격발은 누를 때만, 재장전은 캐릭터가 사격 자세가 끝난 뒤 자동으로)
  *	- 무기 준비는 매 프레임 확인 -> 준비가 끝난 프레임에 바로 발사
- *	- 연사 간격: 제때 쏘고 있으면 간격을 이어 붙이고(다음 = 예정 시각 + 간격, 프레임 단위 지연이 쌓이지 않음), 쉬었다 쏘면 지금 + 간격
+ *	- 연사 간격: 예정 시각보다 한 프레임 안으로 늦었으면 간격을 이어 붙이고(다음 = 예정 시각 + 간격, 프레임 단위 지연이 쌓이지 않음),
+ *	  그보다 늦었으면(다시 누름·준비 대기·총구 막힘 등으로 쉬었다 쏨) 지금 + 간격 -> 두 발 사이가 발사 간격보다 크게 줄지 않음
  */
 void ATPSWeapon::UpdateTrigger()
 {
@@ -349,7 +355,9 @@ void ATPSWeapon::UpdateTrigger()
 	// 총구가 장애물에 너무 가까우면 쏘지 않고 대기 (보장한 발 유지 -> 벗어나면 바로 발사)
 	if (!PerformLocalFire()) return;
 
-	NextShotTime	= (Now - NextShotTime < TimeBetweenShots) ? NextShotTime + TimeBetweenShots : Now + TimeBetweenShots;
+	const bool bOnSchedule = Now - NextShotTime < GetWorld()->GetDeltaSeconds();	// 예정 시각보다 늦은 정도가 한 프레임 미만
+
+	NextShotTime	= bOnSchedule ? NextShotTime + TimeBetweenShots : Now + TimeBetweenShots;
 	FireStanceUntil = Now + FireStanceHoldTime;
 	OwedShots		= FMath::Max(OwedShots - 1, 0);
 
