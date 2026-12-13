@@ -13,6 +13,8 @@
 #include "GameFramework/PlayerController.h"
 #include "Engine/StaticMesh.h"
 #include "Audio/TPSAudioLibrary.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 {
@@ -24,11 +26,13 @@ UTPSWeaponFXComponent::UTPSWeaponFXComponent()
  * 사격 연출 한 발
  *	- 전용 서버는 화면이 없으므로 생략 (리슨 서버 호스트는 화면이 있어 실행)
  *	- 사격음: 공용 재생 함수 (쏜 사람의 화면은 2D, 다른 화면은 총구 위치에서 3D)
+ *	- 노리쇠: 무기 메시의 무기 애님 인스턴스에 발사 알림 (후퇴 -> 복귀)
  *	- 총구 화염: 총구 소켓에 붙여 생성 (반동·애니메이션으로 총이 움직여도 따라감)
  *	  'KeepRelativeOffset'	: 위치(0)·회전(MuzzleFlashRotation)을 소켓 기준 값으로 사용
  *	  'AutoRelease'			: 재생이 끝나면 풀로 돌려보내 다음 발에 다시 씀 (초당 10번 생성되는 효과의 생성 비용 절약, 수명은 풀이 관리)
- *	- 노리쇠: 무기 메시의 무기 애님 인스턴스에 발사 알림 (후퇴 -> 복귀)
- *	- 탄피	: Eject 소켓 위치에 생성 (붙이지 않음, 사수 속도 전달, 탄약의 탄피 메시를 User 파라미터 'ShellMesh'로 전달)
+ *	- 노리쇠가 끝까지 후퇴한 시점: 노리쇠 소리 + 탄피 (PlayBoltRearward)
+ *	  무기 애님 인스턴스의 후퇴 시간 뒤에 타이머로 실행 (발마다 따로 예약 -> 한 프레임에 여러 발이 와도 발마다 탄피 하나)
+ *	  무기 애님 블루프린트가 없는 무기는 노리쇠가 움직이지 않으므로 발사 순간에 실행
  */
 void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh) const
 {
@@ -37,7 +41,9 @@ void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, 
 	UTPSAudioLibrary::PlaySound(this, FireSound.Get(), ShotOrigin, GetOwner());	// 소리를 낸 액터 = 무기 (주인 캐릭터로 내 소리인지 판단)
 
 	// 노리쇠 왕복 (무기 메시에 무기 애님 블루프린트가 있을 때만)
-	if (UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr) WeaponAnim->NotifyFired();
+	UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr;
+
+	if (WeaponAnim) WeaponAnim->NotifyFired();
 
 	if (MuzzleFlashSystem && WeaponMesh && WeaponMesh->DoesSocketExist(MuzzleSocketName))
 	{
@@ -53,7 +59,40 @@ void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, 
 			ENCPoolMethod::AutoRelease);
 	}
 
-	if (ShellEjectSystem && WeaponMesh) SpawnShellEject(WeaponMesh, ShellMesh);
+	if (!WeaponMesh) return;
+
+	const float BoltRearwardTime = WeaponAnim ? WeaponAnim->GetBoltRearwardTime() : 0.f;
+
+	if (BoltRearwardTime <= 0.f)
+	{
+		PlayBoltRearward(WeaponMesh, ShellMesh);
+
+		return;
+	}
+
+	// 예약 시간 동안 무기가 사라질 수 있어 약한 참조로 넘김 (사라졌으면 생략)
+	TWeakObjectPtr<const UTPSWeaponFXComponent> WeakThis(this);
+	TWeakObjectPtr<USkeletalMeshComponent>		WeakMesh(WeaponMesh);
+	TWeakObjectPtr<UStaticMesh>					WeakShellMesh(ShellMesh);
+
+	FTimerHandle TimerHandle;	// 발마다 새 예약 (취소할 일이 없어 저장하지 않음)
+
+	GetWorld()->GetTimerManager().SetTimer(TimerHandle, FTimerDelegate::CreateLambda([WeakThis, WeakMesh, WeakShellMesh]()
+		{
+			if (WeakThis.IsValid() && WeakMesh.IsValid()) WeakThis->PlayBoltRearward(WeakMesh.Get(), WeakShellMesh.Get());
+		}), BoltRearwardTime, false);
+}
+
+/**
+ * 노리쇠가 끝까지 후퇴한 시점 (탄피가 약실에서 빠져 배출구로 튀어나가는 순간)
+ *	- 노리쇠 소리: 내 화면 전용 (다른 화면에서는 사격음에 묻히는 작은 소리라 발마다 소리 수를 늘리지 않음)
+ *	- 탄피	: 모든 화면, Eject 소켓 위치에 생성 (붙이지 않음, 사수 속도 전달, 탄약의 탄피 메시를 User 파라미터 'ShellMesh'로 전달)
+ */
+void UTPSWeaponFXComponent::PlayBoltRearward(USkeletalMeshComponent* WeaponMesh, UStaticMesh* ShellMesh) const
+{
+	UTPSAudioLibrary::PlaySound(this, BoltSound.Get(), WeaponMesh->GetComponentLocation(), GetOwner(), false);
+
+	if (ShellEjectSystem) SpawnShellEject(WeaponMesh, ShellMesh);
 }
 
 void UTPSWeaponFXComponent::SpawnShellEject(USkeletalMeshComponent* WeaponMesh, UStaticMesh* ShellMesh) const

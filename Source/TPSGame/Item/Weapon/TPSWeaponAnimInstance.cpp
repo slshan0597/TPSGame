@@ -38,6 +38,12 @@ void UTPSWeaponAnimInstance::NotifyFired(bool bDryFire)
 	if (!bDryFire) BoltCycleTime = 0.f;
 }
 
+// 노리쇠가 끝까지 후퇴하는 시간 (노리쇠 위치 계산과 무기 FX 컴포넌트의 노리쇠 소리·탄피 시점이 같은 값을 씀)
+float UTPSWeaponAnimInstance::GetBoltRearwardTime() const
+{
+	return Weapon ? FMath::Max(Weapon->GetTimeBetweenShots() * BoltRearwardRatio, KINDA_SMALL_NUMBER) : 0.f;
+}
+
 // 레버 회전 = 메시 X축(Roll)으로 현재 모드 각도 (무기 리그 규칙, + = 내림)
 void UTPSWeaponAnimInstance::UpdateSelector()
 {
@@ -61,8 +67,8 @@ void UTPSWeaponAnimInstance::UpdateBolt(float DeltaSeconds)
 	BoltCycleTime += DeltaSeconds;
 
 	const float Interval	 = Weapon->GetTimeBetweenShots();
-	const float RearwardTime = FMath::Max(Interval * BoltRearwardRatio, KINDA_SMALL_NUMBER);
-	const float ReturnTime	 = FMath::Max(Interval * BoltReturnRatio,	KINDA_SMALL_NUMBER);
+	const float RearwardTime = GetBoltRearwardTime();
+	const float ReturnTime	 = FMath::Max(Interval * BoltReturnRatio, KINDA_SMALL_NUMBER);
 
 	float Alpha = 0.f;
 

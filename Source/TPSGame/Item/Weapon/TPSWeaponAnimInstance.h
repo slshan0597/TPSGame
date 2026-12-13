@@ -21,6 +21,9 @@ public:
 	// 한 발 쏨 (노리쇠 왕복 시작, 방아쇠 당김, 무기 FX 컴포넌트가 호출, bDryFire: 빈 격발이면 방아쇠만)
 	void NotifyFired(bool bDryFire = false);
 
+	// 노리쇠가 끝까지 후퇴하는 데 걸리는 시간 (발사 간격 x BoltRearwardRatio, 무기 FX 컴포넌트가 노리쇠 소리·탄피 시점으로 사용)
+	float GetBoltRearwardTime() const;
+
 protected:
 	virtual void NativeInitializeAnimation()			   override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;

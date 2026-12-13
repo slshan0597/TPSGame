@@ -16,7 +16,8 @@ class UStaticMesh;
 /**
  * 무기 사격 연출 (무기가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
  *	- 무기가 한 발마다 PlayFireEffects 호출: 쏜 사람 화면은 PerformLocalFire에서 즉시, 다른 화면은 MulticastFireEffects에서
- *	- 연출: 사격음, 총구 화염, 노리쇠 알림, 탄피 배출 (모든 화면) / 카메라 흔들림 (쏜 사람 화면만, PlayFireCameraShake)
+ *	- 연출: 사격음, 총구 화염, 노리쇠 알림 (모든 화면) -> 노리쇠가 끝까지 후퇴한 시점에 탄피 배출 (모든 화면)·노리쇠 소리 (쏜 사람 화면만)
+ *	  카메라 흔들림 (쏜 사람 화면만, PlayFireCameraShake)
  *	- 설정: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(FXComponent)를 선택해 지정
  *	- 총의 효과만 가짐 (총알의 효과인 예광탄·궤적·지나가는 소리·피탄은 탄약 조각, 탄도 서브시스템이 처리)
  */
@@ -61,6 +62,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
 	TObjectPtr<USoundBase> FireModeSound;
 
+	// 노리쇠 소리 (발마다 노리쇠가 끝까지 후퇴한 시점, 내 화면 전용)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
+	TObjectPtr<USoundBase> BoltSound;
+
 	// 총구 화염 (한 발마다 총구 소켓에 붙여 생성, 풀링)
 	//	- MuzzleFlashRotation	: 소켓 기준 회전 보정 (Niagara 시스템이 앞으로 보는 축을 총열 방향에 맞춤, AK12 Muzzle 소켓은 +X가 총열 방향)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|MuzzleFlash")
@@ -85,5 +90,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleADS = 0.25f;
 
 private:
+	// 노리쇠가 끝까지 후퇴한 시점 (노리쇠 소리 + 탄피)
+	void PlayBoltRearward(USkeletalMeshComponent* WeaponMesh, UStaticMesh* ShellMesh) const;
+
 	void SpawnShellEject(USkeletalMeshComponent* WeaponMesh, UStaticMesh* ShellMesh) const;
 };
