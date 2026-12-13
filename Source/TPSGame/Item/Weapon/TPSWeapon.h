@@ -54,18 +54,21 @@ public:
 
 	/**
 	 * 방아쇠 (조작 주체: 로컬 플레이어 / 서버 AI)
-	 *	- StartFire			: 방아쇠 당김 (누를 때 한 번). 사격 가능 상태에서 누르면 그 누름은 최소 한 발 보장
+	 *	- StartFire			: 방아쇠 당김 (누를 때 한 번). 사격 가능 상태에서 누르면 그 누름은 최소 한 발 보장 (점사 + FullBurst면 점사 발 수)
 	 *						  탄창이 비었으면 빈 격발 한 번 (마지막 발·이전 빈 격발 뒤 발사 간격이 지났을 때만)
 	 *	- StopFire			: 방아쇠 놓음. 사격 자세 유지 시간 시작
 	 *	- CancelFire		: 높은 우선순위 상태(공중·상체 동작·사망 등)로 사격이 불가능해졌을 때 보장한 발과 사격 자세 유지를 취소
 	 *						  (방아쇠를 계속 누르고 있으면 다시 가능해질 때 이어서 사격)
 	 *	- WantsFireStance	: 사격 자세가 필요한지 (방아쇠 누름 + 탄 있음 / 보장한 발 남음 / 사격 자세 유지 시간 안)
 	 *						  -> 캐릭터의 사격 상태·달리기 양보·자동 재장전 대기
+	 *	- IsTriggerActive	: 쏘는 중인지 (방아쇠를 누르고 있거나 보장한 발이 남음, 놓은 뒤 사격 자세 유지 시간은 제외)
+	 *						  -> 쏘는 동안 사격 모드 변경 막기
 	 */
 	void StartFire();
 	void StopFire();
 	void CancelFire();
 	bool WantsFireStance() const;
+	bool IsTriggerActive() const { return bTriggerHeld || OwedShots > 0; }
 
 	// 재장전
 	void Reload();
@@ -74,8 +77,10 @@ public:
 	// 서버 처리 (캐릭터의 ServerFireWeapon·ServerReloadWeapon이 호출)
 	//	- HandleShot			: 발사 요청 검증 후 판정용 총알 발사 (ClientTime: 쏜 시각, 쏘는 쪽 시계 / 호스트·AI는 무시)
 	//	- StartReloadOnServer	: 재장전 시작
+	//	- CycleFireModeOnServer	: 사격 모드를 목록 순서대로 다음 모드로 (안전은 건너뜀)
 	void HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex, float ClientTime);
 	void StartReloadOnServer();
+	void CycleFireModeOnServer();
 
 	// 바닥의 무기를 주웠을 때 장전된 탄 수 설정 (서버 전용)
 	void SetCurrentAmmo(int32 NewAmmo);
@@ -108,9 +113,11 @@ public:
 	// 왼손 손잡이 위치 (월드, 왼손 IK 목표, 소켓이 없으면 무기 액터 위치)
 	FTransform GetLeftHandGripTransform() const;
 
-	// 장착 / 해제 (서버 전용, 사격 모드: 장착 = 기본 모드, 해제 = 안전)
+	// 장착 / 떨어뜨림 (서버 전용)
+	//	- OnEquipped	: 사격 모드가 안전이면 기본 모드로 (등에 맸다가 다시 들면 고른 모드 유지)
+	//	- OnDropped		: 바닥에 떨어뜨리면 안전으로 (줍기 단계에서 호출)
 	void OnEquipped();
-	void OnUnequipped();
+	void OnDropped();
 
 	// 사격 모드 (조정간)
 	//	- GetFireModeAngle	: 해당 모드의 레버 각도 (이 무기에 없는 모드면 0)
@@ -302,11 +309,17 @@ private:
 	UPROPERTY(Replicated) int32		   CurrentAmmo			  = 0;
 	UPROPERTY(Replicated) int32		   LastProcessedShotIndex = -1;	// 서버가 처리한(통과·거부 모두) 마지막 발 번호 (쏜 사람에게만, 예측 탄 수의 기준)
 	UPROPERTY(Replicated) bool		   bReloading			  = false;
-	UPROPERTY(Replicated) int32		   ShotSeed				  = 0;					// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
-	UPROPERTY(Replicated) ETPSFireMode FireMode				  = ETPSFireMode::Safe;	// 현재 사격 모드 (서버가 정함, 모두에게 복제 -> 레버 각도, 생성 직후·바닥은 안전)
+	UPROPERTY(Replicated) int32		   ShotSeed				  = 0;	// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
+
+	// 현재 사격 모드 (서버가 정함, 모두에게 복제 -> 레버 각도, 생성 직후·바닥은 안전)
+	UPROPERTY(ReplicatedUsing = OnRep_FireMode) ETPSFireMode FireMode = ETPSFireMode::Safe;
 
 	// 이 무기에 있는 모드인지
 	bool HasFireMode(ETPSFireMode Mode) const;
+
+	// 사격 모드가 바뀜 (클라이언트: 복제 알림, 서버: CycleFireModeOnServer가 직접 호출, OldMode: 바뀌기 전 모드)
+	UFUNCTION()
+	void OnRep_FireMode(ETPSFireMode OldMode);
 
 	int32 LocalShotIndex	  = 0;		// 쏜 발 수 (다음 발 번호, 쏜 사람 쪽)
 	int32 LastServerShotIndex = -1;		// 서버가 마지막으로 받은 발 번호 (같은 요청 반복·조작 차단)

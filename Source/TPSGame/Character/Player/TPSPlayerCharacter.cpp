@@ -170,17 +170,18 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 
 	if (!EIC) return;
 
-	EIC->BindAction(MoveAction,   ETriggerEvent::Triggered, this, &ATPSPlayerCharacter::Move);
-	EIC->BindAction(LookAction,   ETriggerEvent::Triggered, this, &ATPSPlayerCharacter::Look);
-	EIC->BindAction(JumpAction,   ETriggerEvent::Started,   this, &ACharacter::Jump);
-	EIC->BindAction(JumpAction,   ETriggerEvent::Completed, this, &ACharacter::StopJumping);
-	EIC->BindAction(ADSAction,	  ETriggerEvent::Started,	this, &ATPSPlayerCharacter::OnADSPressed);
-	EIC->BindAction(ADSAction,	  ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnADSReleased);
-	EIC->BindAction(FireAction,   ETriggerEvent::Started,	this, &ATPSPlayerCharacter::OnFirePressed);
-	EIC->BindAction(FireAction,   ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnFireReleased);
-	EIC->BindAction(ReloadAction, ETriggerEvent::Started,	this, &ATPSPlayerCharacter::OnReloadPressed);
-	EIC->BindAction(SprintAction, ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnSprintPressed);
-	EIC->BindAction(SprintAction, ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnSprintReleased);
+	EIC->BindAction(MoveAction,     ETriggerEvent::Triggered, this, &ATPSPlayerCharacter::Move);
+	EIC->BindAction(LookAction,     ETriggerEvent::Triggered, this, &ATPSPlayerCharacter::Look);
+	EIC->BindAction(JumpAction,     ETriggerEvent::Started,   this, &ACharacter::Jump);
+	EIC->BindAction(JumpAction,     ETriggerEvent::Completed, this, &ACharacter::StopJumping);
+	EIC->BindAction(ADSAction,	    ETriggerEvent::Started,	  this, &ATPSPlayerCharacter::OnADSPressed);
+	EIC->BindAction(ADSAction,	    ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnADSReleased);
+	EIC->BindAction(FireAction,     ETriggerEvent::Started,	  this, &ATPSPlayerCharacter::OnFirePressed);
+	EIC->BindAction(FireAction,     ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnFireReleased);
+	EIC->BindAction(ReloadAction,   ETriggerEvent::Started,	  this, &ATPSPlayerCharacter::OnReloadPressed);
+	EIC->BindAction(SprintAction,   ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnSprintPressed);
+	EIC->BindAction(SprintAction,   ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnSprintReleased);
+	EIC->BindAction(FireModeAction, ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnFireModePressed);
 }
 
 void ATPSPlayerCharacter::Tick(float DeltaSeconds)
@@ -311,6 +312,9 @@ void ATPSPlayerCharacter::OnReloadPressed()
 {
 	Reload();
 }
+
+// 사격 모드 변경 (서버가 다음 모드로 바꾸고 복제, 레버·HUD·조정간 소리는 복제가 도착하면)
+void ATPSPlayerCharacter::OnFireModePressed() { CycleFireMode(); }
 
 /**
  * 달리기 입력

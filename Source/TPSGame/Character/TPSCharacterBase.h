@@ -60,6 +60,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat") void StartFire();
 	UFUNCTION(BlueprintCallable, Category = "Combat") void StopFire();
 	UFUNCTION(BlueprintCallable, Category = "Combat") void Reload();
+	UFUNCTION(BlueprintCallable, Category = "Combat") void CycleFireMode();	// 사격 모드 변경 요청 (사격 가능 상태 + 쏘는 중 아님일 때만, 서버가 목록 순서대로 다음 모드로)
 
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	ATPSWeapon* GetWeapon() const { return CurrentWeapon; }
@@ -86,6 +87,9 @@ public:
 
 	// 조준이 카메라를 따라오는 빠르기 (마네킹 ABP의 부드러운 조준, 무기 반동의 "비조준 상체가 못 따라온 양" 공용)
 	float GetAimFollowSpeed() const { return AimFollowSpeed; }
+
+	// 점사 방아쇠 방식 (무기가 방아쇠를 당길 때 읽음)
+	ETPSBurstTriggerMode GetBurstTriggerMode() const { return BurstTriggerMode; }
 
 	/**
 	 * 서버 사격 검증 (서버가 매 Tick 기록, 원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사 = 되감기)
@@ -115,12 +119,16 @@ public:
 	 *	- 받은 무기가 지금 든 무기일 때만 처리 (추후 무기 교체 중 도착한 요청 무시)
 	 *	- ServerFireWeapon		: 사격 출발점·방향, 발 번호, 쏜 시각(쏘는 쪽 시계)
 	 *	- ServerReloadWeapon	: 재장전 시작
+	 *	- ServerCycleFireMode	: 사격 모드를 다음 모드로 ("다음으로" 요청이라 연타해도 누른 횟수만큼 넘어감)
 	 */
 	UFUNCTION(Server, Reliable)
 	void ServerFireWeapon(ATPSWeapon* Weapon, FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex, float ClientTime);
 
 	UFUNCTION(Server, Reliable)
 	void ServerReloadWeapon(ATPSWeapon* Weapon);
+
+	UFUNCTION(Server, Reliable)
+	void ServerCycleFireMode(ATPSWeapon* Weapon);
 
 protected:
 	virtual void BeginPlay() override;
@@ -168,6 +176,10 @@ protected:
 	// 다른 화면에서 받은 조준 시점을 따라가는 속도 (복제 간격의 계단을 메움, 클수록 빠르고 덜 부드러움)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Replication")
 	float ProxyAimInterpSpeed = 20.f;
+
+	// 점사 방아쇠 방식 (지금은 기본값, 추후 게임 옵션에서 플레이어가 고른 값으로 바꿈, AI는 기본값)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat")
+	ETPSBurstTriggerMode BurstTriggerMode = ETPSBurstTriggerMode::FullBurst;
 
 	// 현재 상태의 규칙
 	const FTPSActionRules& GetCurrentRules() const;

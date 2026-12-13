@@ -52,6 +52,18 @@ enum class ETPSFireMode : uint8
 };
 
 /**
+ * 점사 방아쇠 방식 (플레이어 설정, 추후 게임 옵션에서 바꿈)
+ *	- FullBurst		: 한 번 클릭으로 점사 발 수를 모두 발사 (놓아도 끝까지, 점프 등 높은 우선순위만 끊음)
+ *	- HoldUpToCount	: 연사처럼 누른 동안만 발사, 한 번 누름에 최대 점사 발 수
+ */
+UENUM(BlueprintType)
+enum class ETPSBurstTriggerMode : uint8
+{
+	FullBurst		UMETA(DisplayName = "Full Burst"),
+	HoldUpToCount	UMETA(DisplayName = "Hold Up To Count")
+};
+
+/**
  * 조정간 한 칸
  *	- Mode			: 이 칸의 사격 모드
  *	- SelectorAngle	: 이 칸일 때 레버 회전 각도 (도, 안전 위치 기준, 메시 X축, + = 레버 내림)

@@ -43,12 +43,13 @@ ATPSWeapon::ATPSWeapon()
 	// 조준 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 복제하지 않음)
 	AimComponent = CreateDefaultSubobject<UTPSWeaponAimComponent>(TEXT("AimComponent"));
 
-	// 조정간 기본값 (AK 계열: 안전 -> 연사 -> 단발, 무기 BP에서 무기별로 수정)
+	// 조정간 기본값 (안전 -> 연사 -> 단발 -> 점사, 무기 BP에서 무기별로 수정, 점사 레버 각도는 임시)
 	FireModes =
 	{
-		FTPSFireModeSetting(ETPSFireMode::Safe, 0.f),
-		FTPSFireModeSetting(ETPSFireMode::Auto, 12.f),
-		FTPSFireModeSetting(ETPSFireMode::Semi, 24.f)
+		FTPSFireModeSetting(ETPSFireMode::Safe,	 0.f),
+		FTPSFireModeSetting(ETPSFireMode::Auto,	 12.f),
+		FTPSFireModeSetting(ETPSFireMode::Semi,	 24.f),
+		FTPSFireModeSetting(ETPSFireMode::Burst, 36.f)
 	};
 }
 
@@ -133,12 +134,13 @@ int32 ATPSWeapon::GetCurrentAmmo() const
 }
 
 /**
- * 장착 (서버): 기본 사격 모드로
+ * 장착 (서버): 사격 모드가 안전이면 기본 모드로
+ *	- 안전 = 생성 직후·바닥에서 주운 무기 -> 기본 모드, 이미 고른 모드가 있으면(등에 맸다가 다시 듦) 그대로
  *	- 기본 모드가 이 무기에 없으면 안전이 아닌 첫 모드, 그것도 없으면 안전
  */
 void ATPSWeapon::OnEquipped()
 {
-	if (!HasAuthority()) return;
+	if (!HasAuthority() || FireMode != ETPSFireMode::Safe) return;
 
 	if (HasFireMode(DefaultFireMode))
 	{
@@ -156,14 +158,55 @@ void ATPSWeapon::OnEquipped()
 			return;
 		}
 	}
-
-	FireMode = ETPSFireMode::Safe;
 }
 
-// 해제 (서버): 안전으로 (등에 맨 무기, 바닥의 무기)
-void ATPSWeapon::OnUnequipped()
+// 떨어뜨림 (서버): 바닥의 무기는 안전으로 (줍기 단계에서 호출)
+void ATPSWeapon::OnDropped()
 {
 	if (HasAuthority()) FireMode = ETPSFireMode::Safe;
+}
+
+/**
+ * 사격 모드 변경 (서버, 캐릭터의 ServerCycleFireMode가 호출)
+ *	- 모드 목록 순서(= 레버 순서)대로 다음 모드, 끝이면 처음으로, 안전은 건너뜀
+ *	- 안전 상태(장착 전·바닥)에서는 바꾸지 않음
+ *	- 바뀌면 OnRep_FireMode를 서버에서도 직접 호출 (복제 알림은 클라이언트에서만 불림 -> 리슨 서버 호스트의 조정간 소리)
+ */
+void ATPSWeapon::CycleFireModeOnServer()
+{
+	if (!HasAuthority() || FireMode == ETPSFireMode::Safe) return;
+
+	const int32 Count   = FireModes.Num();
+	const int32 Current = FireModes.IndexOfByPredicate([this](const FTPSFireModeSetting& Setting) { return Setting.Mode == FireMode; });
+
+	if (Current == INDEX_NONE) return;
+
+	for (int32 Step = 1; Step < Count; ++Step)
+	{
+		const ETPSFireMode Next = FireModes[(Current + Step) % Count].Mode;
+
+		if (Next == ETPSFireMode::Safe || Next == FireMode) continue;
+
+		const ETPSFireMode OldMode = FireMode;
+
+		FireMode = Next;
+
+		OnRep_FireMode(OldMode);
+
+		return;
+	}
+}
+
+/**
+ * 사격 모드가 바뀜 (모든 화면)
+ *	- 조정간 레버는 무기 애님이 매 프레임 FireMode를 읽어 바로 따라감
+ *	- 조정간 소리: 사격 모드끼리 바뀔 때만 (장착할 때 안전 -> 기본 모드, 떨어뜨릴 때는 제외), 쏜 사람 화면 전용
+ */
+void ATPSWeapon::OnRep_FireMode(ETPSFireMode OldMode)
+{
+	if (OldMode == ETPSFireMode::Safe || FireMode == ETPSFireMode::Safe) return;
+
+	if (FXComponent) FXComponent->PlayFireModeSwitch(GetActorLocation());
 }
 
 float ATPSWeapon::GetFireModeAngle(ETPSFireMode Mode) const
@@ -222,8 +265,13 @@ void ATPSWeapon::StartFire()
 		return;
 	}
 
-	// 이번 누름에 보장하는 발 수 (점사 방식은 8단계 작업 ③ 사격 모드에서 정함)
-	OwedShots = bCanFire ? 1 : 0;
+	// 이번 누름에 보장하는 발 수 (놓아도 쏘는 발, 누른 동안 더 쏘는 것은 GetMaxShotsPerPress까지)
+	//	- 점사 + FullBurst(캐릭터의 점사 방아쇠 방식): 점사 발 수 / 그 외: 1발
+	const bool bFullBurst = FireMode == ETPSFireMode::Burst
+		&& OwnerCharacter
+		&& OwnerCharacter->GetBurstTriggerMode() == ETPSBurstTriggerMode::FullBurst;
+
+	OwedShots = bCanFire ? (bFullBurst ? BurstCount : 1) : 0;
 }
 
 void ATPSWeapon::StopFire()

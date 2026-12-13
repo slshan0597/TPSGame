@@ -231,6 +231,19 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 		// X를 "화면 너비 - 340"으로 정해서, 화면 크기가 달라도 오른쪽 가장자리에서 일정한 위치에 표시
 		DrawText(AmmoText, FLinearColor::Yellow, Canvas->ClipX - 340.f, Bottom, Font, 1.5f);
 
+		// 사격 모드 (탄약 바로 위)
+		const TCHAR* FireModeText = TEXT("SAFE");
+
+		switch (Weapon->GetFireMode())
+		{
+		case ETPSFireMode::Semi:  FireModeText = TEXT("SEMI");  break;
+		case ETPSFireMode::Burst: FireModeText = TEXT("BURST"); break;
+		case ETPSFireMode::Auto:  FireModeText = TEXT("AUTO");  break;
+		default:												break;
+		}
+
+		DrawText(FireModeText, FLinearColor::Yellow, Canvas->ClipX - 340.f, Bottom - 35.f, Font, 1.2f);
+
 		// 재장전 중이면 화면 가운데보다 조금 아래(세로 60%)에 따로 표시
 		if (Player->GetActionState() == ETPSActionState::Reloading)
 		{

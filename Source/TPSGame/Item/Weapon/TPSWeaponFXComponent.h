@@ -45,6 +45,9 @@ public:
 	//	- Location		: 무기 위치
 	void PlayDryFire(USkeletalMeshComponent* WeaponMesh, const FVector& Location) const;
 
+	// 조정간 소리 (사격 모드끼리 바뀔 때, 무기의 OnRep_FireMode가 호출, 쏜 사람 화면 전용, Location: 무기 위치)
+	void PlayFireModeSwitch(const FVector& Location) const;
+
 protected:
 	// 사격음 (발마다 재생, 사운드 큐로 여러 소리 중 무작위)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
@@ -53,6 +56,10 @@ protected:
 	// 빈 격발 소리 (탄창이 빈 채 방아쇠를 당길 때, 누를 때마다 한 번, 내 화면 전용)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
 	TObjectPtr<USoundBase> DryFireSound;
+
+	// 조정간 소리 (사격 모드끼리 바뀔 때, 내 화면 전용)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
+	TObjectPtr<USoundBase> FireModeSound;
 
 	// 총구 화염 (한 발마다 총구 소켓에 붙여 생성, 풀링)
 	//	- MuzzleFlashRotation	: 소켓 기준 회전 보정 (Niagara 시스템이 앞으로 보는 축을 총열 방향에 맞춤, AK12 Muzzle 소켓은 +X가 총열 방향)

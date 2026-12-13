@@ -87,6 +87,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 ReloadAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 SprintAction;
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireModeAction;	// 사격 모드 변경 (B)
 
 private:
 	void Move(const FInputActionValue& Value);
@@ -98,6 +99,7 @@ private:
 	void OnReloadPressed();
 	void OnSprintPressed();
 	void OnSprintReleased();
+	void OnFireModePressed();
 
 	// 동기화 (상태를 로컬에 적용하고 서버로 전송)
 	void SetCombatState(ETPSAimStage NewAimStage, bool bFiring);

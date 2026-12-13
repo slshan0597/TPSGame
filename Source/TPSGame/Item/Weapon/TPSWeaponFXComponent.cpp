@@ -109,3 +109,12 @@ void UTPSWeaponFXComponent::PlayDryFire(USkeletalMeshComponent* WeaponMesh, cons
 
 	UTPSAudioLibrary::PlaySound(this, DryFireSound.Get(), Location, GetOwner(), false);
 }
+
+/**
+ * 조정간 소리 (모든 화면에서 호출되지만 쏜 사람 화면에서만 재생)
+ *	- 작은 소리라 다른 사람에게는 들리지 않게 (공용 재생 함수의 내 화면 전용)
+ */
+void UTPSWeaponFXComponent::PlayFireModeSwitch(const FVector& Location) const
+{
+	UTPSAudioLibrary::PlaySound(this, FireModeSound.Get(), Location, GetOwner(), false);
+}
