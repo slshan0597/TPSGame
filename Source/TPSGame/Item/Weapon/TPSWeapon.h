@@ -52,8 +52,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon|Recoil")
 	float GetRecoilDeviation() const;
 
+	/**
+	 * 방아쇠 (조작 주체: 로컬 플레이어 / 서버 AI)
+	 *	- StartFire			: 방아쇠 당김 (누를 때 한 번). 사격 가능 상태에서 누르면 그 누름은 최소 한 발 보장
+	 *						  탄창이 비었으면 빈 격발 한 번 (마지막 발·이전 빈 격발 뒤 발사 간격이 지났을 때만)
+	 *	- StopFire			: 방아쇠 놓음. 사격 자세 유지 시간 시작
+	 *	- CancelFire		: 높은 우선순위 상태(공중·상체 동작·사망 등)로 사격이 불가능해졌을 때 보장한 발과 사격 자세 유지를 취소
+	 *						  (방아쇠를 계속 누르고 있으면 다시 가능해질 때 이어서 사격)
+	 *	- WantsFireStance	: 사격 자세가 필요한지 (방아쇠 누름 + 탄 있음 / 보장한 발 남음 / 사격 자세 유지 시간 안)
+	 *						  -> 캐릭터의 사격 상태·달리기 양보·자동 재장전 대기
+	 */
 	void StartFire();
 	void StopFire();
+	void CancelFire();
+	bool WantsFireStance() const;
+
+	// 재장전
 	void Reload();
 	void CancelReload();	// 서버 전용, 탄약 변화 없음
 
@@ -69,10 +83,10 @@ public:
 	// 예비 탄약이 있는지 확인 (인벤토리가 본인에게 복제되므로 본인 화면에서도 사용 가능)
 	bool HasReserveAmmo() const;
 
-	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetCurrentAmmo()  const { return CurrentAmmo; }
+	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetCurrentAmmo()  const;	// 탄창 수 (쏜 사람 클라이언트는 서버가 아직 처리하지 않은 내 발만큼 뺀 예측 값)
 	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetMagazineSize() const { return MagazineSize; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") bool						  IsReloading()		const { return bReloading; }
-	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType				  GetAmmoType()		const;		// 장전하는 탄약의 구경 (탄약 설정이 없으면 None)
+	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType				  GetAmmoType()		const;	// 장전하는 탄약의 구경 (탄약 설정이 없으면 None)
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData*				  GetAmmoItem()		const { return AmmoItem; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSCharacterWeaponAnimSet* GetAnimSet()		const { return AnimSet; }
 
@@ -142,10 +156,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	TObjectPtr<UTPSItemData> AmmoItem;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute = 600.f;	// 분당 발사 수
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize	= 30;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime		= 2.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		= 0.2f;		// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute		= 600.f;	// 분당 발사 수
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize		= 30;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime			= 2.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime			= 0.2f;	// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float FireStanceHoldTime = 0.5f;	// 마지막 발(또는 방아쇠를 놓은 때) 뒤 사격 자세 유지 시간 (이 동안 달리기·자동 재장전을 미루고, 다시 누르면 준비 시간 없이 바로 사격)
 
 	// 탄도 (탄 자체의 값(기준 총구 속도·공기저항)은 탄약 조각, 여기는 총의 값)
 	//	- MuzzleVelocityScale	: 총구 속도 배율 (실제 총구 속도 = 탄약 기준 총구 속도 x 이 값, 총열이 기준보다 짧으면 1보다 작게, 1 = 탄약 측정 기준 총열)
@@ -218,11 +233,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") bool  bLogShotValidation	   = false;
 
 private:
-	// 발사 요청 (로컬 연사 타이머에서 호출, 실제 발사는 이번 프레임 애니메이션이 끝난 뒤 Tick에서)
-	void LocalFire();
+	// 방아쇠 처리 (Tick에서 호출, 이번 프레임 애니메이션이 끝난 뒤): 쏠 이유·발 수 제한·연사 간격·준비 상태를 확인해 발사
+	void UpdateTrigger();
 
-	// 사격 방향을 측정해 서버로 보냄 (Tick에서 호출)
-	void PerformLocalFire();
+	// 사격 방향을 측정해 서버로 보냄 (UpdateTrigger에서 호출, 실제로 쐈으면 true / 총구가 장애물에 너무 가까우면 false)
+	bool PerformLocalFire();
+
+	// 한 번 누름에 쏠 수 있는 최대 발 수 (단발 1, 점사 BurstCount, 연사 제한 없음, 안전 0)
+	int32 GetMaxShotsPerPress() const;
 
 	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용, ShotIndex: 발 번호 -> 예광탄 주기)
 	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex);
@@ -281,10 +299,11 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex);
 
-	UPROPERTY(Replicated) int32		   CurrentAmmo = 0;
-	UPROPERTY(Replicated) bool		   bReloading  = false;
-	UPROPERTY(Replicated) int32		   ShotSeed    = 0;						// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
-	UPROPERTY(Replicated) ETPSFireMode FireMode    = ETPSFireMode::Safe;	// 현재 사격 모드 (서버가 정함, 모두에게 복제 -> 레버 각도, 생성 직후·바닥은 안전)
+	UPROPERTY(Replicated) int32		   CurrentAmmo			  = 0;
+	UPROPERTY(Replicated) int32		   LastProcessedShotIndex = -1;	// 서버가 처리한(통과·거부 모두) 마지막 발 번호 (쏜 사람에게만, 예측 탄 수의 기준)
+	UPROPERTY(Replicated) bool		   bReloading			  = false;
+	UPROPERTY(Replicated) int32		   ShotSeed				  = 0;					// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
+	UPROPERTY(Replicated) ETPSFireMode FireMode				  = ETPSFireMode::Safe;	// 현재 사격 모드 (서버가 정함, 모두에게 복제 -> 레버 각도, 생성 직후·바닥은 안전)
 
 	// 이 무기에 있는 모드인지
 	bool HasFireMode(ETPSFireMode Mode) const;
@@ -300,13 +319,23 @@ private:
 	// 타이머 핸들
 	//	- 언리얼의 타이머는 "몇 초 뒤에, 또는 몇 초마다 함수를 실행"하라는 예약 기능
 	//	- 핸들은 그 예약을 가리키는 "번호표", 후에 이 번호표로 예약을 취소할 수 있음
-	FTimerHandle FireTimerHandle;		// 연사 예약
-	FTimerHandle ReloadTimerHandle;		// 재장전 완료 예약
+	FTimerHandle ReloadTimerHandle;	// 재장전 완료 예약
 
 	float TimeBetweenShots		 = 0.1f;
 	float LastLocalFireTime		 = -1000.f;
 	float ServerFireBudget		 = 0.f;								// 서버 발사 예산 (쏜 시각 간격만큼 채워지고 한 발에 1 소모, 최대 ServerFireBurstShots)
 	float LastServerFireTime	 = -1000.f;							// 서버가 마지막으로 받아들인 발의 쏜 시각 (서버 시계)
 	float ServerClientTimeOffset = TNumericLimits<float>::Max();	// 서버 시계 - 쏘는 쪽 시계의 가장 작은 값 (= 가장 짧은 지연, 쏜 시각을 서버 시계로 바꿀 때 더함)
-	bool  bLocalShotPending		 = false;							// 이번 프레임에 발사 요청이 있음 (Tick에서 처리, 요청·반동이 없으면 Tick을 꺼 둠)
+
+	// 방아쇠 상태 (쏘는 쪽 전용, 복제 안 함)
+	//	- bTriggerHeld		: 방아쇠를 누르고 있음
+	//	- ShotsThisPress	: 이번 누름에 쏜 발 수 (단발·점사 제한)
+	//	- OwedShots			: 이번 누름에 보장한, 아직 못 쏜 발 수 (준비 시간 중 놓아도 쏨)
+	//	- NextShotTime		: 다음 발(빈 격발 포함)을 쏠 수 있는 시각 (연사 간격, 연타로 연사 속도를 넘지 않게)
+	//	- FireStanceUntil	: 사격 자세를 유지하는 시각 (마지막 발 + FireStanceHoldTime, 탄이 있을 때는 놓은 때 + FireStanceHoldTime)
+	bool  bTriggerHeld	  = false;
+	int32 ShotsThisPress  = 0;
+	int32 OwedShots		  = 0;
+	float NextShotTime	  = -1000.f;
+	float FireStanceUntil = -1000.f;
 };

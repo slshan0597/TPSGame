@@ -347,12 +347,13 @@ void UTPSCharacterAnimInstance::UpdateTriggerFinger(float DeltaSeconds)
  *	- 연사 중에는 한 발마다 처음부터 다시 재생 (이전 재생은 FireBlendInTime 동안 빠짐)
  *	- 'PlaySlotAnimationAsDynamicMontage'	: 애니메이션 시퀀스를 몽타주 에셋 없이 슬롯에 바로 재생
  *	- 방아쇠 검지: 애니메이션이 없어도 사격 시각은 기록 (모든 화면에서 발마다 호출되므로 다른 화면도 같게 보임)
+ *	- 빈 격발(bDryFire): 방아쇠 검지만 굽힘 (반동이 없으므로 Fire 재생 안 함, 쏜 사람 화면에서만 호출)
  */
-void UTPSCharacterAnimInstance::PlayFireAnimation()
+void UTPSCharacterAnimInstance::PlayFireAnimation(bool bDryFire)
 {
 	TimeSinceLastFire = 0.f;
 
-	if (!AnimSet || !AnimSet->Fire) return;
+	if (bDryFire || !AnimSet || !AnimSet->Fire) return;
 
 	PlaySlotAnimationAsDynamicMontage(AnimSet->Fire.Get(), FireSlotName, FireBlendInTime, FireBlendOutTime);
 }

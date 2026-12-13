@@ -8,7 +8,7 @@
  * 무기 애니메이션 (무기 메시의 애님 블루프린트 부모)
  *	- 조정간 레버: 현재 사격 모드의 각도 (복제된 모드 -> 모든 화면 같은 자세)
  *	- 노리쇠: 발사 알림을 받으면 후퇴 -> 복귀 (시간은 발사 간격 비율)
- *	- 방아쇠: 발사 알림을 받으면 당기고, 마지막 발 뒤 잠시 유지한 뒤 놓음 (시간은 발사 간격 비율)
+ *	- 방아쇠: 발사 알림을 받으면 당기고, 마지막 발 뒤 잠시 유지한 뒤 놓음 (시간은 발사 간격 비율, 빈 격발도 방아쇠만 당김)
  *	- 값만 계산하고, 실제 뼈 이동은 애님 블루프린트의 Transform (Modify) Bone 노드
  */
 void UTPSWeaponAnimInstance::NativeInitializeAnimation()
@@ -30,10 +30,12 @@ void UTPSWeaponAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateTrigger(DeltaSeconds);
 }
 
-void UTPSWeaponAnimInstance::NotifyFired()
+// 발사 알림 (방아쇠는 항상 당김, 노리쇠는 실제로 쐈을 때만 왕복)
+void UTPSWeaponAnimInstance::NotifyFired(bool bDryFire)
 {
-	BoltCycleTime		 = 0.f;
 	TriggerTimeSinceShot = 0.f;
+
+	if (!bDryFire) BoltCycleTime = 0.f;
 }
 
 // 레버 회전 = 메시 X축(Roll)으로 현재 모드 각도 (무기 리그 규칙, + = 내림)

@@ -56,10 +56,11 @@ void ATPSWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	DOREPLIFETIME_CONDITION(ATPSWeapon, CurrentAmmo, COND_OwnerOnly);	// 탄창 수는 본인에게만 보냄
-	DOREPLIFETIME(ATPSWeapon, bReloading);								// 재장전 중은 모두에게 보냄
-	DOREPLIFETIME_CONDITION(ATPSWeapon, ShotSeed, COND_InitialOnly);	// 사격 시드는 처음 한 번만
-	DOREPLIFETIME(ATPSWeapon, FireMode);								// 사격 모드는 모두에게 보냄 (레버 각도)
+	DOREPLIFETIME_CONDITION(ATPSWeapon, CurrentAmmo, COND_OwnerOnly);				// 탄창 수는 본인에게만 보냄
+	DOREPLIFETIME_CONDITION(ATPSWeapon, LastProcessedShotIndex, COND_OwnerOnly);	// 처리한 발 번호도 본인에게만 (예측 탄 수)
+	DOREPLIFETIME(ATPSWeapon, bReloading);											// 재장전 중은 모두에게 보냄
+	DOREPLIFETIME_CONDITION(ATPSWeapon, ShotSeed, COND_InitialOnly);				// 사격 시드는 처음 한 번만
+	DOREPLIFETIME(ATPSWeapon, FireMode);											// 사격 모드는 모두에게 보냄 (레버 각도)
 }
 
 void ATPSWeapon::BeginPlay()
@@ -100,6 +101,7 @@ void ATPSWeapon::SetOwner(AActor* NewOwner)
 	Super::SetOwner(NewOwner);
 
 	LastServerShotIndex    = -1;
+	LastProcessedShotIndex = -1;
 	ServerFireBudget	   = ServerFireBurstShots;
 	LastServerFireTime	   = -1000.f;
 	ServerClientTimeOffset = TNumericLimits<float>::Max();
@@ -110,6 +112,24 @@ void ATPSWeapon::SetOwner(AActor* NewOwner)
 void ATPSWeapon::SetCurrentAmmo(int32 NewAmmo)
 {
 	if (HasAuthority()) CurrentAmmo = FMath::Clamp(NewAmmo, 0, MagazineSize);
+}
+
+/**
+ * 탄창 수
+ *	- 서버(리슨 서버 호스트·AI 포함): 실제 값 (발사 요청이 바로 처리됨)
+ *	- 쏜 사람 클라이언트: 복제된 탄창 수 - 서버가 아직 처리하지 않은 내 발 수 (예측)
+ *	  내가 보낸 마지막 발 번호 = LocalShotIndex - 1, 서버가 처리한 마지막 발 번호 = LastProcessedShotIndex (거부한 발 포함)
+ *	  두 복제 값은 서버가 한 발을 처리할 때 같은 프레임에 바뀌어 함께 도착 -> 서버 값이 올 때마다 그 발까지의 결과로 다시 맞춰짐
+ *	  (거부된 발은 탄이 줄지 않았으므로 예측 값이 다시 올라옴, 오차가 쌓이지 않음)
+ *	- 지연 동안 마지막 발 뒤에 내 화면에서만 한 발 더 나가는 것(유령 발)·빈 격발이 늦는 것·HUD 탄 수가 늦게 줄어드는 것을 막음
+ */
+int32 ATPSWeapon::GetCurrentAmmo() const
+{
+	if (HasAuthority()) return CurrentAmmo;
+
+	const int32 PendingShots = FMath::Max(LocalShotIndex - 1 - LastProcessedShotIndex, 0);
+
+	return FMath::Max(CurrentAmmo - PendingShots, 0);
 }
 
 /**
@@ -162,69 +182,130 @@ bool ATPSWeapon::HasFireMode(ETPSFireMode Mode) const
 }
 
 /**
- * 로컬 클라이언트 (쏘는 쪽)
+ * 방아쇠 (쏘는 쪽: 로컬 플레이어 / 서버 AI)
+ *	- 실제 발사는 Tick의 UpdateTrigger (이번 프레임 애니메이션이 끝난 뒤 사격 방향 측정)
+ *	- 누를 때
+ *	  탄창이 비었으면 빈 격발 한 번: 사격 가능 상태 + 마지막 발(또는 이전 빈 격발) 뒤 발사 간격이 지났을 때만
+ *	  (노리쇠가 돌아오기 전에는 방아쇠가 걸리지 않음, 검지·방아쇠만 움직이고 소리, 내 화면 전용)
+ *	  사격 가능 상태(달리기는 누르는 순간 양보하므로 가능)면 이번 누름에 한 발을 보장 -> 준비 시간 중 놓아도 준비되면 쏨
+ *	  공중·상체 동작 중에 누르면 보장하지 않음 (누르고 있으면 가능해질 때 쏨)
+ *	- 놓을 때: 사격 자세 유지 시간 시작 (달리기·자동 재장전을 미루고, 그 사이 다시 누르면 준비 시간 없이 바로 사격)
+ *	- 탄창이 비면 빈 격발·놓음으로 사격 자세 유지를 늘리지 않음 -> 마지막 발 + 유지 시간이 지나면 클릭과 상관없이 자동 재장전
  */
 void ATPSWeapon::StartFire()
 {
-	// 연타로 연사 속도를 넘지 못하도록 마지막 발사 시각 기준으로 첫 발 지연 계산
-	//	- 'static_cast'	: C++에서 "의도적으로 타입을 바꾼다"고 명시하는 방법
-	const float Now		   = static_cast<float>(GetWorld()->GetTimeSeconds());
-	const float FirstDelay = FMath::Max(LastLocalFireTime + TimeBetweenShots - Now, 0.f);
+	if (FireMode == ETPSFireMode::Safe) return;
 
-	// 연사 타이머를 예약
-	//	- 'FireTimerHandle'					: 나중에 취소할 수 있게 핸들에 저장
-	//	- 'this, &ATPSWeapon::LocalFire'	: 이 무기의 'LocalFire' 함수를 실행
-	//	- 'TimeBetweenShots'				: 0.1 초마다
-	//	- 'true'							: 반복 실행
-	//	- 'FirstDelay'						: 첫 실행의 대기 시간
-	GetWorldTimerManager().SetTimer(FireTimerHandle, this, &ATPSWeapon::LocalFire, TimeBetweenShots, true, FirstDelay);
+	const float		   Now			  = static_cast<float>(GetWorld()->GetTimeSeconds());
+	ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner());
+	const bool		   bCanFire		  = OwnerCharacter && OwnerCharacter->CanFireNow();
+
+	bTriggerHeld   = true;
+	ShotsThisPress = 0;
+
+	// 방아쇠를 누르고 있는 동안 Tick으로 발사 처리 (탄창이 비어 있어도 켬: 누른 채 재장전이 끝나면 이어서 사격)
+	SetActorTickEnabled(true);
+
+	if (GetCurrentAmmo() <= 0)
+	{
+		OwedShots = 0;
+
+		if (bCanFire && Now >= NextShotTime)
+		{
+			NextShotTime = Now + TimeBetweenShots;
+
+			OwnerCharacter->PlayFireAnimation(true);					// 방아쇠 검지만 (반동 애니메이션 없음)
+
+			if (FXComponent) FXComponent->PlayDryFire(Mesh, GetActorLocation());	// 무기 방아쇠 + 빈 격발 소리
+		}
+
+		return;
+	}
+
+	// 이번 누름에 보장하는 발 수 (점사 방식은 8단계 작업 ③ 사격 모드에서 정함)
+	OwedShots = bCanFire ? 1 : 0;
 }
 
 void ATPSWeapon::StopFire()
 {
-	// 마우스를 떼면 연사 타이머를 취소
-	GetWorldTimerManager().ClearTimer(FireTimerHandle);
+	if (!bTriggerHeld) return;
+
+	bTriggerHeld = false;
+
+	// 놓은 때부터 사격 자세 유지 (이미 더 늦게까지 유지 중이면 그대로, 탄창이 비었으면 마지막 발 기준 그대로)
+	if (GetCurrentAmmo() > 0) FireStanceUntil = FMath::Max(FireStanceUntil, static_cast<float>(GetWorld()->GetTimeSeconds()) + FireStanceHoldTime);
+}
+
+void ATPSWeapon::CancelFire()
+{
+	OwedShots		= 0;
+	FireStanceUntil = -1000.f;
+}
+
+bool ATPSWeapon::WantsFireStance() const
+{
+	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
+
+	return (bTriggerHeld && GetCurrentAmmo() > 0) || OwedShots > 0 || Now < FireStanceUntil;
 }
 
 void ATPSWeapon::Reload()
 {
-	StopFire();
+	// 보장한 발·사격 자세 유지 취소 (방아쇠를 누르고 있으면 재장전이 끝난 뒤 이어서 사격)
+	CancelFire();
 
 	// 재장전 요청은 캐릭터를 통해 (발사 요청과 같은 채널, 서버에서 호출하면 바로 실행됨)
 	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->ServerReloadWeapon(this);
 }
 
-void ATPSWeapon::LocalFire()
+int32 ATPSWeapon::GetMaxShotsPerPress() const
 {
-	// 탄약 설정이 없으면 발사하지 않음 (BeginPlay에서 경고)
-	if (!GetAmmoFragment())
+	switch (FireMode)
 	{
-		StopFire();
+	case ETPSFireMode::Semi:  return 1;
+	case ETPSFireMode::Burst: return BurstCount;
+	case ETPSFireMode::Auto:  return MAX_int32;
+	default:				  return 0;	// 안전
+	}
+}
+
+/**
+ * 방아쇠 처리 (Tick, 이번 프레임 애니메이션이 끝난 뒤)
+ *	- 쏠 이유: 방아쇠를 누르고 있거나 보장한 발이 남음
+ *	- 막는 것: 탄약 설정 없음(BeginPlay에서 경고)·재장전 중·탄창 0, 이번 누름의 발 수 제한(모드), 연사 간격, 무기 준비(사격 가능 + 준비 시간)
+ *	- 탄창이 비거나 발 수 제한에 닿으면 보장한 발을 지움 (빈 격발은 누를 때만, 재장전은 캐릭터가 사격 자세가 끝난 뒤 자동으로)
+ *	- 무기 준비는 매 프레임 확인 -> 준비가 끝난 프레임에 바로 발사
+ *	- 연사 간격: 제때 쏘고 있으면 간격을 이어 붙이고(다음 = 예정 시각 + 간격, 프레임 단위 지연이 쌓이지 않음), 쉬었다 쏘면 지금 + 간격
+ */
+void ATPSWeapon::UpdateTrigger()
+{
+	if (!bTriggerHeld && OwedShots <= 0) return;
+
+	if (!GetAmmoFragment() || !GetOwnerController() || bReloading) return;
+
+	if (GetCurrentAmmo() <= 0 || ShotsThisPress >= GetMaxShotsPerPress())
+	{
+		OwedShots = 0;
 
 		return;
 	}
 
-	if (bReloading) return;
+	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
 
-	if (CurrentAmmo <= 0)
-	{
-		StopFire();
-		Reload();		// 탄창이 비면 자동 재장전
+	if (Now < NextShotTime) return;
 
-		return;
-	}
-
-	if (!GetOwnerController()) return;
-
-	// 무기 준비 전(사격 불가 -> 가능 직후, 총이 올라오는 중)이면 이번 발은 건너뜀 (연사 타이머는 유지 -> 준비되면 다음 타이밍에 발사)
 	const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner());
 
-	if (OwnerCharacter && !OwnerCharacter->IsWeaponReady()) return;
+	if (!OwnerCharacter || !OwnerCharacter->IsWeaponReady()) return;
 
-	// 실제 발사는 이번 프레임 애니메이션이 끝난 뒤 (Tick, 꺼져 있으면 켬)
-	bLocalShotPending = true;
+	// 총구가 장애물에 너무 가까우면 쏘지 않고 대기 (보장한 발 유지 -> 벗어나면 바로 발사)
+	if (!PerformLocalFire()) return;
 
-	SetActorTickEnabled(true);
+	NextShotTime	= (Now - NextShotTime < TimeBetweenShots) ? NextShotTime + TimeBetweenShots : Now + TimeBetweenShots;
+	FireStanceUntil = Now + FireStanceHoldTime;
+	OwedShots		= FMath::Max(OwedShots - 1, 0);
+
+	++ShotsThisPress;
 }
 
 void ATPSWeapon::Tick(float DeltaSeconds)
@@ -241,20 +322,15 @@ void ATPSWeapon::Tick(float DeltaSeconds)
 
 	if (PC && !CameraDelta.IsNearlyZero()) PC->SetControlRotation(ControlRotation + CameraDelta);
 
-	if (bLocalShotPending)
-	{
-		bLocalShotPending = false;
+	UpdateTrigger();
 
-		PerformLocalFire();
-	}
-
-	// 할 일이 없으면 Tick을 끔 (발사 요청(LocalFire)·다른 화면의 총구 튐(MulticastFireEffects)이 오면 다시 켬)
-	if (!bLocalShotPending && Recoil.IsAtRest()) SetActorTickEnabled(false);
+	// 할 일이 없으면 Tick을 끔 (방아쇠를 당기거나(StartFire) 다른 화면의 총구 튐(MulticastFireEffects)이 오면 다시 켬)
+	if (!bTriggerHeld && OwedShots <= 0 && Recoil.IsAtRest()) SetActorTickEnabled(false);
 }
 
 /**
  * 사격 방향 측정과 전송 (애니메이션이 끝난 뒤)
- *	- 사격 제한: 총구가 장애물에 너무 가까우면 발사 금지 (탄약을 쓰지 않고, 연사 타이머는 유지 -> 벗어나면 바로 다시 발사)
+ *	- 사격 제한: 총구가 장애물에 너무 가까우면 발사 금지 (탄약을 쓰지 않고 false, 방아쇠 상태는 유지 -> 벗어나면 바로 발사)
  *	- 서버에는 캐릭터를 통해 보냄 (상태 변경 요청과 같은 채널), 쏜 시각(이 컴퓨터의 시계)을 함께 보내 서버가 그 시각의 상태로 검사
  *	- 판정은 서버의 총알이 맡고, 내 화면에는 서버 응답을 기다리지 않고 화면용 총알을 바로 발사
  *	  (서버(리슨 서버 호스트, AI)는 판정용 총알이 화면에도 보이므로 생략)
@@ -262,23 +338,23 @@ void ATPSWeapon::Tick(float DeltaSeconds)
  *	- 반동: 플레이어는 총구 튐 + 조준 이동, AI는 총구 튐만 (다른 화면은 MulticastFireEffects)
  *	- 사격 애니메이션·연출(사격음 등)도 내 화면에서 바로 (서버 응답을 기다리면 지연만큼 늦고, 멀티캐스트가 빠지면 내 총소리도 빠짐)
  */
-void ATPSWeapon::PerformLocalFire()
+bool ATPSWeapon::PerformLocalFire()
 {
 	ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner());
 
-	if (!OwnerCharacter) return;
+	if (!OwnerCharacter) return false;
 
 	FVector BlockPoint;
 	FVector BlockNormal;
 
-	if (AimComponent->GetMuzzleBlockState(BlockPoint, BlockNormal) == ETPSMuzzleBlockState::TooClose) return;
+	if (AimComponent->GetMuzzleBlockState(BlockPoint, BlockNormal) == ETPSMuzzleBlockState::TooClose) return false;
 
 	FVector ShotOrigin;
 	FVector ShotDirection;
 
 	GetShotOriginAndDirection(ShotOrigin, ShotDirection);
 
-	// 쏜 시각을 기록 (연타로 연사 속도를 넘지 않게 StartFire가 사용, 서버 검증의 쏜 시각)
+	// 쏜 시각을 기록 (서버 검증의 쏜 시각)
 	LastLocalFireTime = static_cast<float>(GetWorld()->GetTimeSeconds());
 
 	const int32 ShotIndex = LocalShotIndex++;
@@ -303,6 +379,8 @@ void ATPSWeapon::PerformLocalFire()
 		FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin, GetShellMesh());
 		FXComponent->PlayFireCameraShake(GetLocalPlayerController(), IsOwnerADS());	// 쏜 사람 화면만 (AI면 컨트롤러가 없어 생략)
 	}
+
+	return true;
 }
 
 /**
@@ -318,6 +396,9 @@ void ATPSWeapon::PerformLocalFire()
  */
 void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex, float ClientTime)
 {
+	// 처리한 발 번호 기록 (통과·거부 모두, 쏜 사람의 예측 탄 수가 이 발까지 서버 결과로 맞춰짐)
+	LastProcessedShotIndex = FMath::Max(LastProcessedShotIndex, ShotIndex);
+
 	if (bReloading || CurrentAmmo <= 0) return;
 
 	// 무기를 든 캐릭터를 가져옴

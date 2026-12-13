@@ -290,10 +290,12 @@ void ATPSPlayerCharacter::ServerSetCombatState_Implementation(ETPSAimStage NewAi
 /**
  * 사격/재장전
  */
+ // 누름 상태를 먼저 켬 -> 달리기가 양보해 방아쇠가 사격 가능 상태에서 당겨짐 (한 발 보장)
 void ATPSPlayerCharacter::OnFirePressed()
 {
 	bFireHeld = true;
 
+	StartFire();
 	RefreshCombatState();
 }
 
@@ -301,6 +303,7 @@ void ATPSPlayerCharacter::OnFireReleased()
 {
 	bFireHeld = false;
 
+	StopFire();
 	RefreshCombatState();
 }
 
@@ -343,35 +346,34 @@ void ATPSPlayerCharacter::UpdateMoveSpeed()
 
 /**
  * 조준/사격 상태 갱신
- *	- 실제 상태 = 누름 상태 && 현재 상태 규칙상 가능
- *	- 점프하면 자동으로 조준 해제 + 사격 중지, 착지 후 버튼을 계속 누르고 있으면 자동 복귀
+ *	- 조준 = 조준 키 누름 && 현재 상태 규칙상 가능
+ *	- 사격 = 무기가 사격 자세를 원함(방아쇠 누름 + 탄 있음 / 보장한 발 / 사격 자세 유지) && 현재 상태 규칙상 가능
+ *	- 사격이 불가능해지면(공중·상체 동작 등 높은 우선순위) 보장한 발과 사격 자세 유지를 취소
+ *	  (방아쇠를 계속 누르고 있으면 착지 등으로 다시 가능해질 때 자동 복귀)
+ *	- 방아쇠 당김·놓음은 입력(OnFirePressed·OnFireReleased)이 무기에 직접 전달
  *	- 바뀐게 없으면 아무것도 하지 않음 (서버 전송 절약)
  */
 void ATPSPlayerCharacter::RefreshCombatState()
 {
+	ATPSWeapon* Weapon = GetWeapon();
+
+	if (Weapon && !CanFireNow()) Weapon->CancelFire();
+
 	const ETPSAimStage WantStage = (bADSHeld && CanADSNow()) ? ETPSAimStage::ADS : ETPSAimStage::Hipfire;
-	const bool		   bWantFire = bFireHeld && CanFireNow();
+	const bool		   bWantFire = Weapon && Weapon->WantsFireStance() && CanFireNow();
 
 	if (WantStage == AimStage && bWantFire == bIsFiring) return;
 
-	const bool bFireChanged = (bWantFire != bIsFiring);
-
 	SetCombatState(WantStage, bWantFire);
-
-	if (bFireChanged)
-	{
-		if (bWantFire) StartFire();
-		else		   StopFire();
-	}
 }
 
 /**
  * 자동 재장전 (본인 화면에서만, Tick)
- *	- 조건: 동작 시작 가능 + 탄창 0 + 예비 탄약 있음
+ *	- 조건: 동작 시작 가능 + 사격 상태 아님(사격 자세 유지 시간이 끝남) + 탄창 0 + 예비 탄약 있음
  *	- 동작 시작 가능 여부는 수동 재장전(Reload)과 같은 판정 -> 달리기 중에도 재장전이 우선 (재장전 중에는 달리기가 양보)
+ *	- 마지막 발 뒤 사격 자세 유지 동안은 기다림 (그 사이 다시 당기면 빈 격발)
  *	- 조건이 충족되는 순간에만 시도 (매 프레임 시도하면 서버 응답 전까지 요청이 반복됨)
- *	- 예: 재장전 중 점프 후 착지, 줍기 등 다른 동작이 끝남, 탄약을 주움
- *	- 쏘려고 할 때의 자동 재장전은 ATPSWeapon::LocalFire가 그대로 처리 (서버가 거절한 경우의 예비)
+ *	- 예: 마지막 발 뒤 자세 유지가 끝남, 재장전 중 점프 후 착지, 줍기 등 다른 동작이 끝남, 탄약을 주움
  */
 void ATPSPlayerCharacter::TryAutoReload()
 {
@@ -379,6 +381,7 @@ void ATPSPlayerCharacter::TryAutoReload()
 
 	const bool bCanAutoReload = Weapon
 		&& CanStartActionNow()
+		&& !bIsFiring
 		&& Weapon->GetCurrentAmmo() <= 0
 		&& Weapon->HasReserveAmmo();
 

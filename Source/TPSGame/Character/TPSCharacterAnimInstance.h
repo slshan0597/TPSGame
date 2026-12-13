@@ -109,8 +109,8 @@ public:
 	// 부드럽게 따라가는 조준점 (월드, AO와 리타겟 ABP 상체 보정이 같이 씀, 무기가 없으면 false)
 	bool GetSmoothedAimPoint(FVector& OutAimPoint) const;
 
-	// 사격 애니메이션 재생 (한 발마다 호출, 애니메이션 세트에 Fire가 없으면 무시)
-	void PlayFireAnimation();
+	// 사격 애니메이션 재생 (한 발마다 호출, 애니메이션 세트에 Fire가 없으면 무시, bDryFire: 빈 격발이면 방아쇠 검지만)
+	void PlayFireAnimation(bool bDryFire = false);
 
 private:
 	// 캐릭터/무브먼트 컴포넌트 참조 가져오기

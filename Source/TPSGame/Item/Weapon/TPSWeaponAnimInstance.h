@@ -18,8 +18,8 @@ class TPSGAME_API UTPSWeaponAnimInstance : public UAnimInstance
 	GENERATED_BODY()
 
 public:
-	// 한 발 쏨 (노리쇠 왕복 시작, 방아쇠 당김, 무기 FX 컴포넌트가 호출)
-	void NotifyFired();
+	// 한 발 쏨 (노리쇠 왕복 시작, 방아쇠 당김, 무기 FX 컴포넌트가 호출, bDryFire: 빈 격발이면 방아쇠만)
+	void NotifyFired(bool bDryFire = false);
 
 protected:
 	virtual void NativeInitializeAnimation()			   override;

@@ -421,8 +421,9 @@ void ATPSCharacterBase::InterruptAction()
  * 사격 애니메이션
  *	- 캐릭터의 스켈레탈 메시 중 마네킹 ABP(UTPSCharacterAnimInstance)를 쓰는 메시에 전달
  *	  (플레이어: 숨은 마네킹 AnimSource, 리타겟 메시는 그 결과를 복사)
+ *	- bDryFire: 빈 격발이면 방아쇠 검지만 (반동 애니메이션 없음)
  */
-void ATPSCharacterBase::PlayFireAnimation()
+void ATPSCharacterBase::PlayFireAnimation(bool bDryFire)
 {
 	TArray<USkeletalMeshComponent*> Meshes;
 
@@ -432,7 +433,7 @@ void ATPSCharacterBase::PlayFireAnimation()
 	{
 		if (UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance()))
 		{
-			AnimInstance->PlayFireAnimation();
+			AnimInstance->PlayFireAnimation(bDryFire);
 		}
 	}
 }

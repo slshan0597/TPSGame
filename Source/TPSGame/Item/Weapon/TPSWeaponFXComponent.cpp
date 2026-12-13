@@ -97,3 +97,15 @@ void UTPSWeaponFXComponent::PlayFireCameraShake(APlayerController* ShooterContro
 
 	ShooterController->PlayerCameraManager->StartCameraShake(FireCameraShake, bADS ? FireCameraShakeScaleADS : FireCameraShakeScaleHip);
 }
+
+/**
+ * 빈 격발 (쏜 사람 화면만)
+ *	- 복제하지 않는 작은 동작이라 내 화면 전용 (다른 화면에서는 재생하지 않음)
+ *	- 무기 방아쇠만 당김 (노리쇠는 움직이지 않음), 빈 격발 소리
+ */
+void UTPSWeaponFXComponent::PlayDryFire(USkeletalMeshComponent* WeaponMesh, const FVector& Location) const
+{
+	if (UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr) WeaponAnim->NotifyFired(true);
+
+	UTPSAudioLibrary::PlaySound(this, DryFireSound.Get(), Location, GetOwner(), false);
+}

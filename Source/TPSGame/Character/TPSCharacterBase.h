@@ -100,8 +100,8 @@ public:
 
 	const TArray<FTPSServerStateSample>& GetServerStateHistory() const { return ServerStateHistory; }
 
-	// 사격 애니메이션 재생 (무기가 한 발마다 호출, 마네킹 ABP에 전달)
-	void PlayFireAnimation();
+	// 사격 애니메이션 재생 (무기가 한 발마다 호출, 마네킹 ABP에 전달, bDryFire: 빈 격발이면 방아쇠 검지만)
+	void PlayFireAnimation(bool bDryFire = false);
 
 	// 클라이언트 화면의 다른 플레이어 조준 시점 (서버가 복제한 값을 부드럽게 따라간 것, 무기의 GetAimView가 사용, 아직 받지 못했으면 false)
 	bool GetProxyAimView(FVector& OutLocation, FRotator& OutRotation) const;
