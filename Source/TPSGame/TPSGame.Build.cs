@@ -23,8 +23,7 @@ public class TPSGame : ModuleRules
             "GameplayTasks",
             "AnimGraphRuntime",
             "Niagara",
-            "PhysicsCore",
-            "DeveloperSettings"
+            "PhysicsCore"
         });
 
 		PrivateDependencyModuleNames.AddRange(new string[] { });

@@ -256,7 +256,7 @@ void UTPSBulletBallisticsSubsystem::FinishBullet(FTPSBullet& Bullet, const FVect
  *	  T < 0			: 이미 멀어지는 중 (듣는 위치가 총구 뒤 등) -> 재생 안 함
  *	  T >= 1		: 아직 다가오는 중 -> 다음 프레임에 다시 판단 (그 전에 명중해 끝났으면 지나가지 않았으므로 재생 안 함)
  *	- 구간 전체를 검사하므로 총알이 한 프레임에 크게 이동해도 건너뛰지 않음
- *	- 소리 위치 = 가장 가까운 지점 (공용 재생 함수: 공용 감쇠 + 사운드 큐의 거리)
+ *	- 소리 위치 = 가장 가까운 지점 (공용 재생 함수: 사운드 큐의 감쇠 설정 그대로 3D)
  */
 void UTPSBulletBallisticsSubsystem::TryPlayFlyby(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo, const FVector& Start, const FVector& End, const FVector& ListenerLocation) const
 {

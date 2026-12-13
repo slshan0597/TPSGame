@@ -2,22 +2,17 @@
 
 
 #include "Audio/TPSAudioLibrary.h"
-#include "Audio/TPSAudioSettings.h"
 #include "Kismet/GameplayStatics.h"
-#include "Components/AudioComponent.h"
 #include "Sound/SoundBase.h"
-#include "Sound/SoundAttenuation.h"
 #include "GameFramework/Pawn.h"
 
 /**
  * 효과음 재생
  *	- 내 소리: 2D
- *	- 그 외: 3D로 재생한 뒤 감쇠를 합쳐서 적용
- *	  공용 감쇠 에셋의 설정을 바탕으로, 거리 묶음(FBaseAttenuationSettings 부분: 감쇠 곡선·모양·반경·감소 거리 등)만 큐의 감쇠로 바꿈
- *	  큐에 감쇠가 없으면 공용 에셋의 거리 그대로, 공용 에셋이 지정되지 않았으면 큐 설정 그대로
- *	- 'AdjustAttenuation': 이 소리에만 감쇠 설정을 덮어씀 (에셋은 바뀌지 않음)
+ *	- 그 외: 다른 사람에게도 들리는 소리면 위치에서 3D (사운드 큐의 감쇠 설정 그대로), 내 화면 전용 소리면 재생하지 않음
+ *	- 'PlaySoundAtLocation': 위치를 지정해 한 번 재생하고, 끝나면 엔진이 알아서 정리 (재생 뒤에 따로 조절할 일이 없어 컴포넌트를 받지 않음)
  */
-void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source)
+void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source, bool bAudibleToOthers)
 {
 	if (!Sound) return;
 
@@ -28,24 +23,7 @@ void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* 
 		return;
 	}
 
-	UAudioComponent* Audio = UGameplayStatics::SpawnSoundAtLocation(WorldContextObject, Sound, Location);
-
-	if (!Audio) return;
-
-	const USoundAttenuation* Common = GetDefault<UTPSAudioSettings>()->CommonAttenuation.LoadSynchronous();
-
-	if (!Common) return;
-
-	FSoundAttenuationSettings Settings = Common->Attenuation;
-
-	if (const FSoundAttenuationSettings* SoundSettings = Sound->GetAttenuationSettingsToApply())
-	{
-		static_cast<FBaseAttenuationSettings&>(Settings) = *SoundSettings;
-
-		Settings.bAttenuate = SoundSettings->bAttenuate;
-	}
-
-	Audio->AdjustAttenuation(Settings);
+	if (bAudibleToOthers) UGameplayStatics::PlaySoundAtLocation(WorldContextObject, Sound, Location);
 }
 
 /**
