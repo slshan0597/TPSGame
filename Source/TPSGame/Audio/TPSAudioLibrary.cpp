@@ -11,6 +11,8 @@
  *	- 내 소리: 2D
  *	- 그 외: 다른 사람에게도 들리는 소리면 위치에서 3D (사운드 큐의 감쇠 설정 그대로), 내 화면 전용 소리면 재생하지 않음
  *	- 'PlaySoundAtLocation': 위치를 지정해 한 번 재생하고, 끝나면 엔진이 알아서 정리 (재생 뒤에 따로 조절할 일이 없어 컴포넌트를 받지 않음)
+ *	- 소리를 낸 액터(Source)를 엔진에 주인(OwningActor)으로 넘김 -> 사운드 Concurrency의 주인별 제한(Limit To Owner)이 동작 (총마다 연사 겹침 제한)
+ *	- 2D 재생은 UI 소리가 아님 (엔진 기본값은 UI 소리 = 게임 일시정지와 무관하게 재생되는 소리)
  */
 void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source, bool bAudibleToOthers)
 {
@@ -18,12 +20,12 @@ void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* 
 
 	if (IsLocalSource(Source))
 	{
-		UGameplayStatics::PlaySound2D(WorldContextObject, Sound);
+		UGameplayStatics::PlaySound2D(WorldContextObject, Sound, 1.f, 1.f, 0.f, nullptr, Source, false);
 
 		return;
 	}
 
-	if (bAudibleToOthers) UGameplayStatics::PlaySoundAtLocation(WorldContextObject, Sound, Location);
+	if (bAudibleToOthers) UGameplayStatics::PlaySoundAtLocation(WorldContextObject, Sound, Location, FRotator::ZeroRotator, 1.f, 1.f, 0.f, nullptr, nullptr, Source);
 }
 
 /**
