@@ -10,6 +10,9 @@
 class USoundBase;
 class USkeletalMeshComponent;
 
+// 걸음 알림 (발이 땅에 닿을 때마다, 모든 화면, 캐릭터가 달리기 숨소리 등에 씀)
+DECLARE_MULTICAST_DELEGATE(FTPSOnStep);
+
 /**
  * 캐릭터 연출 (캐릭터가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
  *	- 효과음(SFX): 점프·착지·옷·장비·발소리, 이후 캐릭터 파티클 (보이스는 캐릭터 보이스 컴포넌트)
@@ -38,6 +41,9 @@ public:
 
 	// 옷·장비 소리 (몸이 크게 움직일 때, 캐릭터의 PlayMotionFX가 호출, 무기 흔들림 소리와 같은 순간)
 	void PlayMovement() const;
+
+	// 걸음 알림 (발이 땅에 닿을 때마다 방송, 듣는 쪽이 필요한 것을 판단: 플레이어 캐릭터의 달리기 숨소리)
+	FTPSOnStep OnStep;
 
 protected:
 	// 걸음 감지 준비 (발 높이를 읽을 메시, 기본 자세의 발 높이)

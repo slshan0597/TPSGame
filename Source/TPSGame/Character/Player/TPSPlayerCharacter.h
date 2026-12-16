@@ -74,6 +74,9 @@ protected:
 	// 달리기가 허용되는 이동 각도 (정면 기준)
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintMaxAngle = 60.f;
 
+	// 달리기 숨소리 간격 (실제 달리기 자세일 때 몇 걸음마다 숨 한 번)
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "1")) int32 SprintBreathEverySteps = 3;
+
 	// 점프 높이 (및 중력 배율)
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float GravityMultiplier = 2.0f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float JumpHeight		   = 150.f;
@@ -120,6 +123,9 @@ private:
 	// 몸 움직임 연출 감지 (본인 화면, Tick: 달리기 자세 시작·끝)
 	void UpdateMotionFX();
 
+	// 걸음마다 (캐릭터 FX의 걸음 알림에 연결, 달리기 숨소리)
+	void HandleStep();
+
 	UFUNCTION(Server, Reliable)
 	void ServerSetCombatState(ETPSAimStage NewAimStage, bool bFiring);
 
@@ -139,4 +145,7 @@ private:
 
 	// 직전 프레임에 달리기 자세였는지 (몸 움직임 연출 감지, 본인 컴퓨터 전용)
 	bool bWasSprintPose = false;
+
+	// 달린 걸음 수 (숨 간격·숨 번호, 달리는 걸음에서만 늘고 초기화하지 않음 -> 다시 달리면 박자·순서가 이어짐, 본인 컴퓨터 전용)
+	int32 SprintStepCount = 0;
 };

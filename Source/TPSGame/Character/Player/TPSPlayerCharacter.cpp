@@ -18,6 +18,8 @@
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "Item/Weapon/TPSWeapon.h"
+#include "Character/TPSCharacterFXComponent.h"
+#include "Character/TPSCharacterVoiceComponent.h"
 
 ATPSPlayerCharacter::ATPSPlayerCharacter()
 {
@@ -107,6 +109,9 @@ void ATPSPlayerCharacter::BeginPlay()
 
 	// 스프링암은 캐릭터 이동 다음에 갱신 (이번 프레임에 이동한 위치를 따라감)
 	CameraBoom->AddTickPrerequisiteComponent(MoveComp);
+
+	// 걸음 알림 연결 (달리기 숨소리, 판단은 HandleStep에서 본인 화면만)
+	if (FXComponent) FXComponent->OnStep.AddUObject(this, &ATPSPlayerCharacter::HandleStep);
 }
 
 /**
@@ -414,6 +419,22 @@ void ATPSPlayerCharacter::UpdateMotionFX()
 	if (bSprintPose != bWasSprintPose) PlayMotionFX();
 
 	bWasSprintPose = bSprintPose;
+}
+
+/**
+ * 걸음마다 (캐릭터 FX의 걸음 감지가 알림, 모든 화면에서 불림)
+ *	- 본인 화면에서만 판단 (숨소리는 내 화면 전용 보이스)
+ *	- 실제 달리기 자세일 때 SprintBreathEverySteps 걸음마다 숨 한 번, 숨 번호 = 걸음 수 / 간격
+ *	- 달리지 않는 걸음은 세지 않음 -> 다시 달리면 박자·순서가 이어짐
+ */
+void ATPSPlayerCharacter::HandleStep()
+{
+	if (!IsLocallyControlled())						return;
+	if (GetMoveState() != ETPSMoveState::Sprinting) return;
+
+	if (SprintStepCount % SprintBreathEverySteps == 0 && VoiceComponent) VoiceComponent->PlaySprintBreath(SprintStepCount / SprintBreathEverySteps);
+
+	++SprintStepCount;
 }
 
 /**

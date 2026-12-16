@@ -50,8 +50,12 @@ public:
 	// 착지 (캐릭터의 Landed가 호출, bHard: 강한 착지인지 = 캐릭터가 떨어진 속도로 판단)
 	void PlayLand(bool bHard);
 
-	// 사격 종료 (캐릭터의 StopFire가 호출: 오래 쏘고 방아쇠를 놓은 순간)
+	// 사격 종료 (캐릭터의 OnFireStanceEnded가 호출: 오래 이어 쏜 사격 자세가 끝나는 순간)
 	void PlayFireRelease();
+
+	// 달리기 숨 한 번 (플레이어 캐릭터가 달리는 동안 몇 걸음마다 호출)
+	//	- BreathIndex: 몇 번째 숨인지 (0부터, 달리기를 멈춰도 이어짐) -> 배열 순서대로, 끝까지 가면 처음으로
+	void PlaySprintBreath(int32 BreathIndex);
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Jump")
@@ -64,9 +68,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Land")
 	FTPSCharacterVoice LandHardVoice;
 
-	// 사격 종료 보이스 (오래 쏘고 놓았을 때, 몇 발 이상인지는 캐릭터가 판단)
+	// 사격 종료 보이스 (오래 이어 쏜 사격 자세가 끝날 때, 몇 발 이상인지는 캐릭터가 판단)
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Fire")
 	FTPSCharacterVoice FireReleaseVoice;
+
+	// 달리기 숨소리 (숨 하나씩 자른 웨이브를 재생 순서대로, 몇 걸음마다·몇 번째인지는 플레이어 캐릭터가 판단)
+	//	- 큐를 거치지 않으므로 Sound Class(SCL_Voice)·Concurrency(SCON_Character_Voice)·우선순위(Priority)는 웨이브마다 지정
+	UPROPERTY(EditDefaultsOnly, Category = "Voice|Sprint")
+	TArray<TObjectPtr<USoundBase>> SprintBreathSounds;
 
 private:
 	// 보이스 재생 (내 화면 전용 2D, 최소 간격 안이면 생략, 우선순위는 큐의 Concurrency가 판단)

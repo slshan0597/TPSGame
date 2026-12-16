@@ -30,6 +30,22 @@ void UTPSCharacterVoiceComponent::PlayFireRelease()
 }
 
 /**
+ * 달리기 숨 한 번
+ *	- 번호 순서대로 (08 다음은 다시 01), 번호는 캐릭터가 넘김 (사운드 큐는 지난 재생을 기억하지 못해 순서를 정할 수 없음)
+ *	- 재생 규칙은 다른 보이스와 같음 (최소 간격 없음, 한 번에 하나·우선순위는 웨이브의 Concurrency가 판단)
+ */
+void UTPSCharacterVoiceComponent::PlaySprintBreath(int32 BreathIndex)
+{
+	if (SprintBreathSounds.IsEmpty()) return;
+
+	FTPSCharacterVoice Voice;
+
+	Voice.Sound = SprintBreathSounds[BreathIndex % SprintBreathSounds.Num()];
+
+	PlayVoice(Voice);
+}
+
+/**
  * 보이스 재생
  *	- 같은 보이스를 MinInterval 안에 다시 내지 않음 (보이스마다 마지막으로 낸 시각)
  *	- 한 번에 하나·우선순위는 큐의 Concurrency가 재생 순간에 판단 (같거나 높은 보이스가 지금 보이스를 끊음, 낮은 보이스는 생략)

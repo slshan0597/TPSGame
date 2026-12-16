@@ -159,6 +159,9 @@ void UTPSCharacterFXComponent::PlayStep(const FVector& FootLocation) const
 	const ATPSWeapon*		 Weapon    = Character ? Character->GetWeapon() : nullptr;
 
 	if (Weapon && Weapon->GetFXComponent()) Weapon->GetFXComponent()->PlaySway(Weapon->GetActorLocation());
+
+	// 걸음 알림 (캐릭터의 달리기 숨소리 등)
+	OnStep.Broadcast();
 }
 
 /**
