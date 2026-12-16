@@ -9,8 +9,11 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/Engine.h"
+#include "Engine/World.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "AnimationRuntime.h"
 #include "Audio/TPSAudioLibrary.h"
+#include "Core/TPSTypes.h"
 #include "Character/TPSCharacterBase.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponFXComponent.h"
@@ -110,7 +113,7 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		{
 			bFootPlanted[Index] = true;
 
-			PlayStep();
+			PlayStep(Mesh->GetBoneLocation(FootBones[Index]));
 		}
 	}
 }
@@ -141,17 +144,57 @@ void UTPSCharacterFXComponent::PlaySFX(USoundBase* Sound) const
 }
 
 /**
- * 걸음 한 번 (매 걸음)
- *	- 옷·장비 소리 + 주인 캐릭터가 들고 있는 무기의 흔들림 (큰 움직임과 같은 큐, 내 화면 전용)
- *	- 겹침: 각 사운드 큐의 Concurrency (캐릭터·무기별 하나, 새 소리가 오래된 소리를 짧게 줄이며 교체)
- *	- 이후 ⑦-2 발소리도 여기에 추가
+ * 걸음 한 번 (매 걸음, 모든 화면에서 불림)
+ *	- 발소리: 바닥 면 종류별, 남에게도 3D (PlayFootstep)
+ *	- 옷·장비 소리 + 주인 캐릭터가 들고 있는 무기의 흔들림 (큰 움직임과 같은 큐, 내 화면 전용 -> 다른 화면에서는 재생 안 됨)
+ *	- 겹침: 각 사운드 큐의 Concurrency (캐릭터·무기별로 개수 제한, 새 소리가 오래된 소리를 짧게 줄이며 교체)
  */
-void UTPSCharacterFXComponent::PlayStep() const
+void UTPSCharacterFXComponent::PlayStep(const FVector& FootLocation) const
 {
+	PlayFootstep(FootLocation);
+
 	PlaySFX(MovementSound.Get());
 
 	const ATPSCharacterBase* Character = Cast<ATPSCharacterBase>(GetOwner());
 	const ATPSWeapon*		 Weapon    = Character ? Character->GetWeapon() : nullptr;
 
 	if (Weapon && Weapon->GetFXComponent()) Weapon->GetFXComponent()->PlaySway(Weapon->GetActorLocation());
+}
+
+/**
+ * 발소리
+ *	- 발 뼈 20cm 위에서 발 뼈 아래 FootTraceDistance까지 선을 쏴 바닥을 찾음 (캐릭터 자신은 무시)
+ *	  피탄과 같은 채널(TPS_TRACE_WEAPON)·단순 충돌 판정 -> 피탄과 같은 면이 같은 면 종류로 판정됨
+ *	- 면 종류 = 바닥의 피지컬 머티리얼 Surface Type (없으면 기본 = 콘크리트·돌)
+ *	  표에 있는 면은 그 칸 그대로 (빈 칸 = 소리 없음), 표에 없는 면·바닥을 못 찾으면 FootstepSound
+ *	- 공용 재생 함수: 내 캐릭터면 2D, 아니면 바닥 위치에서 3D (다른 사람에게도 들리는 소리)
+ */
+void UTPSCharacterFXComponent::PlayFootstep(const FVector& FootLocation) const
+{
+	const AActor* Owner = GetOwner();
+
+	if (!Owner) return;
+
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TPSFootstepTrace), false, Owner);
+
+	Params.bReturnPhysicalMaterial = true;	// 바닥의 피지컬 머티리얼 (면 종류)
+
+	const FVector Start = FootLocation + FVector(0.f, 0.f, 20.f);
+	const FVector End   = FootLocation - FVector(0.f, 0.f, FootTraceDistance);
+
+	FHitResult Hit;
+
+	const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, TPS_TRACE_WEAPON, Params);
+
+	USoundBase* Sound = FootstepSound.Get();
+
+	if (bHit)
+	{
+		const UPhysicalMaterial* PhysMaterial = Hit.PhysMaterial.Get();
+		const EPhysicalSurface	 Surface	  = PhysMaterial ? PhysMaterial->SurfaceType.GetValue() : SurfaceType_Default;
+
+		if (const TObjectPtr<USoundBase>* SurfaceSound = SurfaceFootstepSounds.Find(Surface)) Sound = SurfaceSound->Get();
+	}
+
+	UTPSAudioLibrary::PlaySound(this, Sound, bHit ? FVector(Hit.ImpactPoint) : FootLocation, Owner);
 }

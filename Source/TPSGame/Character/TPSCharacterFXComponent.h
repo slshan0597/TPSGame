@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Chaos/ChaosEngineInterface.h"
 #include "TPSCharacterFXComponent.generated.h"
 
 class USoundBase;
@@ -11,10 +12,11 @@ class USkeletalMeshComponent;
 
 /**
  * 캐릭터 연출 (캐릭터가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
- *	- 효과음(SFX): 점프·착지·옷·장비 소리, 이후 발소리·캐릭터 파티클 (보이스는 캐릭터 보이스 컴포넌트)
+ *	- 효과음(SFX): 점프·착지·옷·장비·발소리, 이후 캐릭터 파티클 (보이스는 캐릭터 보이스 컴포넌트)
  *	- 캐릭터가 상태가 바뀔 때 호출 (점프·착지 등), 어느 화면에서 불려도 됨 -> 누구에게 들릴지는 공용 재생 함수가 거름
  *	- 걸음		: 발 뼈 높이로 발이 땅에 닿는 순간을 직접 감지 (애니메이션마다 노티파이를 두지 않음, 걷기·달리기·제자리 회전 공용)
- *	- 소리 규칙	: 효과음은 내 화면 전용 2D (남에게는 발소리만 3D, 발소리는 이후 단계), 볼륨 묶음 SCL_SFX
+ *				  -> 발소리(바닥 면 종류별) + 옷·장비 소리 + 무기 흔들림
+ *	- 소리 규칙	: 효과음은 내 화면 전용 2D, 발소리만 남에게도 바닥 위치에서 3D (정보 파악용), 볼륨 묶음 SCL_SFX
  *	- 설정		: 캐릭터 BP의 컴포넌트 패널에서 이 컴포넌트(FXComponent)를 선택해 지정
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
@@ -56,7 +58,7 @@ protected:
 	TObjectPtr<USoundBase> MovementSound;
 
 	// 걸음 (발이 땅에 닿는 순간 = 발 뼈가 들렸다가 내려옴, 땅 위에 있을 때만)
-	//	- 소리: 매 걸음 옷·장비(MovementSound) + 들고 있는 무기의 흔들림 (큰 움직임과 같은 큐)
+	//	- 소리: 매 걸음 발소리(FX|Footstep) + 옷·장비(MovementSound) + 들고 있는 무기의 흔들림 (큰 움직임과 같은 큐)
 	//	- LeftFootBone / RightFootBone	: 발 뼈 이름 (애니메이션 원본 메시 = 태그 AnimSource, 없으면 캐릭터 메시)
 	//	- FootLiftHeight	: 발이 기본 자세보다 이만큼(cm) 올라가면 "들림"
 	//	- FootPlantHeight	: 들린 발이 이만큼(cm) 아래로 내려오면 "닿음" = 걸음 (두 값의 차이 = 발이 떨려도 반복되지 않는 여유)
@@ -69,12 +71,27 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Step") bool bDebugStep = false;
 
+	// 발소리 (매 걸음, 내 화면은 2D, 다른 화면은 바닥 위치에서 3D, 감쇠·Concurrency는 큐 설정)
+	//	- 바닥 면 종류 = 발 뼈에서 아래로 찾은 바닥의 피지컬 머티리얼 Surface Type (피탄과 같은 채널·판정)
+	//	- FootstepSound			: 표에 없는 면(피지컬 머티리얼이 없는 콘크리트·돌 포함)·바닥을 못 찾았을 때의 발소리
+	//	- SurfaceFootstepSounds	: 면 종류별 발소리 (표에 있는 면은 그 칸 그대로, 빈 칸 = 소리 없음, 피탄 표와 같은 규칙)
+	//	- FootTraceDistance		: 바닥을 찾는 거리 (cm, 발 뼈 20cm 위에서 시작해 발 뼈 아래로 이 거리까지)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Footstep") TObjectPtr<USoundBase> FootstepSound;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Footstep")
+	TMap<TEnumAsByte<EPhysicalSurface>, TObjectPtr<USoundBase>> SurfaceFootstepSounds;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Footstep", meta = (ClampMin = "0")) float FootTraceDistance = 50.f;
+
 private:
 	// 효과음 재생 (내 화면 전용 2D)
 	void PlaySFX(USoundBase* Sound) const;
 
-	// 걸음 한 번 (옷·장비 소리 + 무기 흔들림, 이후 발소리(바닥 재질별, 남에게도 3D)도 여기서)
-	void PlayStep() const;
+	// 걸음 한 번 (발소리 + 옷·장비 소리 + 무기 흔들림, FootLocation: 닿은 발 뼈의 월드 위치)
+	void PlayStep(const FVector& FootLocation) const;
+
+	// 발소리 (바닥 면 종류로 고름, 남에게도 3D)
+	void PlayFootstep(const FVector& FootLocation) const;
 
 	TWeakObjectPtr<USkeletalMeshComponent> StepMesh;	// 발 높이를 읽는 메시
 
