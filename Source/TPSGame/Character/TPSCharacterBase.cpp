@@ -12,12 +12,18 @@
 #include "Net/UnrealNetwork.h"
 #include "Engine/World.h"
 #include "Character/TPSCharacterAnimInstance.h"
+#include "Character/TPSCharacterFXComponent.h"
+#include "Character/TPSCharacterVoiceComponent.h"
 
 ATPSCharacterBase::ATPSCharacterBase()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
 	HealthComponent = CreateDefaultSubobject<UTPSCharacterHealthComponent>(TEXT("HealthComponent"));
+
+	// 캐릭터 연출·보이스 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 복제하지 않음)
+	FXComponent    = CreateDefaultSubobject<UTPSCharacterFXComponent>(TEXT("FXComponent"));
+	VoiceComponent = CreateDefaultSubobject<UTPSCharacterVoiceComponent>(TEXT("VoiceComponent"));
 
 	// 총알 판정은 메시의 피직스 에셋(부위별 바디)으로 받음
 	//	- 캡슐은 무시: 몸을 감싼 캡슐이 먼저 맞으면 팔·다리 사이 빈 곳도 명중이 됨
@@ -426,6 +432,38 @@ void ATPSCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, ui
 	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
 
 	if (HasAuthority() && GetCharacterMovement()->IsFalling()) InterruptAction();
+}
+
+/**
+ * 점프 시작 (엔진이 호출: 점프 입력이 실제 점프가 된 순간, 공중에서 눌러 무시된 점프는 호출되지 않음)
+ *	- FX(효과음)·보이스에 알림 (둘 다 내 화면 전용이라 서버·다른 화면에서 불려도 재생 안 됨)
+ */
+void ATPSCharacterBase::OnJumped_Implementation()
+{
+	Super::OnJumped_Implementation();
+
+	if (FXComponent)	FXComponent->PlayJump();
+	if (VoiceComponent) VoiceComponent->PlayJump();
+}
+
+/**
+ * 착지 (엔진이 호출: 공중에서 땅에 닿은 순간)
+ *	- 아직 이동 속도가 정리되기 전이라 수직 속도 = 떨어지던 속도 (아래 방향이 -라서 부호를 바꿔 씀)
+ *	- LandMinFallSpeed 미만: 연출 없음 (계단·턱) / LandHardFallSpeed 이상: 강한 착지 / 그 사이: 약한 착지
+ *	- 판단은 캐릭터가 한 번만 하고, FX·보이스(이후 무기 흔들림)에는 결과만 넘김 (같은 기준을 컴포넌트마다 두지 않음)
+ */
+void ATPSCharacterBase::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+
+	const float FallSpeed = static_cast<float>(-GetCharacterMovement()->Velocity.Z);
+
+	if (FallSpeed < LandMinFallSpeed) return;
+
+	const bool bHard = FallSpeed >= LandHardFallSpeed;
+
+	if (FXComponent)	FXComponent->PlayLand(bHard);
+	if (VoiceComponent) VoiceComponent->PlayLand(bHard);
 }
 
 /**

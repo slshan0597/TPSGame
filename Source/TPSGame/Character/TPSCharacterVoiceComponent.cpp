@@ -1,0 +1,51 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "Character/TPSCharacterVoiceComponent.h"
+#include "Sound/SoundBase.h"
+#include "Engine/World.h"
+#include "GameFramework/Actor.h"
+#include "Audio/TPSAudioLibrary.h"
+
+UTPSCharacterVoiceComponent::UTPSCharacterVoiceComponent()
+{
+	// 매 프레임 할 일이 없음 (캐릭터가 상태가 바뀔 때 호출)
+	//	- 보이스 최소 간격은 구조체 기본값 0 (매번 재생), 반복이 거슬리는 보이스만 BP에서 올림
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void UTPSCharacterVoiceComponent::PlayJump()
+{
+	PlayVoice(JumpVoice);
+}
+
+void UTPSCharacterVoiceComponent::PlayLand(bool bHard)
+{
+	PlayVoice(bHard ? LandHardVoice : LandLightVoice);
+}
+
+/**
+ * 보이스 재생
+ *	- 같은 보이스를 MinInterval 안에 다시 내지 않음 (보이스마다 마지막으로 낸 시각)
+ *	- 한 번에 하나·우선순위는 큐의 Concurrency가 재생 순간에 판단 (같거나 높은 보이스가 지금 보이스를 끊음, 낮은 보이스는 생략)
+ *	  재생 여부는 그 순간 알 수 없어, 우선순위에 막혀 나오지 않은 보이스도 최소 간격은 시작됨
+ *	- 소리를 낸 액터 = 캐릭터 (내 캐릭터면 2D, 아니면 재생 안 함, Concurrency의 주인별 제한 기준)
+ */
+void UTPSCharacterVoiceComponent::PlayVoice(const FTPSCharacterVoice& Voice)
+{
+	const AActor* Owner = GetOwner();
+
+	if (!Voice.Sound || !Owner) return;
+
+	const double	 Now = GetWorld()->GetTimeSeconds();
+	const FObjectKey Key(Voice.Sound.Get());
+
+	if (const double* LastTime = LastVoiceTimes.Find(Key))
+	{
+		if (Now - *LastTime < Voice.MinInterval) return;
+	}
+
+	LastVoiceTimes.Add(Key, Now);
+
+	UTPSAudioLibrary::PlaySound(this, Voice.Sound.Get(), Owner->GetActorLocation(), Owner, false);
+}

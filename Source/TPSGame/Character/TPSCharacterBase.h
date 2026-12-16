@@ -8,6 +8,8 @@
 #include "TPSCharacterBase.generated.h"
 
 class UTPSCharacterHealthComponent;
+class UTPSCharacterFXComponent;
+class UTPSCharacterVoiceComponent;
 class ATPSWeapon;
 
 // 서버 상태 기록 한 칸 (원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사하기 위해 서버가 매 Tick + 클라이언트 이동을 처리할 때마다 저장)
@@ -136,6 +138,12 @@ protected:
 	// 이동 모드가 바뀔 때 엔진이 호출 (공중에 뜨면 진행 중인 동작 중단)
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 
+	// 점프가 실제로 시작될 때 엔진이 호출 (FX·보이스에 알림)
+	virtual void OnJumped_Implementation() override;
+
+	// 땅에 닿을 때 엔진이 호출 (떨어지던 속도로 약·강을 판단해 FX·보이스에 알림)
+	virtual void Landed(const FHitResult& Hit) override;
+
 	// 진행 중인 상체 동작 중단 (서버 전용, 현재: 재장전 취소/추후: 무기 교체에서도 사용)
 	void InterruptAction();
 
@@ -145,6 +153,20 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UTPSCharacterHealthComponent> HealthComponent;
+
+	// 캐릭터 연출 (효과음, 이후 발소리·옷 소리·파티클, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UTPSCharacterFXComponent> FXComponent;
+
+	// 캐릭터 보이스 (우선순위·최소 간격, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UTPSCharacterVoiceComponent> VoiceComponent;
+
+	// 착지 판단 (떨어지던 속도 cm/s, 캐릭터가 판단해 FX·보이스(이후 무기 흔들림)에 약·강으로 넘김)
+	//	- LandMinFallSpeed	: 이보다 느리면 착지 연출 없음 (계단·턱을 내려갈 때)
+	//	- LandHardFallSpeed	: 이 이상이면 강한 착지 (평지 점프 착지는 약 540)
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandMinFallSpeed  = 300.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandHardFallSpeed = 900.f;
 
 	// 시체가 사라지기까지의 시간(초)
 	UPROPERTY(EditDefaultsOnly, Category = "Health")
