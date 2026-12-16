@@ -98,6 +98,9 @@ public:
 	// 조준 (조준 시점·조준점·총구 가림, UTPSWeaponAimComponent)
 	UTPSWeaponAimComponent* GetAimComponent() const { return AimComponent; }
 
+	// 사격 연출 (사격음·총구 화염·흔들림 소리 등, UTPSWeaponFXComponent, 캐릭터가 흔들림 소리를 알릴 때 사용)
+	UTPSWeaponFXComponent* GetFXComponent() const { return FXComponent; }
+
 	// 공용 도우미 (조준 컴포넌트도 사용)
 	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
 	//	- MakeTraceParams	: 무기 자신과 주인을 제외한 트레이스 설정

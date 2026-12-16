@@ -157,3 +157,14 @@ void UTPSWeaponFXComponent::PlayFireModeSwitch(const FVector& Location) const
 {
 	UTPSAudioLibrary::PlaySound(this, FireModeSound.Get(), Location, GetOwner(), false);
 }
+
+/**
+ * 무기 흔들림 소리
+ *	- 캐릭터가 몸이 크게 움직일 때(점프·착지·달리기 자세 시작·끝)·매 걸음 (같은 큐)
+ *	- 작은 소리라 내 화면 전용 (공용 재생 함수의 내 화면 전용)
+ *	- 겹침: 사운드 큐의 Concurrency (무기별 하나, 새 소리가 오래된 소리를 짧게 줄이며 교체)
+ */
+void UTPSWeaponFXComponent::PlaySway(const FVector& Location) const
+{
+	UTPSAudioLibrary::PlaySound(this, SwaySound.Get(), Location, GetOwner(), false);
+}

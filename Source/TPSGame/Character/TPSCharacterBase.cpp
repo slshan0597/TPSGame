@@ -14,6 +14,7 @@
 #include "Character/TPSCharacterAnimInstance.h"
 #include "Character/TPSCharacterFXComponent.h"
 #include "Character/TPSCharacterVoiceComponent.h"
+#include "Item/Weapon/TPSWeaponFXComponent.h"
 
 ATPSCharacterBase::ATPSCharacterBase()
 {
@@ -436,7 +437,7 @@ void ATPSCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, ui
 
 /**
  * 점프 시작 (엔진이 호출: 점프 입력이 실제 점프가 된 순간, 공중에서 눌러 무시된 점프는 호출되지 않음)
- *	- FX(효과음)·보이스에 알림 (둘 다 내 화면 전용이라 서버·다른 화면에서 불려도 재생 안 됨)
+ *	- FX(효과음)·보이스·몸 움직임(옷·장비·무기 흔들림)에 알림 (모두 내 화면 전용이라 서버·다른 화면에서 불려도 재생 안 됨)
  */
 void ATPSCharacterBase::OnJumped_Implementation()
 {
@@ -444,13 +445,16 @@ void ATPSCharacterBase::OnJumped_Implementation()
 
 	if (FXComponent)	FXComponent->PlayJump();
 	if (VoiceComponent) VoiceComponent->PlayJump();
+
+	PlayMotionFX();
 }
 
 /**
  * 착지 (엔진이 호출: 공중에서 땅에 닿은 순간)
  *	- 아직 이동 속도가 정리되기 전이라 수직 속도 = 떨어지던 속도 (아래 방향이 -라서 부호를 바꿔 씀)
- *	- LandMinFallSpeed 미만: 연출 없음 (계단·턱) / LandHardFallSpeed 이상: 강한 착지 / 그 사이: 약한 착지
- *	- 판단은 캐릭터가 한 번만 하고, FX·보이스(이후 무기 흔들림)에는 결과만 넘김 (같은 기준을 컴포넌트마다 두지 않음)
+ *	- 효과음·몸 움직임: LandMinFallSpeed 이상 / 보이스: LandVoiceMinFallSpeed 이상 (가벼운 착지는 효과음만)
+ *	- LandHardFallSpeed 이상이면 강한 착지, 아니면 일반 착지 (효과음·보이스 공통)
+ *	- 판단은 캐릭터가 한 번만 하고, FX·보이스에는 결과만 넘김 (같은 기준을 컴포넌트마다 두지 않음)
  */
 void ATPSCharacterBase::Landed(const FHitResult& Hit)
 {
@@ -462,8 +466,24 @@ void ATPSCharacterBase::Landed(const FHitResult& Hit)
 
 	const bool bHard = FallSpeed >= LandHardFallSpeed;
 
-	if (FXComponent)	FXComponent->PlayLand(bHard);
-	if (VoiceComponent) VoiceComponent->PlayLand(bHard);
+	if (FXComponent) FXComponent->PlayLand(bHard);
+
+	if (VoiceComponent && FallSpeed >= LandVoiceMinFallSpeed) VoiceComponent->PlayLand(bHard);
+
+	PlayMotionFX();
+}
+
+/**
+ * 몸이 크게 움직임
+ *	- 캐릭터 FX: 옷·장비 소리 / 들고 있는 무기의 FX: 흔들림 소리 (같은 순간)
+ *	- 겹침(같은 순간 여러 사건, 걸음과 겹침): 각 사운드 큐의 Concurrency가 하나만 남김
+ *	- 모두 내 화면 전용 (서버·다른 화면에서 불려도 재생 안 됨)
+ */
+void ATPSCharacterBase::PlayMotionFX()
+{
+	if (FXComponent) FXComponent->PlayMovement();
+
+	if (CurrentWeapon && CurrentWeapon->GetFXComponent()) CurrentWeapon->GetFXComponent()->PlaySway(CurrentWeapon->GetActorLocation());
 }
 
 /**

@@ -144,6 +144,10 @@ protected:
 	// 땅에 닿을 때 엔진이 호출 (떨어지던 속도로 약·강을 판단해 FX·보이스에 알림)
 	virtual void Landed(const FHitResult& Hit) override;
 
+	// 몸이 크게 움직임 (옷·장비 소리 + 들고 있는 무기의 흔들림 소리, 겹침은 각 사운드 큐의 Concurrency)
+	//	- 점프·착지(여기), 달리기 자세 시작·끝(플레이어 캐릭터)
+	void PlayMotionFX();
+
 	// 진행 중인 상체 동작 중단 (서버 전용, 현재: 재장전 취소/추후: 무기 교체에서도 사용)
 	void InterruptAction();
 
@@ -154,7 +158,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UTPSCharacterHealthComponent> HealthComponent;
 
-	// 캐릭터 연출 (효과음, 이후 발소리·옷 소리·파티클, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
+	// 캐릭터 연출 (효과음·옷·장비 소리, 이후 발소리·파티클, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UTPSCharacterFXComponent> FXComponent;
 
@@ -162,11 +166,14 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UTPSCharacterVoiceComponent> VoiceComponent;
 
-	// 착지 판단 (떨어지던 속도 cm/s, 캐릭터가 판단해 FX·보이스(이후 무기 흔들림)에 약·강으로 넘김)
-	//	- LandMinFallSpeed	: 이보다 느리면 착지 연출 없음 (계단·턱을 내려갈 때)
-	//	- LandHardFallSpeed	: 이 이상이면 강한 착지 (평지 점프 착지는 약 540)
-	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandMinFallSpeed  = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandHardFallSpeed = 900.f;
+	// 착지 판단 (떨어지던 속도 cm/s, 캐릭터가 한 번 판단해 FX·보이스에 일반·강한으로 넘김)
+	//	- LandMinFallSpeed		: 이 이상이면 착지 효과음 + 몸 움직임 (미만 = 계단·턱, 연출 없음)
+	//	- LandVoiceMinFallSpeed	: 이 이상이면 착지 보이스 (미만 = 평지 점프 등 가벼운 착지, 보이스 없음)
+	//	- LandHardFallSpeed		: 이 이상이면 강한 착지 (효과음·보이스 공통, 임시값: 이후 낙하 피해 기준과 맞춤)
+	//	- 참고 (중력 2배 기준): 평지 점프 착지 = 점프 시작 속도 약 770 (점프 높이 150), 900 = 약 2m 낙하, 1200 = 약 3.7m 낙하
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandMinFallSpeed		 = 300.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandVoiceMinFallSpeed = 900.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandHardFallSpeed	 = 1200.f;
 
 	// 시체가 사라지기까지의 시간(초)
 	UPROPERTY(EditDefaultsOnly, Category = "Health")

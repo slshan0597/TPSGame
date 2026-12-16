@@ -21,7 +21,7 @@ void UTPSCharacterVoiceComponent::PlayJump()
 
 void UTPSCharacterVoiceComponent::PlayLand(bool bHard)
 {
-	PlayVoice(bHard ? LandHardVoice : LandLightVoice);
+	PlayVoice(bHard ? LandHardVoice : LandVoice);
 }
 
 /**

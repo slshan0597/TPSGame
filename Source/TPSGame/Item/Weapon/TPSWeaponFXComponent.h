@@ -18,6 +18,7 @@ class UStaticMesh;
  *	- 무기가 한 발마다 PlayFireEffects 호출: 쏜 사람 화면은 PerformLocalFire에서 즉시, 다른 화면은 MulticastFireEffects에서
  *	- 연출: 사격음, 총구 화염, 노리쇠 알림 (모든 화면) -> 노리쇠가 끝까지 후퇴한 시점에 탄피 배출 (모든 화면)·노리쇠 소리 (쏜 사람 화면만)
  *	  카메라 흔들림 (쏜 사람 화면만, PlayFireCameraShake)
+ *	- 무기 흔들림 소리: 캐릭터가 몸이 크게 움직일 때·매 걸음 알림 (PlaySway, 같은 큐, 겹침은 큐의 Concurrency), 쏜 사람 화면만
  *	- 설정: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(FXComponent)를 선택해 지정
  *	- 총의 효과만 가짐 (총알의 효과인 예광탄·지나가는 소리·피탄은 탄약 조각, 탄도 서브시스템이 처리)
  */
@@ -49,6 +50,9 @@ public:
 	// 조정간 소리 (사격 모드끼리 바뀔 때, 무기의 OnRep_FireMode가 호출, 쏜 사람 화면 전용, Location: 무기 위치)
 	void PlayFireModeSwitch(const FVector& Location) const;
 
+	// 무기 흔들림 소리 (캐릭터가 몸이 크게 움직일 때·매 걸음 호출, 쏜 사람 화면 전용, Location: 무기 위치)
+	void PlaySway(const FVector& Location) const;
+
 protected:
 	// 사격음 (발마다 재생, 사운드 큐로 여러 소리 중 무작위)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
@@ -65,6 +69,10 @@ protected:
 	// 노리쇠 소리 (발마다 노리쇠가 끝까지 후퇴한 시점, 내 화면 전용)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
 	TObjectPtr<USoundBase> BoltSound;
+
+	// 무기 흔들림 소리 (몸이 크게 움직일 때·걸을 때 총이 덜그럭거리는 소리, 내 화면 전용, 겹침은 큐의 Concurrency: 무기별 하나)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
+	TObjectPtr<USoundBase> SwaySound;
 
 	// 총구 화염 (한 발마다 총구 소켓에 붙여 생성, 풀링)
 	//	- MuzzleFlashRotation	: 소켓 기준 회전 보정 (Niagara 시스템이 앞으로 보는 축을 총열 방향에 맞춤, AK12 Muzzle 소켓은 +X가 총열 방향)

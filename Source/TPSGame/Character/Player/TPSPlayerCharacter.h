@@ -117,6 +117,9 @@ private:
 	// 자동 재장전 (사격 가능 + 탄창 0 + 예비 탄약 있음이 충족되는 순간 시도)
 	void TryAutoReload();
 
+	// 몸 움직임 연출 감지 (본인 화면, Tick: 달리기 자세 시작·끝)
+	void UpdateMotionFX();
+
 	UFUNCTION(Server, Reliable)
 	void ServerSetCombatState(ETPSAimStage NewAimStage, bool bFiring);
 
@@ -133,4 +136,7 @@ private:
 
 	// 직전 프레임의 자동 재장전 조건 충족 여부 (충족되는 순간을 알기 위해, 본인 컴퓨터 전용)
 	bool bCouldAutoReload = false;
+
+	// 직전 프레임에 달리기 자세였는지 (몸 움직임 연출 감지, 본인 컴퓨터 전용)
+	bool bWasSprintPose = false;
 };

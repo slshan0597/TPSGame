@@ -54,8 +54,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Jump")
 	FTPSCharacterVoice JumpVoice;
 
+	// 착지 보이스 (일반 / 강한, 낼지·어느 쪽인지는 캐릭터가 떨어진 속도로 판단)
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Land")
-	FTPSCharacterVoice LandLightVoice;
+	FTPSCharacterVoice LandVoice;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Land")
 	FTPSCharacterVoice LandHardVoice;

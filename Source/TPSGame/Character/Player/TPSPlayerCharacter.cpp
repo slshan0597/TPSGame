@@ -209,6 +209,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 자동 재장전 조건이 충족되는 순간 재장전
 	TryAutoReload();
 
+	// 몸이 크게 움직이는 순간 (달리기 자세 시작·끝) -> 옷·장비·무기 흔들림 소리
+	UpdateMotionFX();
+
 	// 조준 시 카메라 줌 보간 (본인 화면에서만)
 	const float TargetArm = IsADS() ? ADSArmLength : DefaultArmLength;
 	const float TargetFOV = IsADS() ? ADSFOV : DefaultFOV;
@@ -394,6 +397,20 @@ void ATPSPlayerCharacter::TryAutoReload()
 	bCouldAutoReload = bCanAutoReload;
 
 	if (bBecameAble) Reload();
+}
+
+/**
+ * 몸 움직임 연출 감지 (본인 화면, Tick)
+ *	- 달리기 자세 시작·끝: 달리기 키가 아니라 실제 달리기 자세(이동 상태 Sprinting) 기준 (총을 내리고 드는 순간)
+ *	- 점프·착지는 캐릭터 베이스, 걸음은 캐릭터 FX (조준 진입·해제, 시점 회전은 행동이 아니라 소리 없음)
+ */
+void ATPSPlayerCharacter::UpdateMotionFX()
+{
+	const bool bSprintPose = GetMoveState() == ETPSMoveState::Sprinting;
+
+	if (bSprintPose != bWasSprintPose) PlayMotionFX();
+
+	bWasSprintPose = bSprintPose;
 }
 
 /**
