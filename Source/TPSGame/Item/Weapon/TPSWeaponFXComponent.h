@@ -19,7 +19,7 @@ class UStaticMesh;
  *	- 연출: 사격음, 총구 화염, 노리쇠 알림 (모든 화면) -> 노리쇠가 끝까지 후퇴한 시점에 탄피 배출 (모든 화면)·노리쇠 소리 (쏜 사람 화면만)
  *	  카메라 흔들림 (쏜 사람 화면만, PlayFireCameraShake)
  *	- 설정: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(FXComponent)를 선택해 지정
- *	- 총의 효과만 가짐 (총알의 효과인 예광탄·궤적·지나가는 소리·피탄은 탄약 조각, 탄도 서브시스템이 처리)
+ *	- 총의 효과만 가짐 (총알의 효과인 예광탄·지나가는 소리·피탄은 탄약 조각, 탄도 서브시스템이 처리)
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
 class TPSGAME_API UTPSWeaponFXComponent : public UActorComponent

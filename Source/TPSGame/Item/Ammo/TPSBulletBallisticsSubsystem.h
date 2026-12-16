@@ -14,7 +14,7 @@ class UTPSAmmoFragment;
 
 /**
  * 총알 발사 정보 (쏘는 쪽이 채워서 넘김)
- *	- 탄의 성질(피해량·공기저항)과 효과(예광탄·궤적·지나가는 소리·피탄)는 넘기지 않음 -> 탄약 조각에서 탄도 서브시스템이 정함
+ *	- 탄의 성질(피해량·공기저항)과 효과(예광탄·지나가는 소리·피탄)는 넘기지 않음 -> 탄약 조각에서 탄도 서브시스템이 정함
  */
 struct FTPSBulletLaunch
 {
@@ -29,7 +29,7 @@ struct FTPSBulletLaunch
 	float MaxLifetime	   = 3.f;	// 이 시간이 지나면 제거 (초)
 	bool  bShooterIsPlayer = false;	// AI끼리 피해를 주지 않기 위한 판단
 	bool  bAuthoritative   = false;	// 서버 판정용 총알 (데미지), 아니면 화면용
-	bool  bShooterView	   = false;	// 이 화면이 쏜 사람의 화면 (궤적 표시, 지나가는 소리 제외)
+	bool  bShooterView	   = false;	// 이 화면이 쏜 사람의 화면 (지나가는 소리 제외)
 	bool  bDrawDebug	   = false;	// 경로 디버그 표시
 };
 
@@ -57,8 +57,8 @@ private:
 	/**
 	 * 총알 단계
 	 *	- Flying	: 날아가는 중
-	 *	- Stopping	: 이번 프레임에 끝남 (명중·수명) -> 다음 Tick에서 예광탄·궤적을 끝 위치로 옮김 (마지막 구간이 그려짐)
-	 *	- Ending	: 끝 위치로 옮김 -> 다음 Tick에서 예광탄·궤적을 끔 (남은 꼬리가 사라지면 풀로 반환)
+	 *	- Stopping	: 이번 프레임에 끝남 (명중·수명) -> 다음 Tick에서 예광탄을 끝 위치로 옮김 (마지막 구간이 그려짐)
+	 *	- Ending	: 끝 위치로 옮김 -> 다음 Tick에서 예광탄을 끔 (남은 꼬리가 사라지면 풀로 반환)
 	 *	- Done		: 목록에서 제거
 	 */
 	enum class EBulletPhase : uint8
@@ -83,7 +83,6 @@ private:
 		EBulletPhase						   Phase		 = EBulletPhase::Flying;
 		bool								   bFlybyPending = false;	// 지나가는 소리를 낼 총알인데 아직 재생 안 함
 		TWeakObjectPtr<UNiagaraComponent>	   Tracer;					// 예광탄 (총알 위치를 따라감)
-		TWeakObjectPtr<UNiagaraComponent>	   Trail;					// 궤적 (총알 위치를 따라감)
 	};
 
 	// 한 총알을 이번 프레임만큼 이동 (명중하면 OutHit을 채우고 true, 계속 날아가면 false)
@@ -92,10 +91,10 @@ private:
 	// 명중 데미지 (판정용 총알만)
 	void ApplyHit(const FTPSBullet& Bullet, const FHitResult& Hit) const;
 
-	// 예광탄·궤적 컴포넌트 생성 (총구, 진행 방향, 풀링, 시스템이 없으면 nullptr)
-	UNiagaraComponent* SpawnTrailComponent(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const;
+	// 예광탄 컴포넌트 생성 (총구, 진행 방향, 풀링, 시스템이 없으면 nullptr)
+	UNiagaraComponent* SpawnTracer(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const;
 
-	// 총알 끝내기 (끝 위치 기록, 예광탄·궤적이 있으면 Stopping, 없으면 바로 Done)
+	// 총알 끝내기 (끝 위치 기록, 예광탄이 있으면 Stopping, 없으면 바로 Done)
 	static void FinishBullet(FTPSBullet& Bullet, const FVector& EndLocation);
 
 	// 지나가는 소리 (이번 프레임 구간 Start -> End에서 듣는 위치와 가장 가까운 점을 지나고, 그 거리가 탄약의 FlybyRadius 안이면 그 점에서 한 번 재생)

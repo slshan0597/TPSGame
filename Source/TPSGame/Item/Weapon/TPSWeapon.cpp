@@ -1102,7 +1102,7 @@ APlayerController* ATPSWeapon::GetLocalPlayerController() const
 /**
  * 총알 발사 (탄도 서브시스템에 넘김)
  *	- 무기가 정하는 것: 출발점, 초기 속도(방향 x 실제 총구 속도), 쏜 사람, 발 번호, 판정용 여부, 이 화면이 쏜 사람의 화면인지
- *	- 탄약 조각이 정하는 것: 피해량, 공기저항, 예광탄·궤적·지나가는 소리·피탄 (탄도 서브시스템이 이 화면에 맞게 고름)
+ *	- 탄약 조각이 정하는 것: 피해량, 공기저항, 예광탄·지나가는 소리·피탄 (탄도 서브시스템이 이 화면에 맞게 고름)
  *	- bAuthoritative: 서버 판정용(데미지) / 화면용(데미지 없음)
  */
 void ATPSWeapon::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex)

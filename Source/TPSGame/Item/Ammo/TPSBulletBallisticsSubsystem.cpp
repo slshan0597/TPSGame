@@ -23,9 +23,8 @@
  * 총알 발사
  *	- 효과는 화면이 있는 컴퓨터만 (데디케이티드 서버 제외), 이 화면에 맞게 고름
  *	  예광탄			: 예광탄인 발 (탄약의 예광탄 주기, 모든 화면에서 같은 발 번호 -> 같은 결과)
- *	  궤적				: 쏜 사람의 화면, 모든 발
- *	  지나가는 소리		: 쏜 사람이 아닌 화면, 예광탄인 발
- *	- 예광탄·궤적: 총구에서 생성, 이후 Tick에서 한 프레임 늦게 총알 위치를 따라감
+ *	  지나가는 소리		: 쏜 사람이 아닌 화면, 모든 발 (실제 탄은 모두 지나가는 소리를 냄, 겹침은 사운드 큐의 Concurrency가 제한)
+ *	- 예광탄: 총구에서 생성, 이후 Tick에서 한 프레임 늦게 총알 위치를 따라감
  */
 void UTPSBulletBallisticsSubsystem::FireBullet(const UTPSAmmoFragment& Ammo, const FTPSBulletLaunch& Launch)
 {
@@ -38,21 +37,12 @@ void UTPSBulletBallisticsSubsystem::FireBullet(const UTPSAmmoFragment& Ammo, con
 
 	if (GetWorld()->GetNetMode() == NM_DedicatedServer) return;
 
-	const bool bTracer = Ammo.IsTracerShot(Launch.ShotIndex);
+	if (Ammo.IsTracerShot(Launch.ShotIndex)) Bullet.Tracer = SpawnTracer(Ammo.TracerSystem.Get(), Launch.Origin, Launch.Velocity);
 
-	if (bTracer) Bullet.Tracer = SpawnTrailComponent(Ammo.TracerSystem.Get(), Launch.Origin, Launch.Velocity);
-
-	if (Launch.bShooterView)
-	{
-		Bullet.Trail = SpawnTrailComponent(Ammo.TrailSystem.Get(), Launch.Origin, Launch.Velocity);
-	}
-	else
-	{
-		Bullet.bFlybyPending = bTracer && Ammo.FlybySound != nullptr;
-	}
+	Bullet.bFlybyPending = !Launch.bShooterView && Ammo.FlybySound != nullptr;
 }
 
-UNiagaraComponent* UTPSBulletBallisticsSubsystem::SpawnTrailComponent(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const
+UNiagaraComponent* UTPSBulletBallisticsSubsystem::SpawnTracer(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const
 {
 	if (!System) return nullptr;
 
@@ -69,9 +59,9 @@ UNiagaraComponent* UTPSBulletBallisticsSubsystem::SpawnTrailComponent(UNiagaraSy
 
 /**
  * 모든 총알 처리 (단계별)
- *	- Stopping	: 예광탄·궤적을 끝 위치로 -> Ending
- *	- Ending	: 예광탄·궤적 끄기 -> Done
- *	- Flying	: 예광탄·궤적을 이동 전 위치로 (총알보다 한 프레임 늦게 따라감, 생성된 프레임에는 총구) -> 이동 -> 지나가는 소리 -> 명중·수명이면 끝내기
+ *	- Stopping	: 예광탄을 끝 위치로 -> Ending
+ *	- Ending	: 예광탄 끄기 -> Done
+ *	- Flying	: 예광탄을 이동 전 위치로 (총알보다 한 프레임 늦게 따라감, 생성된 프레임에는 총구) -> 이동 -> 지나가는 소리 -> 명중·수명이면 끝내기
  *	- 명중 데미지는 이동이 모두 끝난 뒤 (데미지로 다른 일이 일어나도 총알 목록을 도는 중이 아니게), 그 뒤 Done 제거
  */
 void UTPSBulletBallisticsSubsystem::Tick(float DeltaTime)
@@ -93,10 +83,7 @@ void UTPSBulletBallisticsSubsystem::Tick(float DeltaTime)
 
 		if (Bullet.Phase == EBulletPhase::Stopping)
 		{
-			for (UNiagaraComponent* Component : { Bullet.Tracer.Get(), Bullet.Trail.Get() })
-			{
-				if (Component) Component->SetWorldLocation(Bullet.Location);
-			}
+			if (UNiagaraComponent* Tracer = Bullet.Tracer.Get()) Tracer->SetWorldLocation(Bullet.Location);
 
 			Bullet.Phase = EBulletPhase::Ending;
 
@@ -105,10 +92,7 @@ void UTPSBulletBallisticsSubsystem::Tick(float DeltaTime)
 
 		if (Bullet.Phase == EBulletPhase::Ending)
 		{
-			for (UNiagaraComponent* Component : { Bullet.Tracer.Get(), Bullet.Trail.Get() })
-			{
-				if (Component) Component->Deactivate();
-			}
+			if (UNiagaraComponent* Tracer = Bullet.Tracer.Get()) Tracer->Deactivate();
 
 			Bullet.Phase = EBulletPhase::Done;
 
@@ -126,10 +110,7 @@ void UTPSBulletBallisticsSubsystem::Tick(float DeltaTime)
 			continue;
 		}
 
-		for (UNiagaraComponent* Component : { Bullet.Tracer.Get(), Bullet.Trail.Get() })
-		{
-			if (Component) Component->SetWorldLocationAndRotation(Bullet.Location, Bullet.Velocity.Rotation());
-		}
+		if (UNiagaraComponent* Tracer = Bullet.Tracer.Get()) Tracer->SetWorldLocationAndRotation(Bullet.Location, Bullet.Velocity.Rotation());
 
 		const FVector Start = Bullet.Location;
 		FHitResult	  Hit;
@@ -240,13 +221,13 @@ void UTPSBulletBallisticsSubsystem::ApplyHit(const FTPSBullet& Bullet, const FHi
 
 /**
  * 총알 끝내기 (명중 = 탄착점, 수명 끝 = 마지막 위치)
- *	- 예광탄·궤적이 있으면 Stopping (다음 Tick에 끝 위치로, 그다음 Tick에 끔), 없으면 바로 Done
+ *	- 예광탄이 있으면 Stopping (다음 Tick에 끝 위치로, 그다음 Tick에 끔), 없으면 바로 Done
  */
 void UTPSBulletBallisticsSubsystem::FinishBullet(FTPSBullet& Bullet, const FVector& EndLocation)
 {
 	Bullet.Location		 = EndLocation;
 	Bullet.bFlybyPending = false;
-	Bullet.Phase		 = (Bullet.Tracer.IsValid() || Bullet.Trail.IsValid()) ? EBulletPhase::Stopping : EBulletPhase::Done;
+	Bullet.Phase		 = Bullet.Tracer.IsValid() ? EBulletPhase::Stopping : EBulletPhase::Done;
 }
 
 /**
