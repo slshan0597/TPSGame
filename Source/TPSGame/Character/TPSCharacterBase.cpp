@@ -487,6 +487,19 @@ void ATPSCharacterBase::PlayMotionFX()
 }
 
 /**
+ * 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출)
+ *	- 끝나는 경우: 마지막 발(또는 놓은 때) 뒤 사격 자세 유지 시간이 지남 / 점프·재장전 등으로 사격 자세가 취소됨
+ *	- 이어진 사격의 발 수를 무기에서 꺼내(0으로) FireReleaseMinShots발 이상이면 사격 종료 보이스 (오래 쏜 뒤 숨을 내쉼)
+ *	- 보이스는 내 화면 전용
+ */
+void ATPSCharacterBase::OnFireStanceEnded()
+{
+	const int32 StanceShots = CurrentWeapon ? CurrentWeapon->ConsumeStanceShots() : 0;
+
+	if (VoiceComponent && StanceShots >= FireReleaseMinShots) VoiceComponent->PlayFireRelease();
+}
+
+/**
  * 진행 중인 상체 동작 중단 (서버 전용)
  *	- 현재	: 재장전 취소 (탄약 변화 없음)
  *	- 추후	: 무기 교체 시에도 호출, 애니메이션 진행도에 따라 완료/취소 결정

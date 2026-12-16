@@ -70,6 +70,10 @@ public:
 	bool WantsFireStance() const;
 	bool IsTriggerActive() const { return bTriggerHeld || OwedShots > 0; }
 
+	// 이어진 사격의 발 수를 꺼내고 0으로 (사격 자세가 유지되는 동안 쏜 발, 모드·누름과 무관)
+	//	- 캐릭터가 사격 자세가 끝나는 순간 꺼내 사격 종료 보이스를 판단
+	int32 ConsumeStanceShots();
+
 	// 재장전
 	void Reload();
 	void CancelReload();	// 서버 전용, 탄약 변화 없음
@@ -170,7 +174,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize		= 30;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime			= 2.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime			= 0.2f;	// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float FireStanceHoldTime = 0.5f;	// 마지막 발(또는 방아쇠를 놓은 때) 뒤 사격 자세 유지 시간 (이 동안 달리기·자동 재장전을 미루고, 다시 누르면 준비 시간 없이 바로 사격)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float FireStanceHoldTime = 0.3f;	// 마지막 발(또는 방아쇠를 놓은 때) 뒤 사격 자세 유지 시간 (이 동안 달리기·자동 재장전을 미루고, 다시 누르면 준비 시간 없이 바로 사격)
 
 	// 탄도 (탄 자체의 값(기준 총구 속도·공기저항)은 탄약 조각, 여기는 총의 값)
 	//	- MuzzleVelocityScale	: 총구 속도 배율 (실제 총구 속도 = 탄약 기준 총구 속도 x 이 값, 총열이 기준보다 짧으면 1보다 작게, 1 = 탄약 측정 기준 총열)
@@ -349,9 +353,11 @@ private:
 	//	- OwedShots			: 이번 누름에 보장한, 아직 못 쏜 발 수 (준비 시간 중 놓아도 쏨)
 	//	- NextShotTime		: 다음 발(빈 격발 포함)을 쏠 수 있는 시각 (연사 간격, 연타로 연사 속도를 넘지 않게)
 	//	- FireStanceUntil	: 사격 자세를 유지하는 시각 (마지막 발 + FireStanceHoldTime, 탄이 있을 때는 놓은 때 + FireStanceHoldTime)
+	//	- StanceShots		: 이어진 사격의 발 수 (사격 자세가 유지되는 동안, 캐릭터가 사격 자세가 끝날 때 꺼내 감)
 	bool  bTriggerHeld	  = false;
 	int32 ShotsThisPress  = 0;
 	int32 OwedShots		  = 0;
 	float NextShotTime	  = -1000.f;
 	float FireStanceUntil = -1000.f;
+	int32 StanceShots	  = 0;
 };

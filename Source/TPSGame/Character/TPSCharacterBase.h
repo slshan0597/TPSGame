@@ -148,6 +148,9 @@ protected:
 	//	- 점프·착지(여기), 달리기 자세 시작·끝(플레이어 캐릭터)
 	void PlayMotionFX();
 
+	// 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출): 이어진 사격이 FireReleaseMinShots발 이상이면 사격 종료 보이스
+	void OnFireStanceEnded();
+
 	// 진행 중인 상체 동작 중단 (서버 전용, 현재: 재장전 취소/추후: 무기 교체에서도 사용)
 	void InterruptAction();
 
@@ -209,6 +212,11 @@ protected:
 	// 점사 방아쇠 방식 (지금은 기본값, 추후 게임 옵션에서 플레이어가 고른 값으로 바꿈, AI는 기본값)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	ETPSBurstTriggerMode BurstTriggerMode = ETPSBurstTriggerMode::FullBurst;
+
+	// 사격 종료 보이스를 낼 최소 발 수 (이어진 사격 = 사격 자세가 유지되는 동안 쏜 발, 모드·누름과 무관)
+	//	- 마지막 발(또는 놓은 때) 뒤 무기의 FireStanceHoldTime 안에 다시 쏘면 이어서 셈
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1"))
+	int32 FireReleaseMinShots = 5;
 
 	// 현재 상태의 규칙
 	const FTPSActionRules& GetCurrentRules() const;

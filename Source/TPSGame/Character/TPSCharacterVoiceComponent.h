@@ -50,6 +50,9 @@ public:
 	// 착지 (캐릭터의 Landed가 호출, bHard: 강한 착지인지 = 캐릭터가 떨어진 속도로 판단)
 	void PlayLand(bool bHard);
 
+	// 사격 종료 (캐릭터의 StopFire가 호출: 오래 쏘고 방아쇠를 놓은 순간)
+	void PlayFireRelease();
+
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Jump")
 	FTPSCharacterVoice JumpVoice;
@@ -60,6 +63,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Land")
 	FTPSCharacterVoice LandHardVoice;
+
+	// 사격 종료 보이스 (오래 쏘고 놓았을 때, 몇 발 이상인지는 캐릭터가 판단)
+	UPROPERTY(EditDefaultsOnly, Category = "Voice|Fire")
+	FTPSCharacterVoice FireReleaseVoice;
 
 private:
 	// 보이스 재생 (내 화면 전용 2D, 최소 간격 안이면 생략, 우선순위는 큐의 Concurrency가 판단)

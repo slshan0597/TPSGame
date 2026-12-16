@@ -289,6 +289,20 @@ void ATPSWeapon::StopFire()
 	if (GetCurrentAmmo() > 0) FireStanceUntil = FMath::Max(FireStanceUntil, static_cast<float>(GetWorld()->GetTimeSeconds()) + FireStanceHoldTime);
 }
 
+/**
+ * 이어진 사격의 발 수를 꺼냄 (캐릭터가 사격 자세가 끝나는 순간 호출)
+ *	- 사격 자세(방아쇠 누름 / 마지막 발·놓은 때 + FireStanceHoldTime)가 이어지는 동안 쏜 발 수 -> 단발 연타·점사 반복도 이어서 셈
+ *	- 꺼내면 0으로 -> 다음 사격은 처음부터 셈
+ */
+int32 ATPSWeapon::ConsumeStanceShots()
+{
+	const int32 Shots = StanceShots;
+
+	StanceShots = 0;
+
+	return Shots;
+}
+
 void ATPSWeapon::CancelFire()
 {
 	OwedShots		= 0;
@@ -362,6 +376,7 @@ void ATPSWeapon::UpdateTrigger()
 	OwedShots		= FMath::Max(OwedShots - 1, 0);
 
 	++ShotsThisPress;
+	++StanceShots;
 }
 
 void ATPSWeapon::Tick(float DeltaSeconds)

@@ -24,6 +24,11 @@ void UTPSCharacterVoiceComponent::PlayLand(bool bHard)
 	PlayVoice(bHard ? LandHardVoice : LandVoice);
 }
 
+void UTPSCharacterVoiceComponent::PlayFireRelease()
+{
+	PlayVoice(FireReleaseVoice);
+}
+
 /**
  * 보이스 재생
  *	- 같은 보이스를 MinInterval 안에 다시 내지 않음 (보이스마다 마지막으로 낸 시각)

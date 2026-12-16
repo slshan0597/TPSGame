@@ -273,6 +273,9 @@ void ATPSPlayerCharacter::OnADSReleased()
 
 void ATPSPlayerCharacter::SetCombatState(ETPSAimStage NewAimStage, bool bFiring)
 {
+	// 사격 자세가 끝나는 순간 (사격 상태 켜짐 -> 꺼짐) -> 이어진 사격이 길었으면 사격 종료 보이스
+	if (bIsFiring && !bFiring) OnFireStanceEnded();
+
 	AimStage  = NewAimStage;
 	bIsFiring = bFiring;
 
