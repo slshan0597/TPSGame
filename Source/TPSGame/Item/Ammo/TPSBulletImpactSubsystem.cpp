@@ -14,6 +14,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "HAL/IConsoleManager.h"
+#include "Audio/TPSAudioLibrary.h"
 
 // 오래 남는 탄흔 수 상한 (이 화면의 월드 전체, 넘으면 오래된 것부터 흐리게 지움, 이후 그래픽 설정에서 변경)
 static TAutoConsoleVariable<int32> CVarTPSImpactDecalMax(
@@ -29,6 +30,8 @@ static constexpr float ImpactDecalRemoveFadeTime = 0.5f;
  *	- 면 종류: 맞은 면의 피지컬 머티리얼 Surface Type (없으면 Default)
  *	- 위치: 맞은 곳에서 면 바깥으로 SurfaceOffset (표면에서 시작한 파편이 면과 겹쳐 뒤로 새지 않게), 방향: 맞은 면 방향(+X)
  *	- 탄흔 크기(기준 x (1 ± 무작위 폭))와 회전(0 ~ 360도)을 한 번 정해 효과와 탄흔에 똑같이 사용
+ *	- 효과·탄흔·소리는 각각 비어 있으면 생략 (SpawnEffect·SpawnDecal·공용 재생 함수가 빈 값이면 바로 돌아감)
+ *	- 소리: 맞은 곳의 소리라 쏜 사람과 무관 -> 소리를 낸 액터 없음(nullptr) = 모든 화면에서 맞은 곳 3D (사운드 큐의 감쇠·Concurrency 그대로)
  */
 void UTPSBulletImpactSubsystem::PlayImpact(const UTPSBulletImpactSet& ImpactSet, const FHitResult& Hit, const FVector& Direction)
 {
@@ -44,6 +47,8 @@ void UTPSBulletImpactSubsystem::PlayImpact(const UTPSBulletImpactSet& ImpactSet,
 
 	SpawnEffect(ImpactSet, Effect, Location, Normal, Direction, DecalSize, DecalAngle);
 	AddDecal(SpawnDecal(ImpactSet, Effect, Hit, Location, Normal, DecalSize, DecalAngle));
+
+	UTPSAudioLibrary::PlaySound(this, Effect.Sound.Get(), Hit.ImpactPoint, nullptr);
 }
 
 /**
