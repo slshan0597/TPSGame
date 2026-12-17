@@ -9,6 +9,7 @@
 class UAnimSequence;
 class UBlendSpace;
 class UAimOffsetBlendSpace;
+class UAnimMontage;
 
 /**
  * 캐릭터가 무기 타입별로 쓰는 애니메이션 세트
@@ -45,4 +46,14 @@ public:
 
 	// 사격 (Additive, 마네킹 ABP의 상체 Additive 슬롯으로 한 발마다 재생)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fire") TObjectPtr<UAnimSequence> Fire;	// 사격 반동 (Mesh Space Additive)
+
+	/**
+	 * 재장전 (무기의 재장전 컴포넌트가 노티파이 위치를 시각표로 읽음, 9-3부터 상체 슬롯으로 재생)
+	 *	- TacticalReloadMontage	: 전술 재장전 (약실에 탄 있음, 탄창을 버리지 않음)
+	 *	- EmptyReloadMontage	: 빈 탄창 재장전 (약실 빔, 노리쇠 포함)
+	 *	- 노티파이 이름: ReloadMagOut·ReloadMagDrop·ReloadMagStow·ReloadMagGrab·ReloadMagIn·ReloadBoltStart·ReloadBolt·ReloadTacticalEnd
+	 *	- 두 칸에 같은 몽타주를 넣고 노리쇠 전에 ReloadTacticalEnd를 찍으면 하나로 통일
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reload") TObjectPtr<UAnimMontage> TacticalReloadMontage;
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reload") TObjectPtr<UAnimMontage> EmptyReloadMontage;
 };

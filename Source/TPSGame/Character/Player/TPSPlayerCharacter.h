@@ -117,7 +117,7 @@ private:
 	// 앞쪽(+/- SprintMaxAngle)으로 이동 입력 중인지 확인
 	bool IsMovingForward() const;
 
-	// 자동 재장전 (사격 가능 + 탄창 0 + 예비 탄약 있음이 충족되는 순간 시도)
+	// 자동 재장전 (동작 시작 가능 + 사격 상태 아님 + 쏠 탄 없음 + 재장전할 것이 있음이 충족되는 순간 시도)
 	void TryAutoReload();
 
 	// 몸 움직임 연출 감지 (본인 화면, Tick: 달리기 자세 시작·끝)

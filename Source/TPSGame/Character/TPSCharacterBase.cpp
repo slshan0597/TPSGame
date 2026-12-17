@@ -103,6 +103,9 @@ void ATPSCharacterBase::HandleDeath(AActor* Victim, AController* KillerControlle
 	// 게임 로직	: 서버에서만 실행
 	if (HasAuthority())
 	{
+		// 진행 중인 상체 동작 중단 (재장전 등, 총 상태는 그 순간 그대로)
+		InterruptAction();
+
 		// 이 캐릭터가 'CorpseLifeSpan'초(기본 60초) 뒤에 자동으로 삭제되도록 예약
 		SetLifeSpan(CorpseLifeSpan);
 	}
@@ -501,8 +504,8 @@ void ATPSCharacterBase::OnFireStanceEnded()
 }
 
 /**
- * 진행 중인 상체 동작 중단 (서버 전용)
- *	- 현재	: 재장전 취소 (지금은 총 상태 변화 없음, 9-2에서 취소된 구간에 따라 재개 지점 결정)
+ * 진행 중인 상체 동작 중단 (서버 전용, 공중에 뜰 때·사망)
+ *	- 현재	: 재장전 취소 (총 상태는 그 순간 그대로, 다시 시작할 때 재장전 컴포넌트가 총 상태로 몽타주·시작 위치를 정함)
  *	- 추후	: 무기 교체 시에도 호출
  */
 void ATPSCharacterBase::InterruptAction()
