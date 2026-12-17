@@ -11,6 +11,7 @@ class UTPSCharacterHealthComponent;
 class UTPSCharacterFXComponent;
 class UTPSCharacterVoiceComponent;
 class ATPSWeapon;
+class UAnimMontage;
 
 // 서버 상태 기록 한 칸 (원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사하기 위해 서버가 매 Tick + 클라이언트 이동을 처리할 때마다 저장)
 struct FTPSServerStateSample
@@ -108,6 +109,14 @@ public:
 
 	// 사격 애니메이션 재생 (무기가 한 발마다 호출, 마네킹 ABP에 전달, bDryFire: 빈 격발이면 방아쇠 검지만)
 	void PlayFireAnimation(bool bDryFire = false);
+
+	/**
+	 * 상체 동작 몽타주 (재장전 등, 마네킹 ABP를 쓰는 메시에서 재생, 모든 화면)
+	 *	- PlayActionMontage	: PlayRate 속도로 StartPosition(몽타주 시간 초)부터 재생 (재생 위치 = 동작 진행 시간)
+	 *	- StopActionMontage	: 그 몽타주를 몽타주의 Blend Out 시간으로 정지
+	 */
+	void PlayActionMontage(UAnimMontage* Montage, float PlayRate, float StartPosition);
+	void StopActionMontage(UAnimMontage* Montage);
 
 	// 클라이언트 화면의 다른 플레이어 조준 시점 (서버가 복제한 값을 부드럽게 따라간 것, 무기의 GetAimView가 사용, 아직 받지 못했으면 false)
 	bool GetProxyAimView(FVector& OutLocation, FRotator& OutRotation) const;

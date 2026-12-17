@@ -7,6 +7,8 @@
 #include "Character/TPSCharacterBase.h"
 #include "Character/TPSCharacterWeaponAnimSet.h"
 #include "Animation/AnimMontage.h"
+#include "GameFramework/GameStateBase.h"
+#include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 
 namespace
@@ -62,6 +64,7 @@ void UTPSWeaponReloadComponent::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(UTPSWeaponReloadComponent, bReloading);	// 재장전 중은 모두에게 (캐릭터의 상체 동작 상태)
+	DOREPLIFETIME(UTPSWeaponReloadComponent, ReloadPlay);	// 시작 정보도 모두에게 (몽타주 재생)
 }
 
 ATPSWeapon* UTPSWeaponReloadComponent::GetWeapon() const
@@ -132,9 +135,10 @@ void UTPSWeaponReloadComponent::StartReload()
 
 	bTacticalReload = Ammo->IsChambered();
 
-	FTPSReloadTimeline Timeline;
+	const UAnimMontage* Montage = GetReloadMontage(bTacticalReload);
+	FTPSReloadTimeline  Timeline;
 
-	Timeline.Read(GetReloadMontage(bTacticalReload));
+	Timeline.Read(Montage);
 
 	// 끝 시각과 진행 속도
 	const float ClipEnd		   = (bTacticalReload && Timeline.TacticalEnd >= 0.f) ? Timeline.TacticalEnd : Timeline.Length;
@@ -164,18 +168,28 @@ void UTPSWeaponReloadComponent::StartReload()
 	//	- 탄창 없음	: 새 탄창을 잡는 순간부터, 결합 -> 장전
 	//	- 노리쇠만	: 노리쇠 구간부터, 장전만 (탄창에 탄 있음 + 약실 빔)
 	//	- 그 외		: 처음부터, 분리 -> 결합 -> 장전 (장전은 약실이 차 있으면 아무것도 하지 않음)
-	const bool bNoMagazine = !Ammo->HasMagazine();
-	const bool bBoltOnly   = !bNoMagazine && !Ammo->IsChambered() && Ammo->GetMagazineAmmo() > 0;
+	//	- 재개 위치는 몽타주 Blend In 시간(실제 시간 x 진행 속도 = 몽타주 시간)만큼 앞에서 시작
+	//	  (중간부터 재생하면 Blend In 동안 이전 자세와 섞이므로, 블렌드가 끝나는 순간을 잡는 순간·노리쇠 구간 시작에 맞춤)
+	//	  앞 구간의 경계(탄창 없음: 빼는 순간, 노리쇠만: 끼우는 순간)보다는 앞서지 않게 (이미 끝난 동작이 다시 보이지 않음)
+	const bool	bNoMagazine = !Ammo->HasMagazine();
+	const bool	bBoltOnly   = !bNoMagazine && !Ammo->IsChambered() && Ammo->GetMagazineAmmo() > 0;
+	const float BlendInTime = Montage ? Montage->BlendIn.GetBlendTime() * PlayRate : 0.f;
 
 	float StartTime = 0.f;
 
 	if (bNoMagazine)
 	{
-		StartTime = Timeline.MagGrab >= 0.f ? Timeline.MagGrab : FMath::Max(Timeline.MagOut, 0.f);
+		const float Boundary = FMath::Max(Timeline.MagOut, 0.f);
+		const float Anchor   = Timeline.MagGrab >= 0.f ? Timeline.MagGrab : Boundary;
+
+		StartTime = FMath::Max(Anchor - BlendInTime, Boundary);
 	}
 	else if (bBoltOnly)
 	{
-		StartTime = Timeline.BoltStart >= 0.f ? Timeline.BoltStart : StepTimes[StepChamber];
+		const float Boundary = FMath::Max(Timeline.MagIn, 0.f);
+		const float Anchor   = Timeline.BoltStart >= 0.f ? Timeline.BoltStart : StepTimes[StepChamber];
+
+		StartTime = FMath::Max(Anchor - BlendInTime, Boundary);
 	}
 
 	Progress = FMath::Clamp(StartTime, 0.f, EndTime);
@@ -186,8 +200,15 @@ void UTPSWeaponReloadComponent::StartReload()
 
 	bReloading = true;
 
-	SetComponentTickEnabled(true);
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
 
+	ReloadPlay.bTactical	   = bTacticalReload;
+	ReloadPlay.StartPosition   = Progress;
+	ReloadPlay.PlayRate		   = PlayRate;
+	ReloadPlay.ServerStartTime = GameState ? static_cast<float>(GameState->GetServerWorldTimeSeconds()) : static_cast<float>(GetWorld()->GetTimeSeconds());
+
+	SetComponentTickEnabled(true);
+	UpdateReloadMontage();
 	LogReload(TEXT("Start"));
 
 	if (bLogReload) UE_LOG(LogTemp, Log, TEXT("[TPSReload]   steps: remove %.2f, insert %.2f, chamber %.2f"), StepTimes[StepRemove], StepTimes[StepInsert], StepTimes[StepChamber]);
@@ -244,7 +265,7 @@ void UTPSWeaponReloadComponent::FinishReload()
 	bReloading = false;
 
 	SetComponentTickEnabled(false);
-
+	UpdateReloadMontage();
 	LogReload(TEXT("Finish"));
 }
 
@@ -260,8 +281,47 @@ void UTPSWeaponReloadComponent::CancelReload()
 
 	SetComponentTickEnabled(false);
 
+	UpdateReloadMontage();
+
 	LogReload(TEXT("Cancel"));
 }
+
+/**
+ * 몽타주 재생·정지 (모든 화면: 서버는 시작·완료·취소에서 직접, 클라이언트는 복제 알림에서)
+ *	- 재장전 중 + 아직 재생하지 않은 시작 정보 -> 재생 위치 = 시작 위치 + 서버 시작 뒤 지난 시간 x 속도 (지연만큼 앞에서, 서버의 상태 변경 시각과 맞춤)
+ *	- 재장전 아님 -> 정지 (몽타주의 Blend Out 시간, 이미 끝났으면 아무것도 하지 않음)
+ *	- 두 값은 같은 갱신에 함께 도착할 수 있고 알림 순서는 정해지지 않으므로, 어느 알림에서 불려도 두 값을 함께 보고 판단
+ */
+void UTPSWeaponReloadComponent::UpdateReloadMontage()
+{
+	const ATPSWeapon*  Weapon		  = GetWeapon();
+	ATPSCharacterBase* OwnerCharacter = Weapon ? Cast<ATPSCharacterBase>(Weapon->GetOwner()) : nullptr;
+	UAnimMontage*	   Montage		  = GetReloadMontage(ReloadPlay.bTactical);
+
+	if (!OwnerCharacter || !Montage) return;
+
+	if (!bReloading)
+	{
+		OwnerCharacter->StopActionMontage(Montage);
+
+		return;
+	}
+
+	if (FMath::IsNearlyEqual(PlayedStartTime, ReloadPlay.ServerStartTime)) return;
+
+	PlayedStartTime = ReloadPlay.ServerStartTime;
+
+	const AGameStateBase* GameState = GetWorld()->GetGameState();
+	const float			  Elapsed   = GameState ? FMath::Max(static_cast<float>(GameState->GetServerWorldTimeSeconds()) - ReloadPlay.ServerStartTime, 0.f) : 0.f;
+	const float			  Position  = ReloadPlay.StartPosition + Elapsed * ReloadPlay.PlayRate;
+
+	if (Position >= Montage->GetPlayLength()) return;
+
+	OwnerCharacter->PlayActionMontage(Montage, ReloadPlay.PlayRate, Position);
+}
+
+void UTPSWeaponReloadComponent::OnRep_Reloading()  { UpdateReloadMontage(); }
+void UTPSWeaponReloadComponent::OnRep_ReloadPlay() { UpdateReloadMontage(); }
 
 void UTPSWeaponReloadComponent::LogReload(const TCHAR* Event) const
 {

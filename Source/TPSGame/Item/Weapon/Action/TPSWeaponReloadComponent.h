@@ -29,12 +29,28 @@ struct FTPSReloadTimeline
 };
 
 /**
- * 무기 재장전 (무기가 기본 컴포넌트로 가짐, 서버가 진행하고 재장전 중 여부만 복제)
+ * 재장전 시작 정보 (서버가 시작할 때 정하고 모두에게 복제 -> 각 화면이 같은 몽타주를 같은 위치에서 재생)
+ *	- 받은 화면의 재생 위치 = StartPosition + (지금 서버 시각 - ServerStartTime) x PlayRate
+ */
+USTRUCT()
+struct FTPSReloadPlay
+{
+	GENERATED_BODY()
+
+	UPROPERTY() bool  bTactical		  = false;	// 전술 몽타주인지 (아니면 빈 탄창)
+	UPROPERTY() float StartPosition   = 0.f;	// 시작 위치 (몽타주 시간 초)
+	UPROPERTY() float PlayRate		  = 1.f;	// 진행 속도 (= 몽타주 재생 속도)
+	UPROPERTY() float ServerStartTime = -1.f;	// 시작한 서버 시각 (게임 스테이트의 서버 시계, 새 재장전 구분에도 사용)
+};
+
+/**
+ * 무기 재장전 (무기가 기본 컴포넌트로 가짐, 서버가 진행하고 재장전 중 여부·시작 정보를 복제 -> 각 화면이 몽타주 재생)
  *	- 요청	: 조작 주체(로컬 플레이어 / 서버 AI)가 RequestReload -> 사격 취소 + 캐릭터의 ServerReloadWeapon -> 서버에서 StartReload
  *	- 시작	: 지금 총 상태로 몽타주와 시작 위치를 정함 (취소된 재장전의 종류를 따로 저장하지 않음)
  *			  탄창 있음·약실 있음 -> 전술 처음 / 탄창 빔·약실 없음 -> 빈 탄창 처음
  *			  탄창 없음 -> 약실 있으면 전술, 없으면 빈 탄창, ReloadMagGrab부터 (없으면 ReloadMagOut)
  *			  탄창에 탄 있음·약실 없음 -> 빈 탄창 ReloadBoltStart부터 (노리쇠만)
+ *			  재개 위치는 몽타주 Blend In 시간만큼 앞에서 (블렌드가 끝나는 순간 = 잡는 순간·노리쇠 구간 시작, 앞 구간 경계보다 앞서지 않게)
  *	- 진행	: 진행 시간(몽타주 위치)을 재장전 동안만 Tick으로 더하며 단계 시각을 지나는 순간 총 상태 변경 (서버)
  *			  분리 = ReloadMagOut + 허용 시간, 결합 = ReloadMagIn - 허용 시간, 장전 = ReloadBolt - 허용 시간 (노티파이가 없으면 끝에서)
  *	- 취소	: 캐릭터의 InterruptAction (공중·사망), 진행만 멈추고 총 상태는 그 순간 그대로 -> 다시 시작할 때 시작 규칙이 이어 줌
@@ -119,7 +135,17 @@ private:
 	// 로그 (재장전 종류·진행 시간·총 상태)
 	void LogReload(const TCHAR* Event) const;
 
-	UPROPERTY(Replicated) bool bReloading = false;
+	// 몽타주 재생·정지 (모든 화면, 재장전 상태와 시작 정보를 보고 판단)
+	void UpdateReloadMontage();
+
+	UFUNCTION() void OnRep_Reloading();
+	UFUNCTION() void OnRep_ReloadPlay();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Reloading)  bool			 bReloading = false;
+	UPROPERTY(ReplicatedUsing = OnRep_ReloadPlay) FTPSReloadPlay ReloadPlay;
+
+	// 이 화면에서 마지막으로 재생한 재장전의 서버 시작 시각 (같은 재장전을 두 번 재생하지 않게)
+	float PlayedStartTime = -1.f;
 
 	// 진행 (서버 전용, 복제 안 함)
 	//	- bTacticalReload		: 이번 재장전이 전술인지 (시작할 때 약실 기준, 몽타주 선택)

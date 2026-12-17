@@ -16,6 +16,7 @@
 #include "Character/TPSCharacterVoiceComponent.h"
 #include "Item/Weapon/TPSWeaponFXComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
+#include "Animation/AnimMontage.h"
 
 ATPSCharacterBase::ATPSCharacterBase()
 {
@@ -530,6 +531,45 @@ void ATPSCharacterBase::PlayFireAnimation(bool bDryFire)
 		if (UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance()))
 		{
 			AnimInstance->PlayFireAnimation(bDryFire);
+		}
+	}
+}
+
+/**
+ * 상체 동작 몽타주
+ *	- 사격 애니메이션과 같이 마네킹 ABP(UTPSCharacterAnimInstance)를 쓰는 메시에 재생 (플레이어: 숨은 마네킹 AnimSource, 리타겟 메시는 결과를 복사)
+ *	- 'Montage_Play'	: 속도, 반환 값 종류, 시작 위치, 다른 몽타주를 모두 멈출지 (false: 같은 그룹의 몽타주만 교체)
+ */
+void ATPSCharacterBase::PlayActionMontage(UAnimMontage* Montage, float PlayRate, float StartPosition)
+{
+	if (!Montage) return;
+
+	TArray<USkeletalMeshComponent*> Meshes;
+
+	GetComponents(Meshes);
+
+	for (USkeletalMeshComponent* MeshComp : Meshes)
+	{
+		if (UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance()))
+		{
+			AnimInstance->Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, StartPosition, false);
+		}
+	}
+}
+
+void ATPSCharacterBase::StopActionMontage(UAnimMontage* Montage)
+{
+	if (!Montage) return;
+
+	TArray<USkeletalMeshComponent*> Meshes;
+
+	GetComponents(Meshes);
+
+	for (USkeletalMeshComponent* MeshComp : Meshes)
+	{
+		if (UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance()))
+		{
+			AnimInstance->Montage_Stop(Montage->BlendOut.GetBlendTime(), Montage);
 		}
 	}
 }
