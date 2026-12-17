@@ -15,6 +15,7 @@
 #include "Character/TPSCharacterFXComponent.h"
 #include "Character/TPSCharacterVoiceComponent.h"
 #include "Item/Weapon/TPSWeaponFXComponent.h"
+#include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 
 ATPSCharacterBase::ATPSCharacterBase()
 {
@@ -134,7 +135,7 @@ void ATPSCharacterBase::StopFire()
 
 void ATPSCharacterBase::Reload()
 {
-	if (CurrentWeapon && CanStartActionNow()) CurrentWeapon->Reload();
+	if (CurrentWeapon && CanStartActionNow()) CurrentWeapon->GetReloadComponent()->RequestReload();
 }
 
 /**
@@ -195,7 +196,7 @@ void ATPSCharacterBase::ServerFireWeapon_Implementation(ATPSWeapon* Weapon, FVec
 
 void ATPSCharacterBase::ServerReloadWeapon_Implementation(ATPSWeapon* Weapon)
 {
-	if (Weapon && Weapon == CurrentWeapon) Weapon->StartReloadOnServer();
+	if (Weapon && Weapon == CurrentWeapon) Weapon->GetReloadComponent()->StartReload();
 }
 
 void ATPSCharacterBase::ServerCycleFireMode_Implementation(ATPSWeapon* Weapon)
@@ -398,7 +399,7 @@ float ATPSCharacterBase::GetServerReadyElapsed() const
 
 /**
  * 무장 여부와 상체 동작
- *	- 재장전	: 무기의 재장전 상태 (서버에서 정하고 모두에게 복제됨)
+ *	- 재장전	: 무기 재장전 컴포넌트의 재장전 상태 (서버에서 정하고 모두에게 복제됨)
  */
 bool ATPSCharacterBase::IsArmed() const
 {
@@ -407,7 +408,7 @@ bool ATPSCharacterBase::IsArmed() const
 
 ETPSActionState ATPSCharacterBase::GetActionState() const
 {
-	if (CurrentWeapon && CurrentWeapon->IsReloading()) return ETPSActionState::Reloading;
+	if (CurrentWeapon && CurrentWeapon->GetReloadComponent()->IsReloading()) return ETPSActionState::Reloading;
 
 	return ETPSActionState::None;
 }
@@ -501,12 +502,12 @@ void ATPSCharacterBase::OnFireStanceEnded()
 
 /**
  * 진행 중인 상체 동작 중단 (서버 전용)
- *	- 현재	: 재장전 취소 (탄약 변화 없음)
- *	- 추후	: 무기 교체 시에도 호출, 애니메이션 진행도에 따라 완료/취소 결정
+ *	- 현재	: 재장전 취소 (지금은 총 상태 변화 없음, 9-2에서 취소된 구간에 따라 재개 지점 결정)
+ *	- 추후	: 무기 교체 시에도 호출
  */
 void ATPSCharacterBase::InterruptAction()
 {
-	if (CurrentWeapon) CurrentWeapon->CancelReload();
+	if (CurrentWeapon) CurrentWeapon->GetReloadComponent()->CancelReload();
 }
 
 /**

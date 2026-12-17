@@ -18,6 +18,8 @@
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/TPSWeaponAmmoComponent.h"
+#include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Character/TPSCharacterFXComponent.h"
 #include "Character/TPSCharacterVoiceComponent.h"
 
@@ -384,7 +386,7 @@ void ATPSPlayerCharacter::RefreshCombatState()
 
 /**
  * 자동 재장전 (본인 화면에서만, Tick)
- *	- 조건: 동작 시작 가능 + 사격 상태 아님(사격 자세 유지 시간이 끝남) + 탄창 0 + 예비 탄약 있음
+ *	- 조건: 동작 시작 가능 + 사격 상태 아님(사격 자세 유지 시간이 끝남) + 쏠 탄 없음(약실 빔·탄창 없음) + 재장전할 것이 있음(CanReload)
  *	- 동작 시작 가능 여부는 수동 재장전(Reload)과 같은 판정 -> 달리기 중에도 재장전이 우선 (재장전 중에는 달리기가 양보)
  *	- 마지막 발 뒤 사격 자세 유지 동안은 기다림 (그 사이 다시 당기면 빈 격발)
  *	- 조건이 충족되는 순간에만 시도 (매 프레임 시도하면 서버 응답 전까지 요청이 반복됨)
@@ -397,8 +399,8 @@ void ATPSPlayerCharacter::TryAutoReload()
 	const bool bCanAutoReload = Weapon
 		&& CanStartActionNow()
 		&& !bIsFiring
-		&& Weapon->GetCurrentAmmo() <= 0
-		&& Weapon->HasReserveAmmo();
+		&& !Weapon->GetAmmoComponent()->CanFireRound()
+		&& Weapon->GetReloadComponent()->CanReload();
 
 	const bool bBecameAble = bCanAutoReload && !bCouldAutoReload;
 

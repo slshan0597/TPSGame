@@ -11,6 +11,8 @@
 class  USkeletalMeshComponent;
 class  UTPSWeaponFXComponent;
 class  UTPSWeaponAimComponent;
+class  UTPSWeaponAmmoComponent;
+class  UTPSWeaponReloadComponent;
 class  UTPSInventoryComponent;
 class  UTPSItemData;
 class  UTPSAmmoFragment;
@@ -55,7 +57,7 @@ public:
 	/**
 	 * 방아쇠 (조작 주체: 로컬 플레이어 / 서버 AI)
 	 *	- StartFire			: 방아쇠 당김 (누를 때 한 번). 사격 가능 상태에서 누르면 그 누름은 최소 한 발 보장 (점사 + FullBurst면 점사 발 수)
-	 *						  탄창이 비었으면 빈 격발 한 번 (마지막 발·이전 빈 격발 뒤 발사 간격이 지났을 때만)
+	 *						  쏠 탄이 없으면(약실이 비었거나 탄창 없음) 빈 격발 한 번 (마지막 발·이전 빈 격발 뒤 발사 간격이 지났을 때만)
 	 *	- StopFire			: 방아쇠 놓음. 사격 자세 유지 시간 시작
 	 *	- CancelFire		: 높은 우선순위 상태(공중·상체 동작·사망 등)로 사격이 불가능해졌을 때 보장한 발과 사격 자세 유지를 취소
 	 *						  (방아쇠를 계속 누르고 있으면 다시 가능해질 때 이어서 사격)
@@ -74,30 +76,31 @@ public:
 	//	- 캐릭터가 사격 자세가 끝나는 순간 꺼내 사격 종료 보이스를 판단
 	int32 ConsumeStanceShots();
 
-	// 재장전
-	void Reload();
-	void CancelReload();	// 서버 전용, 탄약 변화 없음
-
-	// 서버 처리 (캐릭터의 ServerFireWeapon·ServerReloadWeapon이 호출)
+	// 서버 처리 (캐릭터의 ServerFireWeapon·ServerCycleFireMode가 호출, 재장전은 재장전 컴포넌트)
 	//	- HandleShot			: 발사 요청 검증 후 판정용 총알 발사 (ClientTime: 쏜 시각, 쏘는 쪽 시계 / 호스트·AI는 무시)
-	//	- StartReloadOnServer	: 재장전 시작
 	//	- CycleFireModeOnServer	: 사격 모드를 목록 순서대로 다음 모드로 (안전은 건너뜀)
 	void HandleShot(const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex, float ClientTime);
-	void StartReloadOnServer();
 	void CycleFireModeOnServer();
 
-	// 바닥의 무기를 주웠을 때 장전된 탄 수 설정 (서버 전용)
-	void SetCurrentAmmo(int32 NewAmmo);
+	/**
+	 * 탄 예측·예비 탄약 (탄약·재장전 컴포넌트가 사용)
+	 *	- GetPendingShots	: 서버가 아직 처리하지 않은 내 발 수 (쏜 사람 클라이언트, 서버(호스트·AI 포함)와 다른 사람 화면은 0)
+	 *	- HasReserveAmmo	: 예비 탄약이 있는지 (인벤토리가 본인에게 복제되므로 본인 화면에서도 사용 가능, 인벤토리가 없는 AI는 무한)
+	 *	- GetOwnerInventory	: 주인의 인벤토리 (AI는 없음 -> nullptr)
+	 */
+	int32					GetPendingShots()	const;
+	bool					HasReserveAmmo()	const;
+	UTPSInventoryComponent* GetOwnerInventory() const;
 
-	// 예비 탄약이 있는지 확인 (인벤토리가 본인에게 복제되므로 본인 화면에서도 사용 가능)
-	bool HasReserveAmmo() const;
-
-	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetCurrentAmmo()  const;	// 탄창 수 (쏜 사람 클라이언트는 서버가 아직 처리하지 않은 내 발만큼 뺀 예측 값)
-	UFUNCTION(BlueprintPure, Category = "Weapon") int32						  GetMagazineSize() const { return MagazineSize; }
-	UFUNCTION(BlueprintPure, Category = "Weapon") bool						  IsReloading()		const { return bReloading; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") ETPSAmmoType				  GetAmmoType()		const;	// 장전하는 탄약의 구경 (탄약 설정이 없으면 None)
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSItemData*				  GetAmmoItem()		const { return AmmoItem; }
 	UFUNCTION(BlueprintPure, Category = "Weapon") UTPSCharacterWeaponAnimSet* GetAnimSet()		const { return AnimSet; }
+
+	// 총에 든 탄 (탄창·약실, UTPSWeaponAmmoComponent)
+	UTPSWeaponAmmoComponent* GetAmmoComponent() const { return AmmoComponent; }
+
+	// 재장전 (UTPSWeaponReloadComponent)
+	UTPSWeaponReloadComponent* GetReloadComponent() const { return ReloadComponent; }
 
 	// 조준 (조준 시점·조준점·총구 가림, UTPSWeaponAimComponent)
 	UTPSWeaponAimComponent* GetAimComponent() const { return AimComponent; }
@@ -152,6 +155,14 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<UTPSWeaponAimComponent> AimComponent;
 
+	// 총에 든 탄 (탄창·약실, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UTPSWeaponAmmoComponent> AmmoComponent;
+
+	// 재장전 (설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UTPSWeaponReloadComponent> ReloadComponent;
+
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FName MuzzleSocketName = TEXT("Muzzle");
@@ -171,10 +182,8 @@ protected:
 	TObjectPtr<UTPSItemData> AmmoItem;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute		= 600.f;	// 분당 발사 수
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") int32 MagazineSize		= 30;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReloadTime			= 2.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime			= 0.2f;	// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float FireStanceHoldTime = 0.3f;	// 마지막 발(또는 방아쇠를 놓은 때) 뒤 사격 자세 유지 시간 (이 동안 달리기·자동 재장전을 미루고, 다시 누르면 준비 시간 없이 바로 사격)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime			= 0.2f;		// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float FireStanceHoldTime = 0.3f;		// 마지막 발(또는 방아쇠를 놓은 때) 뒤 사격 자세 유지 시간 (이 동안 달리기·자동 재장전을 미루고, 다시 누르면 준비 시간 없이 바로 사격)
 
 	// 탄도 (탄 자체의 값(기준 총구 속도·공기저항)은 탄약 조각, 여기는 총의 값)
 	//	- MuzzleVelocityScale	: 총구 속도 배율 (실제 총구 속도 = 탄약 기준 총구 속도 x 이 값, 총열이 기준보다 짧으면 1보다 작게, 1 = 탄약 측정 기준 총열)
@@ -259,9 +268,6 @@ private:
 	// 총알 발사 (bAuthoritative: 서버 판정용 = 데미지, 아니면 화면용, ShotIndex: 발 번호 -> 예광탄 주기)
 	void SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex);
 
-	void FinishReload();
-
-	UTPSInventoryComponent* GetOwnerInventory()  const;
 	AController* GetOwnerController() const;
 
 	// 탄약
@@ -313,10 +319,8 @@ private:
 	UFUNCTION(NetMulticast, Unreliable)
 	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex);
 
-	UPROPERTY(Replicated) int32		   CurrentAmmo			  = 0;
-	UPROPERTY(Replicated) int32		   LastProcessedShotIndex = -1;	// 서버가 처리한(통과·거부 모두) 마지막 발 번호 (쏜 사람에게만, 예측 탄 수의 기준)
-	UPROPERTY(Replicated) bool		   bReloading			  = false;
-	UPROPERTY(Replicated) int32		   ShotSeed				  = 0;	// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
+	UPROPERTY(Replicated) int32	LastProcessedShotIndex = -1;	// 서버가 처리한(통과·거부 모두) 마지막 발 번호 (쏜 사람에게만, 예측 탄 수의 기준)
+	UPROPERTY(Replicated) int32	ShotSeed			   = 0;		// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)
 
 	// 현재 사격 모드 (서버가 정함, 모두에게 복제 -> 레버 각도, 생성 직후·바닥은 안전)
 	UPROPERTY(ReplicatedUsing = OnRep_FireMode) ETPSFireMode FireMode = ETPSFireMode::Safe;
@@ -335,11 +339,6 @@ private:
 	FTPSWeaponRecoil Recoil;							// 반동 상태와 계산 (총구 튐·조준 이동)
 	FTPSWeaponRecoil ValidationRecoil;					// 서버 검증 전용 반동 (원격 플레이어의 쏜 시각 간격으로 진행 -> 쏜 순간의 총구 튐 재현, 화면용 Recoil은 받아들인 시각 기준)
 	float			 ValidationRecoilTime = -1000.f;	// 검증 전용 반동을 마지막으로 진행한 쏜 시각
-
-	// 타이머 핸들
-	//	- 언리얼의 타이머는 "몇 초 뒤에, 또는 몇 초마다 함수를 실행"하라는 예약 기능
-	//	- 핸들은 그 예약을 가리키는 "번호표", 후에 이 번호표로 예약을 취소할 수 있음
-	FTimerHandle ReloadTimerHandle;	// 재장전 완료 예약
 
 	float TimeBetweenShots		 = 0.1f;
 	float LastLocalFireTime		 = -1000.f;

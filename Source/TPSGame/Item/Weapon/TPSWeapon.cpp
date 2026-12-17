@@ -10,13 +10,14 @@
 #include "Item/Weapon/TPSWeaponFXComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Item/Ammo/TPSBulletBallisticsSubsystem.h"
-#include "TimerManager.h"
 #include "Engine/World.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "GameFramework/PlayerController.h"
 #include "Item/Ammo/TPSAmmoFragment.h"
 #include "Item/TPSItemData.h"
+#include "Item/Weapon/TPSWeaponAmmoComponent.h"
+#include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -43,6 +44,10 @@ ATPSWeapon::ATPSWeapon()
 	// 조준 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 복제하지 않음)
 	AimComponent = CreateDefaultSubobject<UTPSWeaponAimComponent>(TEXT("AimComponent"));
 
+	// 총에 든 탄·재장전 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 각 컴포넌트가 스스로 복제)
+	AmmoComponent   = CreateDefaultSubobject<UTPSWeaponAmmoComponent>(TEXT("AmmoComponent"));
+	ReloadComponent = CreateDefaultSubobject<UTPSWeaponReloadComponent>(TEXT("ReloadComponent"));
+
 	// 조정간 기본값 (안전 -> 연사 -> 단발 -> 점사, 무기 BP에서 무기별로 수정, 점사 레버 각도는 임시)
 	FireModes =
 	{
@@ -57,9 +62,7 @@ void ATPSWeapon::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifeti
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	DOREPLIFETIME_CONDITION(ATPSWeapon, CurrentAmmo, COND_OwnerOnly);				// 탄창 수는 본인에게만 보냄
-	DOREPLIFETIME_CONDITION(ATPSWeapon, LastProcessedShotIndex, COND_OwnerOnly);	// 처리한 발 번호도 본인에게만 (예측 탄 수)
-	DOREPLIFETIME(ATPSWeapon, bReloading);											// 재장전 중은 모두에게 보냄
+	DOREPLIFETIME_CONDITION(ATPSWeapon, LastProcessedShotIndex, COND_OwnerOnly);	// 처리한 발 번호는 본인에게만 (예측 탄 수, 총 상태는 탄약 컴포넌트)
 	DOREPLIFETIME_CONDITION(ATPSWeapon, ShotSeed, COND_InitialOnly);				// 사격 시드는 처음 한 번만
 	DOREPLIFETIME(ATPSWeapon, FireMode);											// 사격 모드는 모두에게 보냄 (레버 각도)
 }
@@ -87,10 +90,9 @@ void ATPSWeapon::BeginPlay()
 		UE_LOG(LogTemp, Warning, TEXT("[TPSWeapon] %s: Ammo caliber is None, reload cannot take ammo"), *GetName());
 	}
 
-	// 서버에서만: 탄창을 가득 채우고 사격 시드를 정함 (복제로 모든 화면에 같은 값)
+	// 서버에서만: 사격 시드를 정함 (복제로 모든 화면에 같은 값, 처음 탄 상태는 탄약 컴포넌트)
 	if (HasAuthority())
 	{
-		CurrentAmmo		 = MagazineSize;
 		ShotSeed		 = FMath::Rand();
 		ServerFireBudget = ServerFireBurstShots;
 	}
@@ -110,27 +112,20 @@ void ATPSWeapon::SetOwner(AActor* NewOwner)
 	ValidationRecoilTime   = -1000.f;
 }
 
-void ATPSWeapon::SetCurrentAmmo(int32 NewAmmo)
-{
-	if (HasAuthority()) CurrentAmmo = FMath::Clamp(NewAmmo, 0, MagazineSize);
-}
-
 /**
- * 탄창 수
- *	- 서버(리슨 서버 호스트·AI 포함): 실제 값 (발사 요청이 바로 처리됨)
- *	- 쏜 사람 클라이언트: 복제된 탄창 수 - 서버가 아직 처리하지 않은 내 발 수 (예측)
- *	  내가 보낸 마지막 발 번호 = LocalShotIndex - 1, 서버가 처리한 마지막 발 번호 = LastProcessedShotIndex (거부한 발 포함)
- *	  두 복제 값은 서버가 한 발을 처리할 때 같은 프레임에 바뀌어 함께 도착 -> 서버 값이 올 때마다 그 발까지의 결과로 다시 맞춰짐
+ * 서버가 아직 처리하지 않은 내 발 수 (탄약 컴포넌트의 예측 기준)
+ *	- 서버(리슨 서버 호스트·AI 포함): 0 (발사 요청이 바로 처리됨)
+ *	- 쏜 사람 클라이언트: 내가 보낸 마지막 발 번호(LocalShotIndex - 1) - 서버가 처리한 마지막 발 번호(LastProcessedShotIndex, 거부한 발 포함)
+ *	  처리한 발 번호와 총 상태(탄약 컴포넌트)는 서버가 한 발을 처리할 때 같은 프레임에 바뀌어 함께 도착 -> 서버 값이 올 때마다 그 발까지의 결과로 다시 맞춰짐
  *	  (거부된 발은 탄이 줄지 않았으므로 예측 값이 다시 올라옴, 오차가 쌓이지 않음)
+ *	- 다른 사람 화면: 0 (쏜 발 번호·처리한 발 번호 모두 없음)
  *	- 지연 동안 마지막 발 뒤에 내 화면에서만 한 발 더 나가는 것(유령 발)·빈 격발이 늦는 것·HUD 탄 수가 늦게 줄어드는 것을 막음
  */
-int32 ATPSWeapon::GetCurrentAmmo() const
+int32 ATPSWeapon::GetPendingShots() const
 {
-	if (HasAuthority()) return CurrentAmmo;
+	if (HasAuthority()) return 0;
 
-	const int32 PendingShots = FMath::Max(LocalShotIndex - 1 - LastProcessedShotIndex, 0);
-
-	return FMath::Max(CurrentAmmo - PendingShots, 0);
+	return FMath::Max(LocalShotIndex - 1 - LastProcessedShotIndex, 0);
 }
 
 /**
@@ -228,13 +223,13 @@ bool ATPSWeapon::HasFireMode(ETPSFireMode Mode) const
  * 방아쇠 (쏘는 쪽: 로컬 플레이어 / 서버 AI)
  *	- 실제 발사는 Tick의 UpdateTrigger (이번 프레임 애니메이션이 끝난 뒤 사격 방향 측정)
  *	- 누를 때
- *	  탄창이 비었으면 빈 격발 한 번: 사격 가능 상태 + 마지막 발(또는 이전 빈 격발) 뒤 발사 간격이 지났을 때만
+ *	  쏠 탄이 없으면(약실이 비었거나 탄창 없음) 빈 격발 한 번: 사격 가능 상태 + 마지막 발(또는 이전 빈 격발) 뒤 발사 간격이 지났을 때만
  *	  (노리쇠가 돌아오기 전에는 방아쇠가 걸리지 않음, 검지·방아쇠만 움직이고 소리, 내 화면 전용)
  *	  사격 가능 상태(달리기는 누르는 순간 양보하므로 가능)면 이번 누름에 한 발을 보장 -> 준비 시간 중 놓아도 준비되면 쏨
  *	  공중·상체 동작 중에 누르면 보장하지 않음 (누르고 있으면 가능해질 때 쏨)
  *	  보장한 발이 남은 채 다시 누르면 새 누름으로 세지 않음 (진행 중인 점사는 끝까지, 준비 시간 중 연타해도 한 발)
  *	- 놓을 때: 사격 자세 유지 시간 시작 (달리기·자동 재장전을 미루고, 그 사이 다시 누르면 준비 시간 없이 바로 사격)
- *	- 탄창이 비면 빈 격발·놓음으로 사격 자세 유지를 늘리지 않음 -> 마지막 발 + 유지 시간이 지나면 클릭과 상관없이 자동 재장전
+ *	- 쏠 탄이 없으면 빈 격발·놓음으로 사격 자세 유지를 늘리지 않음 -> 마지막 발 + 유지 시간이 지나면 클릭과 상관없이 자동 재장전
  */
 void ATPSWeapon::StartFire()
 {
@@ -246,7 +241,7 @@ void ATPSWeapon::StartFire()
 
 	bTriggerHeld = true;
 
-	// 방아쇠를 누르고 있는 동안 Tick으로 발사 처리 (탄창이 비어 있어도 켬: 누른 채 재장전이 끝나면 이어서 사격)
+	// 방아쇠를 누르고 있는 동안 Tick으로 발사 처리 (쏠 탄이 없어도 켬: 누른 채 재장전이 끝나면 이어서 사격)
 	SetActorTickEnabled(true);
 
 	// 이전 누름의 보장한 발이 아직 남았으면 이번 누름은 새로 세지 않음 (진행 중인 점사는 끝까지, 다시 당겨도 발 수가 늘지 않음)
@@ -254,7 +249,8 @@ void ATPSWeapon::StartFire()
 
 	ShotsThisPress = 0;
 
-	if (GetCurrentAmmo() <= 0)
+	// 쏠 탄이 없으면(약실이 비었거나 탄창 없음) 빈 격발
+	if (!AmmoComponent->CanFireRound())
 	{
 		OwedShots = 0;
 
@@ -285,8 +281,8 @@ void ATPSWeapon::StopFire()
 
 	bTriggerHeld = false;
 
-	// 놓은 때부터 사격 자세 유지 (이미 더 늦게까지 유지 중이면 그대로, 탄창이 비었으면 마지막 발 기준 그대로)
-	if (GetCurrentAmmo() > 0) FireStanceUntil = FMath::Max(FireStanceUntil, static_cast<float>(GetWorld()->GetTimeSeconds()) + FireStanceHoldTime);
+	// 놓은 때부터 사격 자세 유지 (이미 더 늦게까지 유지 중이면 그대로, 쏠 탄이 없으면 마지막 발 기준 그대로)
+	if (AmmoComponent->CanFireRound()) FireStanceUntil = FMath::Max(FireStanceUntil, static_cast<float>(GetWorld()->GetTimeSeconds()) + FireStanceHoldTime);
 }
 
 /**
@@ -313,16 +309,7 @@ bool ATPSWeapon::WantsFireStance() const
 {
 	const float Now = static_cast<float>(GetWorld()->GetTimeSeconds());
 
-	return (bTriggerHeld && GetCurrentAmmo() > 0) || OwedShots > 0 || Now < FireStanceUntil;
-}
-
-void ATPSWeapon::Reload()
-{
-	// 보장한 발·사격 자세 유지 취소 (방아쇠를 누르고 있으면 재장전이 끝난 뒤 이어서 사격)
-	CancelFire();
-
-	// 재장전 요청은 캐릭터를 통해 (발사 요청과 같은 채널, 서버에서 호출하면 바로 실행됨)
-	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->ServerReloadWeapon(this);
+	return (bTriggerHeld && AmmoComponent->CanFireRound()) || OwedShots > 0 || Now < FireStanceUntil;
 }
 
 int32 ATPSWeapon::GetMaxShotsPerPress() const
@@ -339,8 +326,8 @@ int32 ATPSWeapon::GetMaxShotsPerPress() const
 /**
  * 방아쇠 처리 (Tick, 이번 프레임 애니메이션이 끝난 뒤)
  *	- 쏠 이유: 방아쇠를 누르고 있거나 보장한 발이 남음
- *	- 막는 것: 탄약 설정 없음(BeginPlay에서 경고)·재장전 중·탄창 0, 이번 누름의 발 수 제한(모드), 연사 간격, 무기 준비(사격 가능 + 준비 시간)
- *	- 탄창이 비거나 발 수 제한에 닿으면 보장한 발을 지움 (빈 격발은 누를 때만, 재장전은 캐릭터가 사격 자세가 끝난 뒤 자동으로)
+ *	- 막는 것: 탄약 설정 없음(BeginPlay에서 경고)·재장전 중·쏠 탄 없음(약실 빔·탄창 없음), 이번 누름의 발 수 제한(모드), 연사 간격, 무기 준비(사격 가능 + 준비 시간)
+ *	- 쏠 탄이 없거나 발 수 제한에 닿으면 보장한 발을 지움 (빈 격발은 누를 때만, 재장전은 캐릭터가 사격 자세가 끝난 뒤 자동으로)
  *	- 무기 준비는 매 프레임 확인 -> 준비가 끝난 프레임에 바로 발사
  *	- 연사 간격: 예정 시각보다 한 프레임 안으로 늦었으면 간격을 이어 붙이고(다음 = 예정 시각 + 간격, 프레임 단위 지연이 쌓이지 않음),
  *	  그보다 늦었으면(다시 누름·준비 대기·총구 막힘 등으로 쉬었다 쏨) 지금 + 간격 -> 두 발 사이가 발사 간격보다 크게 줄지 않음
@@ -349,9 +336,9 @@ void ATPSWeapon::UpdateTrigger()
 {
 	if (!bTriggerHeld && OwedShots <= 0) return;
 
-	if (!GetAmmoFragment() || !GetOwnerController() || bReloading) return;
+	if (!GetAmmoFragment() || !GetOwnerController() || ReloadComponent->IsReloading()) return;
 
-	if (GetCurrentAmmo() <= 0 || ShotsThisPress >= GetMaxShotsPerPress())
+	if (!AmmoComponent->CanFireRound() || ShotsThisPress >= GetMaxShotsPerPress())
 	{
 		OwedShots = 0;
 
@@ -470,7 +457,7 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 	// 처리한 발 번호 기록 (통과·거부 모두, 쏜 사람의 예측 탄 수가 이 발까지 서버 결과로 맞춰짐)
 	LastProcessedShotIndex = FMath::Max(LastProcessedShotIndex, ShotIndex);
 
-	if (bReloading || CurrentAmmo <= 0) return;
+	if (ReloadComponent->IsReloading() || !AmmoComponent->CanFireRound()) return;
 
 	// 무기를 든 캐릭터를 가져옴
 	APawn* OwnerPawn = GetOwnerPawn();
@@ -736,62 +723,18 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 		}
 	}
 
-	// 통과
+	// 통과 (약실 탄 소비 -> 탄창에서 다음 탄 장전)
 	LastServerShotIndex = ShotIndex;
 	LastServerFireTime  = FMath::Max(LastServerFireTime, FireTime);
 	ServerFireBudget	= FireBudget - 1.f;
-	--CurrentAmmo;
+
+	AmmoComponent->ConsumeChamberedRound();
 
 	// 정밀도만큼 흩뜨린 방향으로 판정용 총알 발사, 다른 화면에 화면용 총알·소리 요청 (같은 방향)
 	const FVector FinalDirection = ApplyDispersion(BulletDirection, ShotIndex);
 
 	SpawnBullet(ShotOrigin, FinalDirection, true, ShotIndex);
 	MulticastFireEffects(ShotOrigin, FinalDirection, ShotIndex);
-}
-
-/**
- * 재장전 시작 (서버 전용, 캐릭터의 ServerReloadWeapon이 호출)
- */
-void ATPSWeapon::StartReloadOnServer()
-{
-	// 'HasReserveAmmo()'	: 가방에 예비 탄약 검색
-	if (bReloading || CurrentAmmo >= MagazineSize || !HasReserveAmmo()) return;
-
-	// 소유 캐릭터가 지금 동작을 시작할 수 없으면 무시 (클라이언트와 공중 판정이 어긋나는 경우 대비)
-	const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner());
-
-	if (OwnerCharacter && !OwnerCharacter->CanStartActionNow()) return;
-
-	bReloading = true;
-
-	// 재장전 시간 뒤에 한 번 'FinishReload'를 실행하도록 예약
-	//	- 'false'	: 반복하지 않음
-	GetWorldTimerManager().SetTimer(ReloadTimerHandle, this, &ATPSWeapon::FinishReload, ReloadTime, false);
-}
-
-void ATPSWeapon::FinishReload()
-{
-	const int32				Needed    = MagazineSize - CurrentAmmo;
-	UTPSInventoryComponent* Inventory = GetOwnerInventory();
-
-	// 인벤토리가 없는 적(AI)는 예비 탄약 무한
-	const int32 Taken = Inventory ? Inventory->ConsumeAmmo(GetAmmoType(), Needed) : Needed;
-
-	CurrentAmmo += Taken;
-	bReloading  =  false;
-}
-
-/**
- * 재장전 취소 (서버 전용)
- *	- 완료 예약을 지우고 재장전 상태만 해제 (탄약 변화 없음)
- */
-void ATPSWeapon::CancelReload()
-{
-	if (!HasAuthority() || !bReloading) return;
-
-	GetWorldTimerManager().ClearTimer(ReloadTimerHandle);
-
-	bReloading = false;
 }
 
 /**

@@ -8,6 +8,7 @@
 #include "Inventory/TPSInventoryComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
+#include "Item/Weapon/TPSWeaponAmmoComponent.h"
 #include "Item/TPSItemData.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/Canvas.h"
@@ -225,7 +226,16 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 										   : AmmoItem->DisplayName.IsEmpty() ? AmmoItem->GetName()
 																			 : AmmoItem->DisplayName.ToString();
 
-		const FString AmmoText = FString::Printf(TEXT("%d / %d  %s"), Weapon->GetCurrentAmmo(), Reserve, *AmmoName);
+		// 총에 든 탄 (탄창 + 약실)
+		//	- 탄창 크기보다 많으면 넘친 만큼 '+' (ex_ '30+1'), 아니면 탄 수만 (ex_ '30', '0')
+		//	- 탄창이 없으면 '-' (사격 불가)
+		const UTPSWeaponAmmoComponent* Ammo		  = Weapon->GetAmmoComponent();
+		const int32					   Loaded	  = Ammo->GetCurrentAmmo();
+		const int32					   Size		  = Ammo->GetMagazineSize();
+		const FString				   LoadedText = !Ammo->HasMagazine() ? FString(TEXT("-"))
+																		 : Loaded > Size ? FString::Printf(TEXT("%d+%d"), Size, Loaded - Size)
+																						 : FString::FromInt(Loaded);
+		const FString AmmoText = FString::Printf(TEXT("%s / %d  %s"), *LoadedText, Reserve, *AmmoName);
 
 		// 화면 오른쪽 아래에 노란색으로 그림
 		// X를 "화면 너비 - 340"으로 정해서, 화면 크기가 달라도 오른쪽 가장자리에서 일정한 위치에 표시
