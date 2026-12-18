@@ -123,6 +123,12 @@ public:
 	// 왼손 손잡이 위치 (월드, 왼손 IK 목표, 소켓이 없으면 무기 액터 위치)
 	FTransform GetLeftHandGripTransform() const;
 
+	// 재장전 손 위치 (월드, 왼손 IK 목표, 소켓이 없으면 false = 그 목표를 쓰지 않고 애니메이션 그대로)
+	//	- GetMagGripTransform			: 총에 끼워진 탄창 자리 (MagGripSocketName)
+	//	- GetChargingHandleTransform	: 노리쇠 손잡이 (ChargingHandleSocketName)
+	bool GetMagGripTransform(FTransform& OutTransform)		  const;
+	bool GetChargingHandleTransform(FTransform& OutTransform) const;
+
 	// 장착 / 떨어뜨림 (서버 전용)
 	//	- OnEquipped	: 사격 모드가 안전이면 기본 모드로 (등에 맸다가 다시 들면 고른 모드 유지)
 	//	- OnDropped		: 바닥에 떨어뜨리면 안전으로 (줍기 단계에서 호출)
@@ -170,6 +176,13 @@ protected:
 	// 왼손 손잡이 소켓 이름 (왼손 IK 목표)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FName LeftHandSocketName = TEXT("LeftHand");
+
+	// 재장전 손 위치 소켓 이름 (왼손 IK 목표, 재장전 몽타주 커브가 켜는 구간에서만, 소켓이 없으면 애니메이션 그대로)
+	//	- MagGripSocketName			: 총에 끼워진 탄창 자리 (Root 뼈: 탄창 뼈를 숨기거나 움직여도 고정)
+	//	- ChargingHandleSocketName	: 노리쇠 손잡이 (Bolt 뼈: 노리쇠가 움직이면 함께)
+	//	- 위치 기준: 잡았을 때 왼손 뼈가 있어야 할 자리 (LeftHand 소켓과 같은 기준)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon") FName MagGripSocketName		= TEXT("MagGrip");
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon") FName ChargingHandleSocketName = TEXT("ChargingHandle");
 
 	// 이 무기를 들었을 때 캐릭터가 쓰는 애니메이션 세트 (무기 타입 공용, 타입 부모 BP에서 지정)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")

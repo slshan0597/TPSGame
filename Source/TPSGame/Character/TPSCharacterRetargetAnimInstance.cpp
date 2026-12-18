@@ -8,7 +8,16 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
+#include "HAL/IConsoleManager.h"
 #include "Character/TPSCharacterAnimInstance.h"
+
+// 재장전 왼손 IK 켜기/끄기 (비교용, 콘솔: TPS.LeftHandIK.Reload 0 = 탄창 자리·노리쇠 손잡이 목표 끔 -> 애니메이션 그대로, 1 = 켬)
+//	- 평소 손잡이 IK(상체 동작 몽타주 가중치)는 그대로
+static TAutoConsoleVariable<int32> CVarLeftHandReloadIK(
+	TEXT("TPS.LeftHandIK.Reload"),
+	1,
+	TEXT("Reload left hand IK targets (MagGrip, ChargingHandle). 0 = off (animation as is), 1 = on"),
+	ECVF_Cheat);
 
 void UTPSCharacterRetargetAnimInstance::NativeInitializeAnimation()
 {
@@ -75,38 +84,65 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 
 /**
  * 왼손 IK
- *	- 켜는 조건: 살아 있음 + 무장 + 상체 동작 없음 (재장전/줍기/교체 중에는 끔, 달리기/점프는 켬)
- *	- 위치: 총의 왼손 손잡이 소켓을 오른손 뼈 기준으로 (총은 오른손에 붙어 있어 이 값은 자세와 무관)
- *	- 회전: 손잡이 소켓 회전 x 손잡이 기준 손 회전 (ADS Idle에서 측정), 애니메이션마다 다른 손 방향을 총에 맞춤
- *	- 켜고 끄는 속도는 LeftHandIKBlendTime (0이면 즉시)
+ *	- 목표 세 개를 가중치로 섞음 (위치는 오른손 뼈 기준: 총은 오른손에 붙어 있어 이 값은 자세와 무관)
+ *	  손잡이		: 1 - 상체 동작 몽타주 가중치 (살아 있을 때), 손 회전도 맞춤 (손잡이 소켓 회전 x 손잡이 기준 손 회전, ADS Idle에서 측정)
+ *	  탄창 자리		: 재장전 몽타주 커브 MagGripCurveName (위치만, 손목 방향은 애니메이션)
+ *	  노리쇠 손잡이	: 재장전 몽타주 커브 ChargingHandleCurveName (위치만)
+ *	- 몽타주 가중치·커브는 몽타주가 재생되는 숨은 마네킹에서 읽음 (마네킹이 먼저 계산되므로 이번 프레임 값)
+ *	  몽타주 Blend In/Out 동안 커브도 함께 섞임 -> IK도 몽타주와 같은 속도로 넘어감
+ *	- IK 세기 = 가중치 합 (최대 1, 모두 0이면 애니메이션 그대로), 목표 위치 = 가중치 평균
+ *	- 소켓이 없는 재장전 목표는 가중치 0, 숨은 마네킹이 없으면 몽타주·커브 0 (손잡이만)
  */
 void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, const ATPSWeapon* Weapon)
 {
 	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
 
-	// 무기가 없으면(에디터 미리보기 포함) 바로 해제
-	if (!MeshComp || !Weapon)
+	// 무기가 없거나(에디터 미리보기 포함) 사망하면 바로 해제
+	if (!MeshComp || !Weapon || Character->IsDead())
 	{
-		LeftHandIKAlpha = 0.f;
+		LeftHandIKAlpha			= 0.f;
+		LeftHandIKRotationAlpha = 0.f;
 
 		return;
 	}
 
-	// 1. 켜기/끄기 가중치
-	const bool	bHandOnWeapon = !Character->IsDead() && Character->GetActionState() == ETPSActionState::None;
-	const float TargetAlpha   = bHandOnWeapon ? 1.f : 0.f;
+	// 1. 가중치 (재장전 목표는 콘솔 TPS.LeftHandIK.Reload가 1일 때만)
+	const UTPSCharacterAnimInstance* Source = GetSourceAnimInstance();
 
-	LeftHandIKAlpha = LeftHandIKBlendTime > 0.f
-		? FMath::FInterpConstantTo(LeftHandIKAlpha, TargetAlpha, DeltaSeconds, 1.f / LeftHandIKBlendTime)
-		: TargetAlpha;
+	FTransform MagGripTM;
+	FTransform ChargingHandleTM;
 
-	// 2. 목표 위치: 손잡이 소켓을 오른손 뼈 기준으로
+	const bool bReloadTargets = Source && CVarLeftHandReloadIK.GetValueOnAnyThread() != 0;
+
+	const float ActionWeight		 = Source ? FMath::Clamp(Source->GetSlotMontageGlobalWeight(ActionSlotName), 0.f, 1.f) : 0.f;
+	const float GripWeight			 = 1.f - ActionWeight;
+	const float MagGripWeight		 = (bReloadTargets && Weapon->GetMagGripTransform(MagGripTM)) ? FMath::Clamp(Source->GetCurveValue(MagGripCurveName), 0.f, 1.f) : 0.f;
+	const float ChargingHandleWeight = (bReloadTargets && Weapon->GetChargingHandleTransform(ChargingHandleTM)) ? FMath::Clamp(Source->GetCurveValue(ChargingHandleCurveName), 0.f, 1.f) : 0.f;
+	const float TotalWeight			 = GripWeight + MagGripWeight + ChargingHandleWeight;
+
+	LeftHandIKAlpha			= FMath::Min(TotalWeight, 1.f);
+	LeftHandIKRotationAlpha = GripWeight;
+
+	// 가중치 확인용 글자 (커브가 실제로 읽히는지, 내 캐릭터만: 모든 캐릭터가 같은 줄에 쓰므로 섞이지 않게)
+	if (bDrawLeftHandIKDebug && GEngine && Character->IsLocallyControlled())
+	{
+		GEngine->AddOnScreenDebugMessage(7002, 0.f, FColor::Cyan,
+			FString::Printf(TEXT("LeftHandIK  Grip=%.2f  Mag=%.2f  Handle=%.2f  Alpha=%.2f"), GripWeight, MagGripWeight, ChargingHandleWeight, LeftHandIKAlpha));
+	}
+
+	if (TotalWeight <= 0.f) return;
+
+	// 2. 목표 위치: 가중치 평균 -> 오른손 뼈 기준
 	const FTransform GripTM		 = Weapon->GetLeftHandGripTransform();
 	const FTransform RightHandTM = MeshComp->GetSocketTransform(RightHandBoneName);
 
-	LeftHandIKLocation = RightHandTM.InverseTransformPosition(GripTM.GetLocation());
+	const FVector TargetLocation = (GripTM.GetLocation() * GripWeight
+		+ MagGripTM.GetLocation() * MagGripWeight
+		+ ChargingHandleTM.GetLocation() * ChargingHandleWeight) / TotalWeight;
 
-	// 3. 목표 회전: 손잡이 소켓 회전 x 손잡이 기준 손 회전 -> 컴포넌트 공간
+	LeftHandIKLocation = RightHandTM.InverseTransformPosition(TargetLocation);
+
+	// 3. 목표 회전 (손잡이): 손잡이 소켓 회전 x 손잡이 기준 손 회전 -> 컴포넌트 공간 (세기는 LeftHandIKRotationAlpha)
 	const FQuat GripQuat = GripTM.GetRotation();
 	const FQuat CompQuat = MeshComp->GetComponentQuat();
 
@@ -117,8 +153,11 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 	{
 		const UWorld* World = GetWorld();
 
-		DrawDebugSphere(World, GripTM.GetLocation(), 3.f, 8, FColor::Green);						// 목표
+		DrawDebugSphere(World, TargetLocation, 3.f, 8, FColor::Green);								// 최종 목표
 		DrawDebugSphere(World, MeshComp->GetSocketLocation(LeftHandBoneName), 3.f, 8, FColor::Red);	// 실제 왼손 뼈
+
+		if (MagGripWeight > 0.f)		DrawDebugSphere(World, MagGripTM.GetLocation(),		   2.f, 8, FColor::Blue);	// 탄창 자리
+		if (ChargingHandleWeight > 0.f) DrawDebugSphere(World, ChargingHandleTM.GetLocation(), 2.f, 8, FColor::Cyan);	// 노리쇠 손잡이
 	}
 
 	// 5. 손잡이 기준 회전 측정 (회전 지정 노드가 없거나 꺼진 상태에서, ADS Idle로 서서 읽은 값을 LeftHandGripRotation에 입력)
@@ -132,11 +171,11 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 }
 
 /**
- * 마네킹 ABP의 부드러운 조준점
- *	- 마네킹(AnimSource)이 먼저 계산되므로(Tick 순서) 이번 프레임 값
+ * 숨은 마네킹의 마네킹 ABP
+ *	- 마네킹(AnimSource)이 먼저 계산되므로(Tick 순서) 여기서 읽는 값은 이번 프레임 값
  *	- 마네킹 메시는 태그로 한 번 찾아 저장
  */
-bool UTPSCharacterRetargetAnimInstance::GetSourceSmoothedAimPoint(FVector& OutAimPoint)
+const UTPSCharacterAnimInstance* UTPSCharacterRetargetAnimInstance::GetSourceAnimInstance()
 {
 	if (!SourceAnimInstance.IsValid() && Character)
 	{
@@ -146,5 +185,13 @@ bool UTPSCharacterRetargetAnimInstance::GetSourceSmoothedAimPoint(FVector& OutAi
 		}
 	}
 
-	return SourceAnimInstance.IsValid() && SourceAnimInstance->GetSmoothedAimPoint(OutAimPoint);
+	return SourceAnimInstance.Get();
+}
+
+// 마네킹 ABP의 부드러운 조준점
+bool UTPSCharacterRetargetAnimInstance::GetSourceSmoothedAimPoint(FVector& OutAimPoint)
+{
+	const UTPSCharacterAnimInstance* Source = GetSourceAnimInstance();
+
+	return Source && Source->GetSmoothedAimPoint(OutAimPoint);
 }

@@ -828,6 +828,25 @@ FTransform ATPSWeapon::GetLeftHandGripTransform() const
 	return Mesh->DoesSocketExist(LeftHandSocketName) ? Mesh->GetSocketTransform(LeftHandSocketName) : GetActorTransform();
 }
 
+// 재장전 손 위치 (소켓이 없으면 false)
+bool ATPSWeapon::GetMagGripTransform(FTransform& OutTransform) const
+{
+	if (!Mesh->DoesSocketExist(MagGripSocketName)) return false;
+
+	OutTransform = Mesh->GetSocketTransform(MagGripSocketName);
+
+	return true;
+}
+
+bool ATPSWeapon::GetChargingHandleTransform(FTransform& OutTransform) const
+{
+	if (!Mesh->DoesSocketExist(ChargingHandleSocketName)) return false;
+
+	OutTransform = Mesh->GetSocketTransform(ChargingHandleSocketName);
+
+	return true;
+}
+
 /**
  * 사격 출발점과 방향
  *	- 출발점: 총구, 방향: 총신 (사격 애니메이션·총구 튐이 그대로 탄도에 반영)
