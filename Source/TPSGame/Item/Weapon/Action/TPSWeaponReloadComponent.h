@@ -100,11 +100,15 @@ public:
 	 *		- 탄창에 탄 있음 + 약실 빔	: 가능 (빈 탄창 재장전 처음부터)
 	 *		- 그 외						: 탄창이 가득 차지 않았고 예비 탄약이 있을 때
 	 *	- WantsAutoReload	: 자동으로 재장전할지 (CanReload + 끊긴 재장전 있음 또는 쏠 탄 없음, 플레이어 캐릭터가 사용)
+	 *	- GetBoltHold		: 노리쇠가 뒤에 있어야 하는지 (재장전 중 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만, 둘 중 하나라도 없으면 false)
+	 *						  true면 OutSpan = BoltPull ~ BoltRelease 길이, OutTimeToRelease = BoltRelease까지 남은 시간 (실제 시간 초, 재장전 속도 반영)
+	 *						  무기 애님 인스턴스가 매 프레임 읽어 노리쇠를 후퇴·대기·전진 (모든 화면)
 	 */
 	UFUNCTION(BlueprintPure, Category = "Reload") bool IsReloading() const { return bReloading; }
 
-	bool CanReload()	   const;
-	bool WantsAutoReload() const;
+	bool CanReload()										  const;
+	bool WantsAutoReload()									  const;
+	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease) const;
 
 protected:
 	/**

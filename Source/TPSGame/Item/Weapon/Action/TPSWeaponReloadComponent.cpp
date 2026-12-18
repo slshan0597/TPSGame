@@ -128,6 +128,35 @@ bool UTPSWeaponReloadComponent::WantsAutoReload() const
 	return Ammo && CanReload() && (SavedPosition >= 0.f || !Ammo->CanFireRound());
 }
 
+/**
+ * 노리쇠가 뒤에 있어야 하는지 (모든 화면, 무기 애님 인스턴스가 매 프레임 읽음)
+ *	- 재장전 중 + 시각표에 BoltPull·BoltRelease가 모두 있음 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만
+ *	- 기억하는 값 없이 지금 진행 위치로만 판단 -> 취소(재장전 아님 = false)·재개(멈춘 위치부터)·늦게 받은 화면이 모두 같은 답
+ *	- 구간 길이·남은 시간은 실제 시간 (몽타주 시간 / 진행 속도) -> 재장전 시간을 바꿔도 손동작과 같은 비율
+ *	- 같은 키워드가 여러 개면 처음 것
+ */
+bool UTPSWeaponReloadComponent::GetBoltHold(float& OutSpan, float& OutTimeToRelease) const
+{
+	OutSpan			 = 0.f;
+	OutTimeToRelease = 0.f;
+
+	if (!bReloading || ReloadPlay.PlayRate <= 0.f) return false;
+
+	const FTPSReloadTimelineEvent* Pull    = Timeline.Events.FindByPredicate([](const FTPSReloadTimelineEvent& Item) { return Item.Event == ETPSReloadEvent::BoltPull; });
+	const FTPSReloadTimelineEvent* Release = Timeline.Events.FindByPredicate([](const FTPSReloadTimelineEvent& Item) { return Item.Event == ETPSReloadEvent::BoltRelease; });
+
+	if (!Pull || !Release) return false;
+
+	const float Position = GetPlayPosition();
+
+	if (Position < Pull->Time || Position >= Release->Time) return false;
+
+	OutSpan			 = (Release->Time - Pull->Time) / ReloadPlay.PlayRate;
+	OutTimeToRelease = (Release->Time - Position) / ReloadPlay.PlayRate;
+
+	return true;
+}
+
 // 끊긴 재장전을 버림 (서버, 재장전 중에는 무시: 재장전 중 사격은 불가하므로 재장전 밖의 변경만 해당)
 void UTPSWeaponReloadComponent::ClearSavedPosition()
 {

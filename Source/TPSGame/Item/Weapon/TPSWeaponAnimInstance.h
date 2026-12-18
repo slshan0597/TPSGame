@@ -10,7 +10,7 @@ class ATPSWeapon;
 
 /**
  * 무기 애니메이션 (무기 메시 애님 블루프린트의 부모)
- *	- 조정간 레버 회전, 발사 시 노리쇠 왕복·방아쇠 당김 값을 계산 (뼈 이동은 애님 블루프린트)
+ *	- 조정간 레버 회전, 발사 시 노리쇠 왕복·방아쇠 당김, 재장전 노리쇠 후퇴·대기·전진 값을 계산 (뼈 이동은 애님 블루프린트)
  */
 UCLASS()
 class TPSGAME_API UTPSWeaponAnimInstance : public UAnimInstance
@@ -32,6 +32,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Bolt", meta = (ClampMin = "0.01", ClampMax = "1.0")) float BoltRearwardRatio = 0.3f;	// 후퇴
 	UPROPERTY(EditDefaultsOnly, Category = "Bolt", meta = (ClampMin = "0.01", ClampMax = "1.0")) float BoltReturnRatio	 = 0.5f;	// 복귀
 
+	// 재장전 노리쇠 (재장전 컴포넌트의 GetBoltHold = 몽타주 ReloadBoltPull ~ ReloadBoltRelease 구간, 거리는 사격과 같은 무기의 BoltTravel)
+	//	- ReloadBoltPullRatio	: 구간 길이 중 끝까지 후퇴하는 데 쓰는 비율 (나머지 = 대기)
+	//							  재장전 시간을 바꿔도 같은 비율 -> 손동작 빠르기와 함께 변하고 항상 구간 안에 들어감
+	//							  재개 등으로 남은 시간이 모자라면 BoltRelease 전에 끝까지 가도록 더 빠르게
+	//	- ReloadBoltReleaseTime	: 놓았을 때 튕겨 돌아오는 시간 (초, 구간을 벗어나거나 재장전이 취소되면 이 빠르기로 앞으로)
+	UPROPERTY(EditDefaultsOnly, Category = "Bolt", meta = (ClampMin = "0.05", ClampMax = "1.0")) float ReloadBoltPullRatio   = 0.5f;
+	UPROPERTY(EditDefaultsOnly, Category = "Bolt", meta = (ClampMin = "0.01"))					 float ReloadBoltReleaseTime = 0.05f;
+
 	// 방아쇠 시간 (발사 간격에 대한 비율)
 	//	- Pull		: 당기는 시간
 	//	- Hold		: 마지막 발 뒤 당긴 채 유지하는 시간 (1보다 커야 연사 중 계속 당긴 상태)
@@ -52,6 +60,7 @@ private:
 	UPROPERTY() TObjectPtr<ATPSWeapon> Weapon;
 
 	float BoltCycleTime		   = -1.f;		// 노리쇠 왕복 경과 시간 (음수 = 멈춤)
+	float ReloadBoltAlpha	   = 0.f;		// 재장전 노리쇠 위치 (0 = 앞, 1 = 끝까지 후퇴)
 	float TriggerTimeSinceShot = 1000.f;	// 마지막 발 뒤 지난 시간
 	float TriggerAlpha		   = 0.f;		// 방아쇠 당김 정도 (0 = 놓음, 1 = 끝까지 당김)
 
