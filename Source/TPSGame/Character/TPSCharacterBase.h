@@ -150,10 +150,10 @@ protected:
 	// 이동 모드가 바뀔 때 엔진이 호출 (공중에 뜨면 진행 중인 동작 중단)
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 
-	// 점프가 실제로 시작될 때 엔진이 호출 (FX·보이스에 알림)
+	// 점프가 실제로 시작될 때 엔진이 호출 (보이스·몸 움직임에 알림)
 	virtual void OnJumped_Implementation() override;
 
-	// 땅에 닿을 때 엔진이 호출 (떨어지던 속도로 약·강을 판단해 FX·보이스에 알림)
+	// 땅에 닿을 때 엔진이 호출 (떨어지던 속도로 몸 움직임·보이스를 낼지 판단, 착지 발소리는 FX 컴포넌트의 걸음 감지)
 	virtual void Landed(const FHitResult& Hit) override;
 
 	// 몸이 크게 움직임 (옷·장비 소리 + 들고 있는 무기의 흔들림 소리, 겹침은 각 사운드 큐의 Concurrency)
@@ -173,7 +173,7 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UTPSCharacterHealthComponent> HealthComponent;
 
-	// 캐릭터 연출 (효과음·옷·장비 소리, 이후 발소리·파티클, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
+	// 캐릭터 연출 (옷·장비 소리·발소리, 이후 파티클, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UTPSCharacterFXComponent> FXComponent;
 
@@ -181,14 +181,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
 	TObjectPtr<UTPSCharacterVoiceComponent> VoiceComponent;
 
-	// 착지 판단 (떨어지던 속도 cm/s, 캐릭터가 한 번 판단해 FX·보이스에 일반·강한으로 넘김)
-	//	- LandMinFallSpeed		: 이 이상이면 착지 효과음 + 몸 움직임 (미만 = 계단·턱, 연출 없음)
-	//	- LandVoiceMinFallSpeed	: 이 이상이면 착지 보이스 (미만 = 평지 점프 등 가벼운 착지, 보이스 없음)
-	//	- LandHardFallSpeed		: 이 이상이면 강한 착지 (효과음·보이스 공통, 임시값: 이후 낙하 피해 기준과 맞춤)
-	//	- 참고 (중력 2배 기준): 평지 점프 착지 = 점프 시작 속도 약 770 (점프 높이 150), 900 = 약 2m 낙하, 1200 = 약 3.7m 낙하
+	// 착지 판단 (떨어지던 속도 cm/s, 캐릭터가 판단)
+	//	- LandMinFallSpeed		: 이 이상이면 착지 몸 움직임(옷·장비·무기 흔들림) (미만 = 계단·턱, 연출 없음)
+	//	- LandVoiceMinFallSpeed	: 이 이상이면 착지 보이스 (제자리 점프 착지부터, 미만 = 낮은 턱에서 내려옴 등)
+	//	- 참고 (중력 2배 기준): 제자리 점프 착지 = 점프 시작 속도 약 770 (점프 높이 150), 900 = 약 2m 낙하, 1200 = 약 3.7m 낙하
+	//	- 강한 착지(보이스·연출)는 낙하 피해와 함께 다시 추가
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandMinFallSpeed		 = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandVoiceMinFallSpeed = 900.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandHardFallSpeed	 = 1200.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandVoiceMinFallSpeed = 700.f;
 
 	// 시체가 사라지기까지의 시간(초)
 	UPROPERTY(EditDefaultsOnly, Category = "Health")

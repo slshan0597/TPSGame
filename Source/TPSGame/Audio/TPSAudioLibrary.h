@@ -26,8 +26,9 @@ public:
 	//	- Location			: 3D로 재생할 때 위치
 	//	- Source			: 소리를 낸 액터 (없으면 월드 소리로 보고 3D)
 	//	- bAudibleToOthers	: 다른 사람 화면에서도 들리는 소리인지 (false = 내 화면 전용, 보이스 등)
+	//	- PriorityOverride	: 0 이상이면 사운드 에셋의 Priority 대신 이 값 (내 화면 2D에만 적용: 보이스 우선순위를 BP에서 관리), 음수 = 에셋 값
 	UFUNCTION(BlueprintCallable, Category = "TPS|Audio", meta = (WorldContext = "WorldContextObject"))
-	static void PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source, bool bAudibleToOthers = true);
+	static void PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source, bool bAudibleToOthers = true, float PriorityOverride = -1.f);
 
 	// 소리를 낸 액터가 이 화면에서 조종 중인 내 캐릭터인지 (주인을 따라 올라가며 확인: 무기 -> 캐릭터)
 	UFUNCTION(BlueprintPure, Category = "TPS|Audio")

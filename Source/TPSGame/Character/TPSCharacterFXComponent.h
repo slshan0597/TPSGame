@@ -15,8 +15,8 @@ DECLARE_MULTICAST_DELEGATE(FTPSOnStep);
 
 /**
  * 캐릭터 연출 (캐릭터가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
- *	- 효과음(SFX): 점프·착지·옷·장비·발소리, 이후 캐릭터 파티클 (보이스는 캐릭터 보이스 컴포넌트)
- *	- 캐릭터가 상태가 바뀔 때 호출 (점프·착지 등), 어느 화면에서 불려도 됨 -> 누구에게 들릴지는 공용 재생 함수가 거름
+ *	- 효과음(SFX): 옷·장비·발소리, 이후 캐릭터 파티클 (보이스는 캐릭터 보이스 컴포넌트, 점프·착지 전용 효과음 없음: 착지는 걸음 감지의 발소리)
+ *	- 캐릭터가 몸이 크게 움직일 때 호출 (점프·착지·달리기 자세), 어느 화면에서 불려도 됨 -> 누구에게 들릴지는 공용 재생 함수가 거름
  *	- 걸음		: 발 뼈 높이로 발이 땅에 닿는 순간을 직접 감지 (애니메이션마다 노티파이를 두지 않음, 걷기·달리기·제자리 회전 공용)
  *				  -> 발소리(바닥 면 종류별) + 옷·장비 소리 + 무기 흔들림
  *	- 소리 규칙	: 효과음은 내 화면 전용 2D, 발소리만 남에게도 바닥 위치에서 3D (정보 파악용), 볼륨 묶음 SCL_SFX
@@ -33,12 +33,6 @@ public:
 	// 걸음 감지 (매 프레임, 애니메이션이 끝난 뒤)
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	// 점프 시작 (캐릭터의 OnJumped가 호출)
-	void PlayJump() const;
-
-	// 착지 (캐릭터의 Landed가 호출, bHard: 강한 착지인지 = 캐릭터가 떨어진 속도로 판단)
-	void PlayLand(bool bHard) const;
-
 	// 옷·장비 소리 (몸이 크게 움직일 때, 캐릭터의 PlayMotionFX가 호출, 무기 흔들림 소리와 같은 순간)
 	void PlayMovement() const;
 
@@ -48,16 +42,6 @@ public:
 protected:
 	// 걸음 감지 준비 (발 높이를 읽을 메시, 기본 자세의 발 높이)
 	virtual void BeginPlay() override;
-
-	UPROPERTY(EditDefaultsOnly, Category = "FX|Jump")
-	TObjectPtr<USoundBase> JumpSound;
-
-	// 착지 효과음 (일반 / 강한, 어느 쪽인지는 캐릭터가 떨어진 속도로 판단)
-	UPROPERTY(EditDefaultsOnly, Category = "FX|Land")
-	TObjectPtr<USoundBase> LandSound;
-
-	UPROPERTY(EditDefaultsOnly, Category = "FX|Land")
-	TObjectPtr<USoundBase> LandHardSound;
 
 	// 옷·장비 소리 (몸이 크게 움직일 때 + 매 걸음, 사운드 큐: 여러 소리 중 무작위, 겹침은 큐의 Concurrency: 캐릭터별 하나)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Movement")

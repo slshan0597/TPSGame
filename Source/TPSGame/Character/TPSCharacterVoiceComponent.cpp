@@ -19,9 +19,9 @@ void UTPSCharacterVoiceComponent::PlayJump()
 	PlayVoice(JumpVoice);
 }
 
-void UTPSCharacterVoiceComponent::PlayLand(bool bHard)
+void UTPSCharacterVoiceComponent::PlayLand()
 {
-	PlayVoice(bHard ? LandHardVoice : LandVoice);
+	PlayVoice(LandVoice);
 }
 
 void UTPSCharacterVoiceComponent::PlayFireRelease()
@@ -42,13 +42,13 @@ void UTPSCharacterVoiceComponent::PlayReloadEvent(ETPSReloadEvent Event)
 /**
  * 달리기 숨 한 번
  *	- 번호 순서대로 (08 다음은 다시 01), 번호는 캐릭터가 넘김 (사운드 큐는 지난 재생을 기억하지 못해 순서를 정할 수 없음)
- *	- 재생 규칙은 다른 보이스와 같음 (최소 간격 없음, 한 번에 하나·우선순위는 웨이브의 Concurrency가 판단)
+ *	- 재생 규칙은 다른 보이스와 같음 (최소 간격 없음, 우선순위는 SprintBreathPriority)
  */
 void UTPSCharacterVoiceComponent::PlaySprintBreath(int32 BreathIndex)
 {
 	if (SprintBreathSounds.IsEmpty()) return;
 
-	FTPSCharacterVoice Voice;
+	FTPSCharacterVoice Voice(SprintBreathPriority);
 
 	Voice.Sound = SprintBreathSounds[BreathIndex % SprintBreathSounds.Num()];
 
@@ -58,9 +58,10 @@ void UTPSCharacterVoiceComponent::PlaySprintBreath(int32 BreathIndex)
 /**
  * 보이스 재생
  *	- 같은 보이스를 MinInterval 안에 다시 내지 않음 (보이스마다 마지막으로 낸 시각)
- *	- 한 번에 하나·우선순위는 큐의 Concurrency가 재생 순간에 판단 (같거나 높은 보이스가 지금 보이스를 끊음, 낮은 보이스는 생략)
+ *	- 우선순위 = 보이스의 Priority (공용 재생 함수가 사운드 에셋의 Priority 대신 씀)
+ *	- 한 번에 하나·끊을지 여부는 큐의 Concurrency가 재생 순간에 판단 (같거나 높은 보이스가 지금 보이스를 끊음, 낮은 보이스는 생략)
  *	  재생 여부는 그 순간 알 수 없어, 우선순위에 막혀 나오지 않은 보이스도 최소 간격은 시작됨
- *	- 소리를 낸 액터 = 캐릭터 (내 캐릭터면 2D, 아니면 재생 안 함, Concurrency의 주인별 제한 기준)
+ *	- 소리를 낸 액터 = 캐릭터 (내 캐릭터면 2D, 아니면 재생 안 함)
  */
 void UTPSCharacterVoiceComponent::PlayVoice(const FTPSCharacterVoice& Voice)
 {
@@ -78,5 +79,5 @@ void UTPSCharacterVoiceComponent::PlayVoice(const FTPSCharacterVoice& Voice)
 
 	LastVoiceTimes.Add(Key, Now);
 
-	UTPSAudioLibrary::PlaySound(this, Voice.Sound.Get(), Owner->GetActorLocation(), Owner, false);
+	UTPSAudioLibrary::PlaySound(this, Voice.Sound.Get(), Owner->GetActorLocation(), Owner, false, Voice.Priority);
 }

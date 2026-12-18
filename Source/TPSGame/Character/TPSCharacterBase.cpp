@@ -442,13 +442,13 @@ void ATPSCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, ui
 
 /**
  * 점프 시작 (엔진이 호출: 점프 입력이 실제 점프가 된 순간, 공중에서 눌러 무시된 점프는 호출되지 않음)
- *	- FX(효과음)·보이스·몸 움직임(옷·장비·무기 흔들림)에 알림 (모두 내 화면 전용이라 서버·다른 화면에서 불려도 재생 안 됨)
+ *	- 보이스·몸 움직임(옷·장비·무기 흔들림)에 알림 (모두 내 화면 전용이라 서버·다른 화면에서 불려도 재생 안 됨)
+ *	- 점프 전용 효과음 없음
  */
 void ATPSCharacterBase::OnJumped_Implementation()
 {
 	Super::OnJumped_Implementation();
 
-	if (FXComponent)	FXComponent->PlayJump();
 	if (VoiceComponent) VoiceComponent->PlayJump();
 
 	PlayMotionFX();
@@ -457,9 +457,8 @@ void ATPSCharacterBase::OnJumped_Implementation()
 /**
  * 착지 (엔진이 호출: 공중에서 땅에 닿은 순간)
  *	- 아직 이동 속도가 정리되기 전이라 수직 속도 = 떨어지던 속도 (아래 방향이 -라서 부호를 바꿔 씀)
- *	- 효과음·몸 움직임: LandMinFallSpeed 이상 / 보이스: LandVoiceMinFallSpeed 이상 (가벼운 착지는 효과음만)
- *	- LandHardFallSpeed 이상이면 강한 착지, 아니면 일반 착지 (효과음·보이스 공통)
- *	- 판단은 캐릭터가 한 번만 하고, FX·보이스에는 결과만 넘김 (같은 기준을 컴포넌트마다 두지 않음)
+ *	- 몸 움직임: LandMinFallSpeed 이상 / 보이스: LandVoiceMinFallSpeed 이상 (제자리 점프 착지부터)
+ *	- 착지 발소리는 캐릭터 FX 컴포넌트의 걸음 감지가 냄 (착지 전용 효과음 없음)
  */
 void ATPSCharacterBase::Landed(const FHitResult& Hit)
 {
@@ -469,11 +468,7 @@ void ATPSCharacterBase::Landed(const FHitResult& Hit)
 
 	if (FallSpeed < LandMinFallSpeed) return;
 
-	const bool bHard = FallSpeed >= LandHardFallSpeed;
-
-	if (FXComponent) FXComponent->PlayLand(bHard);
-
-	if (VoiceComponent && FallSpeed >= LandVoiceMinFallSpeed) VoiceComponent->PlayLand(bHard);
+	if (VoiceComponent && FallSpeed >= LandVoiceMinFallSpeed) VoiceComponent->PlayLand();
 
 	PlayMotionFX();
 }

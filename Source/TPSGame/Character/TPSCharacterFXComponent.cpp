@@ -76,7 +76,7 @@ void UTPSCharacterFXComponent::BeginPlay()
  *	- 발 높이 = 지금 발 뼈 높이 - 기본 자세의 발 높이 (메시 기준이라 경사·캐릭터 위치와 무관)
  *	- 닿아 있던 발이 FootLiftHeight 위로 올라가면 들림, 들린 발이 FootPlantHeight 아래로 내려오면 닿음 = 걸음
  *	- 걷기·달리기·제자리 회전 등 애니메이션 종류와 무관 (발이 실제로 들렸다 내려오면 걸음)
- *	- 공중에서는 두 발을 닿음으로 둠 (착지 순간은 착지 연출이 맡음, 걸음 소리가 겹치지 않게)
+ *	- 공중에서는 두 발을 닿음으로 둠 (공중에서는 걸음으로 세지 않음, 착지 소리도 이 걸음 감지의 발소리가 맡음)
  */
 void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
@@ -116,16 +116,6 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			PlayStep(Mesh->GetBoneLocation(FootBones[Index]));
 		}
 	}
-}
-
-void UTPSCharacterFXComponent::PlayJump() const
-{
-	PlaySFX(JumpSound.Get());
-}
-
-void UTPSCharacterFXComponent::PlayLand(bool bHard) const
-{
-	PlaySFX(bHard ? LandHardSound.Get() : LandSound.Get());
 }
 
 void UTPSCharacterFXComponent::PlayMovement() const
