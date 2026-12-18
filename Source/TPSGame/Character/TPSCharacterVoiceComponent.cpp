@@ -29,6 +29,16 @@ void UTPSCharacterVoiceComponent::PlayFireRelease()
 	PlayVoice(FireReleaseVoice);
 }
 
+void UTPSCharacterVoiceComponent::PlayReloadStart()
+{
+	PlayVoice(ReloadStartVoice);
+}
+
+void UTPSCharacterVoiceComponent::PlayReloadEvent(ETPSReloadEvent Event)
+{
+	if (const FTPSCharacterVoice* Voice = ReloadEventVoices.Find(Event)) PlayVoice(*Voice);
+}
+
 /**
  * 달리기 숨 한 번
  *	- 번호 순서대로 (08 다음은 다시 01), 번호는 캐릭터가 넘김 (사운드 큐는 지난 재생을 기억하지 못해 순서를 정할 수 없음)

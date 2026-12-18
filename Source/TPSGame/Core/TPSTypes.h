@@ -170,3 +170,22 @@ enum class ETPSActionState : uint8
 	None,
 	Reloading
 };
+
+/**
+ * 재장전 키워드 (재장전 몽타주의 노티파이 이름 = 'Reload' + 키워드, 예: ReloadMagOut)
+ *	- 'Reload'로 시작하는 노티파이 = 재장전 이벤트, 뒷부분이 키워드와 정확히 같을 때만 역할을 함 (총 상태 변경·소리·보이스·연출 시점)
+ *	- 값 순서 = 재장전 진행 순서 (같은 시각의 이벤트는 이 순서로 처리)
+ *	- 키워드 추가는 여기에만 (노티파이 이름 해석·소리·보이스 맵이 이 enum을 씀), 값 이름을 바꾸면 몽타주 노티파이와 BP 맵도 함께
+ */
+UENUM(BlueprintType)
+enum class ETPSReloadEvent : uint8
+{
+	None,			// 키워드 아님 (역할 없음)
+	MagOut,			// 탄창 분리 (서버: 남은 탄을 가방으로)
+	MagDrop,		// 빼낸 탄창 버림 (연출)
+	MagStow,		// 빼낸 탄창 보관 (연출)
+	MagGrab,		// 새 탄창 잡음 (연출)
+	MagIn,			// 새 탄창 결합 (서버: 가방에서 탄창으로)
+	BoltPull,		// 노리쇠 당김 시작 (연출)
+	BoltRelease		// 노리쇠 놓음 (서버: 약실이 비었으면 장전)
+};

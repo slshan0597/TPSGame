@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "UObject/ObjectKey.h"
+#include "Core/TPSTypes.h"
 #include "TPSCharacterVoiceComponent.generated.h"
 
 class USoundBase;
@@ -57,6 +58,12 @@ public:
 	//	- BreathIndex: 몇 번째 숨인지 (0부터, 달리기를 멈춰도 이어짐) -> 배열 순서대로, 끝까지 가면 처음으로
 	void PlaySprintBreath(int32 BreathIndex);
 
+	// 재장전 (무기의 재장전 컴포넌트가 호출)
+	//	- PlayReloadStart	: 재장전을 처음부터 시작할 때 (재개는 제외)
+	//	- PlayReloadEvent	: 재장전 이벤트를 지날 때 (키워드에 보이스가 없으면 아무것도 하지 않음)
+	void PlayReloadStart();
+	void PlayReloadEvent(ETPSReloadEvent Event);
+
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Jump")
 	FTPSCharacterVoice JumpVoice;
@@ -76,6 +83,13 @@ protected:
 	//	- 큐를 거치지 않으므로 Sound Class(SCL_Voice)·Concurrency(SCON_Character_Voice)·우선순위(Priority)는 웨이브마다 지정
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Sprint")
 	TArray<TObjectPtr<USoundBase>> SprintBreathSounds;
+
+	// 재장전 보이스 (시작: 처음 시작만, 효과음 없이 / 키워드별: 재장전 이벤트마다, 비워 둔 칸은 소리 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "Voice|Reload")
+	FTPSCharacterVoice ReloadStartVoice;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Voice|Reload")
+	TMap<ETPSReloadEvent, FTPSCharacterVoice> ReloadEventVoices;
 
 private:
 	// 보이스 재생 (내 화면 전용 2D, 최소 간격 안이면 생략, 우선순위는 큐의 Concurrency가 판단)

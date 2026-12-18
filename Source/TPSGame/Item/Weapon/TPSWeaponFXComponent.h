@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Core/TPSTypes.h"
 #include "TPSWeaponFXComponent.generated.h"
 
 class USoundBase;
@@ -53,6 +54,9 @@ public:
 	// 무기 흔들림 소리 (캐릭터가 몸이 크게 움직일 때·매 걸음 호출, 쏜 사람 화면 전용, Location: 무기 위치)
 	void PlaySway(const FVector& Location) const;
 
+	// 재장전 소리 (재장전 컴포넌트가 재장전 이벤트를 지날 때 호출, 모든 화면, 키워드에 소리가 없으면 아무것도 하지 않음)
+	void PlayReloadSound(ETPSReloadEvent Event) const;
+
 protected:
 	// 사격음 (발마다 재생, 사운드 큐로 여러 소리 중 무작위)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
@@ -73,6 +77,10 @@ protected:
 	// 무기 흔들림 소리 (몸이 크게 움직일 때·걸을 때 총이 덜그럭거리는 소리, 내 화면 전용, 겹침은 큐의 Concurrency: 무기별 하나)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
 	TObjectPtr<USoundBase> SwaySound;
+
+	// 재장전 소리 (키워드별, 모든 화면: 내 화면 2D / 다른 화면 무기 위치 3D, 들리는 거리는 소리의 Attenuation)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Sound")
+	TMap<ETPSReloadEvent, TObjectPtr<USoundBase>> ReloadSounds;
 
 	// 총구 화염 (한 발마다 총구 소켓에 붙여 생성, 풀링)
 	//	- MuzzleFlashRotation	: 소켓 기준 회전 보정 (Niagara 시스템이 앞으로 보는 축을 총열 방향에 맞춤, AK12 Muzzle 소켓은 +X가 총열 방향)

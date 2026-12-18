@@ -168,3 +168,17 @@ void UTPSWeaponFXComponent::PlaySway(const FVector& Location) const
 {
 	UTPSAudioLibrary::PlaySound(this, SwaySound.Get(), Location, GetOwner(), false);
 }
+
+/**
+ * 재장전 소리 (모든 화면)
+ *	- 상대의 재장전을 소리로 알 수 있게 다른 사람 화면에서도 무기 위치에서 3D (들리는 거리는 소리 에셋의 Attenuation으로 근거리)
+ */
+void UTPSWeaponFXComponent::PlayReloadSound(ETPSReloadEvent Event) const
+{
+	const TObjectPtr<USoundBase>* Sound  = ReloadSounds.Find(Event);
+	const AActor*				  Weapon = GetOwner();
+
+	if (!Sound || !*Sound || !Weapon) return;
+
+	UTPSAudioLibrary::PlaySound(this, Sound->Get(), Weapon->GetActorLocation(), Weapon);
+}

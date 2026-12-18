@@ -118,6 +118,9 @@ public:
 	void PlayActionMontage(UAnimMontage* Montage, float PlayRate, float StartPosition);
 	void StopActionMontage(UAnimMontage* Montage);
 
+	// 캐릭터 보이스 (무기의 재장전 컴포넌트가 재장전 보이스에 사용)
+	UTPSCharacterVoiceComponent* GetVoiceComponent() const { return VoiceComponent; }
+
 	// 클라이언트 화면의 다른 플레이어 조준 시점 (서버가 복제한 값을 부드럽게 따라간 것, 무기의 GetAimView가 사용, 아직 받지 못했으면 false)
 	bool GetProxyAimView(FVector& OutLocation, FRotator& OutRotation) const;
 
