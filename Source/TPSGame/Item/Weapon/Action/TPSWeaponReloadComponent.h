@@ -46,6 +46,7 @@ struct FTPSReloadPlay
 
 	UPROPERTY() bool  bTactical		  = false;	// 전술 몽타주인지 (아니면 빈 탄창, 재개할 때도 이 값으로 같은 몽타주)
 	UPROPERTY() bool  bResumed		  = false;	// 끊긴 재장전의 재개인지 (시작 위치까지의 이벤트는 이미 처리됨, 시작 보이스 없음)
+	UPROPERTY() uint8 ReloadId		  = 0;		// 재장전 번호 (서버가 처음 시작할 때마다 1씩, 재개는 그대로 -> 각 화면이 같은 재장전의 이어짐인지 구분, 0~255 반복)
 	UPROPERTY() float StartPosition   = 0.f;	// 시작 위치 (몽타주 시간 초, 재개면 멈춘 위치)
 	UPROPERTY() float PlayRate		  = 1.f;	// 진행 속도 (= 몽타주 재생 속도)
 	UPROPERTY() float ServerStartTime = -1.f;	// 시작한 서버 시각 (게임 스테이트의 서버 시계, 새 재장전 구분에도 사용)
@@ -151,8 +152,8 @@ private:
 	// 키워드의 총 상태 변경 (서버, 이미 그 상태면 아무것도 하지 않음)
 	void ApplyStateChange(ETPSReloadEvent Event);
 
-	// 키워드의 소리·보이스 (모든 화면, 전용 서버 제외)
-	void PlayEventSound(ETPSReloadEvent Event) const;
+	// 키워드의 연출 (모든 화면, 전용 서버 제외: 무기 소리·보이스·탄창 연출)
+	void PlayEventFX(ETPSReloadEvent Event) const;
 
 	// 재장전 완료 (서버, 진행이 몽타주 끝에 닿음)
 	void FinishReload();
@@ -174,11 +175,13 @@ private:
 
 	// 이 화면의 진행 (복제 안 함)
 	//	- Timeline			: 지금 몽타주의 시각표
-	//	- ProcessedEvent	: 이번 재생에서 처리한 마지막 이벤트 번호
+	//	- ProcessedEvent	: 이 재장전에서 처리한 마지막 이벤트 번호 (같은 재장전의 재개면 이어서 씀)
 	//	- PlayedStartTime	: 마지막으로 시작한 재장전의 서버 시작 시각 (같은 재장전을 두 번 시작하지 않게)
+	//	- PlayedReloadId	: 마지막으로 시작한 재장전 번호 (재개가 이 재장전의 이어짐인지 판단)
 	//	- EndTime			: 끝 위치 (서버 전용, 몽타주 끝, 몽타주가 없으면 재장전 시간)
 	FTPSReloadTimeline Timeline;
 	int32			   ProcessedEvent  = INDEX_NONE;
 	float			   PlayedStartTime = -1.f;
+	uint8			   PlayedReloadId  = 0;
 	float			   EndTime		   = 0.f;
 };

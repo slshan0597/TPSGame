@@ -8,6 +8,7 @@
 #include "Character/TPSCharacterWeaponAnimSet.h"
 #include "Character/TPSCharacterVoiceComponent.h"
 #include "Item/Weapon/TPSWeaponFXComponent.h"
+#include "Item/Weapon/TPSWeaponMagazineComponent.h"
 #include "Animation/AnimMontage.h"
 #include "GameFramework/GameStateBase.h"
 #include "Engine/World.h"
@@ -262,6 +263,7 @@ void UTPSWeaponReloadComponent::StartReload()
 
 	ReloadPlay.bTactical	   = bTactical;
 	ReloadPlay.bResumed		   = bResume;
+	ReloadPlay.ReloadId		   = bResume ? ReloadPlay.ReloadId : static_cast<uint8>(ReloadPlay.ReloadId + 1);	// 처음 시작만 새 번호
 	ReloadPlay.StartPosition   = bResume ? FMath::Min(SavedPosition, EndTime) : 0.f;
 	ReloadPlay.PlayRate		   = PlayRate;
 	ReloadPlay.ServerStartTime = GetServerTime();
@@ -319,7 +321,7 @@ void UTPSWeaponReloadComponent::SkipEvents(float Position)
 	while (Timeline.Events.IsValidIndex(ProcessedEvent + 1) && Timeline.Events[ProcessedEvent + 1].Time <= Position) ++ProcessedEvent;
 }
 
-// 이벤트 하나: 서버는 총 상태 변경, 모든 화면은 소리·보이스
+// 이벤트 하나: 서버는 총 상태 변경, 모든 화면은 연출 (소리·보이스·탄창)
 void UTPSWeaponReloadComponent::HandleEvent(int32 Index)
 {
 	const ETPSReloadEvent Event = Timeline.Events[Index].Event;
@@ -330,7 +332,7 @@ void UTPSWeaponReloadComponent::HandleEvent(int32 Index)
 		LogReload(*StaticEnum<ETPSReloadEvent>()->GetNameStringByValue(static_cast<int64>(Event)));
 	}
 
-	PlayEventSound(Event);
+	PlayEventFX(Event);
 }
 
 /**
@@ -355,11 +357,13 @@ void UTPSWeaponReloadComponent::ApplyStateChange(ETPSReloadEvent Event)
 }
 
 /**
- * 키워드의 소리·보이스 (모든 화면, 화면이 없는 전용 서버는 생략)
+ * 키워드의 연출 (모든 화면, 화면이 없는 전용 서버는 생략)
  *	- 무기 소리: 무기 FX 컴포넌트의 키워드별 소리 (내 화면 2D / 다른 화면 무기 위치 3D)
+ *	- 탄창 연출: 무기 탄창 컴포넌트 (MagDrop = 손 탄창을 물리 탄창으로 버림)
  *	- 보이스: 캐릭터 보이스 컴포넌트의 키워드별 보이스 (내 화면 전용)
+ *	- 이벤트 처리 규칙을 그대로 따름: 재생마다 한 번, 재개·늦게 받은 화면은 지난 이벤트를 다시 하지 않음
  */
-void UTPSWeaponReloadComponent::PlayEventSound(ETPSReloadEvent Event) const
+void UTPSWeaponReloadComponent::PlayEventFX(ETPSReloadEvent Event) const
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 
@@ -368,6 +372,8 @@ void UTPSWeaponReloadComponent::PlayEventSound(ETPSReloadEvent Event) const
 	if (!Weapon) return;
 
 	if (UTPSWeaponFXComponent* FX = Weapon->GetFXComponent()) FX->PlayReloadSound(Event);
+
+	if (UTPSWeaponMagazineComponent* Magazine = Weapon->GetMagazineComponent()) Magazine->HandleReloadEvent(Event);
 
 	if (const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter())
 	{
@@ -425,6 +431,8 @@ void UTPSWeaponReloadComponent::CancelReload()
  * 진행 시작·정지 (모든 화면: 서버는 시작·완료·취소에서 직접, 클라이언트는 복제 알림에서)
  *	- 재장전 아님 -> Tick 끔 + 몽타주 정지 (몽타주의 Blend Out 시간, 이미 끝났으면 아무것도 하지 않음)
  *	- 재장전 중 + 아직 시작하지 않은 시작 정보 -> 시각표, 처리한 이벤트, Tick, 시작 보이스(처음 시작만), 몽타주
+ *	  처리한 이벤트: 같은 재장전(번호가 같음)의 재개면 이어서, 아니면 처음부터
+ *	  (클라이언트는 서버의 취소를 편도 지연만큼 늦게 받아 멈춘 위치 뒤의 이벤트를 이미 처리했을 수 있음 -> 재개에서 다시 하지 않음)
  *	  재개: 시작 위치(멈춘 위치)까지의 이벤트는 취소 때 서버가 처리함 -> 처리한 것으로 표시
  *	  시작 정보를 LateStartTime보다 늦게 받은 화면(재장전 도중 보이기 시작·큰 렉): 이미 지난 이벤트를 건너뜀 (지난 소리가 한꺼번에 나지 않게, 일반 지연은 그대로 처리)
  *	  몽타주 재생 위치 = 진행 위치 (지연만큼 앞에서, 서버의 상태 변경 시각과 맞춤)
@@ -446,11 +454,14 @@ void UTPSWeaponReloadComponent::UpdatePlayback()
 
 	if (FMath::IsNearlyEqual(PlayedStartTime, ReloadPlay.ServerStartTime)) return;
 
+	const bool bContinue = ReloadPlay.bResumed && ReloadPlay.ReloadId == PlayedReloadId;
+
 	PlayedStartTime = ReloadPlay.ServerStartTime;
+	PlayedReloadId  = ReloadPlay.ReloadId;
 
 	Timeline.Read(Montage);
 
-	ProcessedEvent = INDEX_NONE;
+	if (!bContinue) ProcessedEvent = INDEX_NONE;
 
 	if (ReloadPlay.bResumed) SkipEvents(ReloadPlay.StartPosition);
 

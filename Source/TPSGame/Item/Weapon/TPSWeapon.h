@@ -103,6 +103,9 @@ public:
 	// 재장전 (UTPSWeaponReloadComponent)
 	UTPSWeaponReloadComponent* GetReloadComponent() const { return ReloadComponent; }
 
+	// 탄창 표시 (총·손·버린 탄창, UTPSWeaponMagazineComponent, 재장전 컴포넌트가 이벤트를 알림)
+	UTPSWeaponMagazineComponent* GetMagazineComponent() const { return MagazineComponent; }
+
 	// 조준 (조준 시점·조준점·총구 가림, UTPSWeaponAimComponent)
 	UTPSWeaponAimComponent* GetAimComponent() const { return AimComponent; }
 
