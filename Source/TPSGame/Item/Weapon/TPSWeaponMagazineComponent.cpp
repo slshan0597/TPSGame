@@ -8,6 +8,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshSocket.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 
@@ -38,13 +39,18 @@ void UTPSWeaponMagazineComponent::TickComponent(float DeltaTime, ELevelTick Tick
 
 	if (!Reload) return;
 
-	bool bInGun  = true;
-	bool bInHand = false;
+	bool  bInGun   = true;
+	int32 HandAmmo = INDEX_NONE;
 
-	Reload->GetMagazineDisplay(bInGun, bInHand);
+	Reload->GetMagazineDisplay(bInGun, HandAmmo);
+
+	const bool bInHand = HandAmmo != INDEX_NONE;
+
+	if (bInHand) HandMagazineAmmo = HandAmmo;
 
 	SetGunMagazineVisible(bInGun);
 	SetHandMagazineVisible(bInHand);
+	ShowRounds(HandMagazine, HandRounds, HandMagazineAmmo);
 	TrackHandMagazine(bInHand, DeltaTime);
 }
 
@@ -75,7 +81,7 @@ void UTPSWeaponMagazineComponent::SetGunMagazineVisible(bool bVisible)
 
 /**
  * 손의 탄창 (캐릭터 메시의 손 탄창 소켓에 붙인 탄창 메시)
- *	- 처음 보일 때 생성: 무기가 소유 (무기가 사라지면 함께), 충돌·데칼 없음
+ *	- 처음 보일 때 생성: 무기가 소유 (무기가 사라지면 함께), 충돌·데칼 없음, 맨 위 탄도 함께 (탄창에 붙음)
  *	- 보일 때마다 지금 주인 캐릭터 메시의 소켓에 붙어 있는지 확인 ('SnapToTargetNotIncludingScale': 소켓 위치·회전에 맞춤)
  *	- 탄창 메시·주인 캐릭터·소켓 중 하나라도 없으면 보이지 않음
  */
@@ -109,6 +115,8 @@ void UTPSWeaponMagazineComponent::SetHandMagazineVisible(bool bVisible)
 		HandMagazine->SetGenerateOverlapEvents(false);
 		HandMagazine->SetReceivesDecals(false);
 		HandMagazine->RegisterComponent();
+
+		CreateRounds(GetOwner(), HandMagazine, HandRounds);
 	}
 
 	if (HandMagazine->GetAttachParent() != HandMesh || HandMagazine->GetAttachSocketName() != SocketName)
@@ -117,6 +125,74 @@ void UTPSWeaponMagazineComponent::SetHandMagazineVisible(bool bVisible)
 	}
 
 	HandMagazine->SetVisibility(true);
+}
+
+/**
+ * 맨 위 탄 만들기 (MaxVisibleRounds개)
+ *	- 탄 메시: 무기가 장전하는 탄약 조각의 RoundMesh (없으면 만들지 않음 -> 맨 위 탄 없음)
+ *	- 탄창(Magazine) 자체에 붙임 (자리는 ShowRounds가 탄 수에 따라 소켓 기준으로 정함: 같은 탄이 홀짝에 따라 좌우를 오가므로 소켓에 고정하지 않음)
+ *	- Owner 소유 (손 탄창 = 무기, 버린 탄창 = 버린 액터 -> 함께 사라짐), 충돌·데칼 없음, 처음엔 숨김
+ */
+void UTPSWeaponMagazineComponent::CreateRounds(AActor* Owner, UStaticMeshComponent* Magazine, TArray<TObjectPtr<UStaticMeshComponent>>& OutRounds) const
+{
+	OutRounds.Reset();
+
+	const ATPSWeapon* Weapon	= GetWeapon();
+	UStaticMesh*	  RoundMesh = Weapon ? Weapon->GetRoundMesh() : nullptr;
+
+	if (!Owner || !Magazine || !RoundMesh) return;
+
+	for (int32 Index = 0; Index < MaxVisibleRounds; ++Index)
+	{
+		UStaticMeshComponent* Round = NewObject<UStaticMeshComponent>(Owner);
+
+		Round->SetStaticMesh(RoundMesh);
+		Round->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Round->SetGenerateOverlapEvents(false);
+		Round->SetReceivesDecals(false);
+		Round->SetVisibility(false);
+		Round->RegisterComponent();
+		Round->AttachToComponent(Magazine, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+
+		OutRounds.Add(Round);
+	}
+}
+
+/**
+ * 맨 위 탄 표시 (두 줄 엇갈림 탄창: 입구 근처에 드러나는 탄만)
+ *	- 보이는 수 = min(탄 수, 만든 탄 수), 탄창이 안 보이면 0
+ *	- 위에서 Index번째 탄 (0 = 맨 위)
+ *		- 좌우: 번갈아 (맨 위 탄 쪽 = 탄 수가 홀수면 왼쪽, 짝수면 오른쪽, 한 발 쓸 때마다 바뀜)
+ *		- 높이: 그 쪽 소켓에서 Index x RoundDrop 아래 (소켓 -Z) -> 같은 쪽 탄끼리는 2 x RoundDrop 간격
+ *	- 자리 = 탄창 메시의 소켓 값 (메시 기준 = 탄창 컴포넌트 기준), 소켓이 없는 쪽의 탄은 숨김
+ */
+void UTPSWeaponMagazineComponent::ShowRounds(UStaticMeshComponent* Magazine, const TArray<TObjectPtr<UStaticMeshComponent>>& Rounds, int32 Ammo) const
+{
+	const UStaticMesh* Mesh		= Magazine ? Magazine->GetStaticMesh() : nullptr;
+	const int32		   Count    = (Magazine && Magazine->IsVisible()) ? FMath::Clamp(Ammo, 0, Rounds.Num()) : 0;
+	const bool		   bTopLeft = Ammo % 2 == 1;
+
+	for (int32 Index = 0; Index < Rounds.Num(); ++Index)
+	{
+		UStaticMeshComponent* Round = Rounds[Index];
+
+		if (!Round) continue;
+
+		const bool				 bLeft  = (Index % 2 == 0) == bTopLeft;
+		const UStaticMeshSocket* Socket = (Mesh && Index < Count) ? Mesh->FindSocket(bLeft ? RoundLeftSocketName : RoundRightSocketName) : nullptr;
+
+		if (!Socket)
+		{
+			Round->SetVisibility(false);
+
+			continue;
+		}
+
+		const FTransform SocketTransform(Socket->RelativeRotation, Socket->RelativeLocation);
+
+		Round->SetRelativeLocationAndRotation(SocketTransform.TransformPosition(FVector(0.f, 0.f, -RoundDrop * Index)), SocketTransform.GetRotation());
+		Round->SetVisibility(true);
+	}
 }
 
 /**
@@ -168,6 +244,7 @@ void UTPSWeaponMagazineComponent::TrackHandMagazine(bool bInHand, float DeltaTim
  *	  모양·마찰·반발은 탄창 메시 에셋의 Simple Collision·Simple Collision Physical Material
  *	- 충돌: 물리 전용(트레이스는 모두 통과: 총알·조준·발소리 선을 막지 않음)
  *	  바닥·벽(WorldStatic·WorldDynamic)·물리 물체(다른 버린 탄창·시체 PhysicsBody)와 부딪힘, 살아 있는 캐릭터(Pawn)는 통과 (탄피와 같음)
+ *	- 맨 위 탄: 손 탄창에 탄이 있었으면 버린 탄창에도 같은 탄 (버린 액터 소유, 충돌 없음, 보통 빈 탄창 재장전이라 0발)
  */
 void UTPSWeaponMagazineComponent::DropMagazine()
 {
@@ -199,6 +276,14 @@ void UTPSWeaponMagazineComponent::DropMagazine()
 	Body->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	Body->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Block);
 	Body->SetCollisionResponseToChannel(ECC_PhysicsBody, ECR_Block);
+
+	if (HandMagazineAmmo > 0)
+	{
+		TArray<TObjectPtr<UStaticMeshComponent>> Rounds;
+
+		CreateRounds(Dropped, Body, Rounds);
+		ShowRounds(Body, Rounds, HandMagazineAmmo);
+	}
 
 	Body->SetUseCCD(true);
 	Body->SetMassOverrideInKg(NAME_None, DroppedMass, true);

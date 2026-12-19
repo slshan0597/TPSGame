@@ -9,6 +9,7 @@
 #include "Character/TPSCharacterVoiceComponent.h"
 #include "Item/Weapon/TPSWeaponFXComponent.h"
 #include "Item/Weapon/TPSWeaponMagazineComponent.h"
+#include "Inventory/TPSInventoryComponent.h"
 #include "Animation/AnimMontage.h"
 #include "GameFramework/GameStateBase.h"
 #include "Engine/World.h"
@@ -159,20 +160,21 @@ bool UTPSWeaponReloadComponent::GetBoltHold(float& OutSpan, float& OutTimeToRele
 }
 
 /**
- * 탄창을 총에 / 손에 보일지 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음)
+ * 탄창을 총에 보일지 + 손 탄창의 탄 수 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음)
  *	- 재장전 아님: 총 = 탄창 장착 상태 (모두에게 복제), 손 = 없음 (공중에서 탄창을 뺀 채 끊기면 둘 다 없음)
  *	- 재장전 중 : 진행 위치까지 지난 키워드를 시각표 순서대로 적용 (같은 시각은 키워드 순 -> 분리·버리기가 같은 순간이어도 손 없음)
  *		- 하나도 안 지났으면 총 상태 그대로 (MagOut 전)
+ *		- MagOut: 손 = 빼낸 탄창 / MagGrab: 손 = 새 탄창 (탄 수는 시작 정보, 다른 화면도 같은 값)
  *		- 키워드가 빠진 몽타주: 다음 탄창 키워드까지 이전 표시 유지 (MagGrab이 없으면 새 탄창은 MagIn에서 바로 총에)
  *	- 기억하는 값 없이 지금 진행 위치로만 판단 -> 취소·재개·늦게 받은 화면이 모두 같은 답 (GetBoltHold와 같은 방식)
  *	- 이벤트 처리와 같은 기준 (시각 <= 진행 위치 = 지남)
  */
-void UTPSWeaponReloadComponent::GetMagazineDisplay(bool& bOutInGun, bool& bOutInHand) const
+void UTPSWeaponReloadComponent::GetMagazineDisplay(bool& bOutInGun, int32& OutHandAmmo) const
 {
 	const UTPSWeaponAmmoComponent* Ammo = GetAmmoComponent();
 
-	bOutInGun  = Ammo && Ammo->HasMagazine();
-	bOutInHand = false;
+	bOutInGun	= Ammo && Ammo->HasMagazine();
+	OutHandAmmo = INDEX_NONE;
 
 	if (!bReloading) return;
 
@@ -184,12 +186,12 @@ void UTPSWeaponReloadComponent::GetMagazineDisplay(bool& bOutInGun, bool& bOutIn
 
 		switch (Item.Event)
 		{
-		case ETPSReloadEvent::MagOut:  bOutInGun  = false; bOutInHand = true;  break;
+		case ETPSReloadEvent::MagOut:  bOutInGun   = false; OutHandAmmo = ReloadPlay.OldMagazineAmmo; break;
 		case ETPSReloadEvent::MagDrop:
-		case ETPSReloadEvent::MagStow: bOutInHand = false;					   break;
-		case ETPSReloadEvent::MagGrab: bOutInHand = true;					   break;
-		case ETPSReloadEvent::MagIn:   bOutInGun  = true;  bOutInHand = false; break;
-		default:															   break;
+		case ETPSReloadEvent::MagStow: OutHandAmmo = INDEX_NONE;									  break;
+		case ETPSReloadEvent::MagGrab: OutHandAmmo = ReloadPlay.NewMagazineAmmo;				      break;
+		case ETPSReloadEvent::MagIn:   bOutInGun   = true;  OutHandAmmo = INDEX_NONE;				  break;
+		default:																					  break;
 		}
 	}
 }
@@ -267,6 +269,22 @@ void UTPSWeaponReloadComponent::StartReload()
 	ReloadPlay.StartPosition   = bResume ? FMath::Min(SavedPosition, EndTime) : 0.f;
 	ReloadPlay.PlayRate		   = PlayRate;
 	ReloadPlay.ServerStartTime = GetServerTime();
+
+	// 손 탄창 탄 수 (처음 시작만, 재개는 그대로: MagOut 뒤에는 빼낸 탄창의 탄이 가방으로 옮겨져 다시 계산할 수 없음)
+	//	- 빼낼 탄창: 지금 탄창 탄 (탄창이 없으면 0)
+	//	- 새 탄창: MagOut에서 빼낸 탄이 가방으로 돌아간 뒤 MagIn에서 탄창 크기만큼 꺼내므로 min(탄창 크기, 예비 + 빼낸 탄), 인벤토리가 없는 AI는 가득
+	if (!bResume)
+	{
+		const ATPSWeapon*			   Weapon	 = GetWeapon();
+		const UTPSWeaponAmmoComponent* Ammo		 = GetAmmoComponent();
+		const UTPSInventoryComponent*  Inventory = Weapon->GetOwnerInventory();
+
+		const int32 OldAmmo = Ammo->HasMagazine() ? Ammo->GetMagazineAmmo() : 0;
+		const int32 Reserve = Inventory ? Inventory->GetAmmo(Weapon->GetAmmoType()) : Ammo->GetMagazineSize();
+
+		ReloadPlay.OldMagazineAmmo = static_cast<uint8>(FMath::Clamp(OldAmmo, 0, 255));
+		ReloadPlay.NewMagazineAmmo = static_cast<uint8>(FMath::Clamp(FMath::Min(Ammo->GetMagazineSize(), Reserve + OldAmmo), 0, 255));
+	}
 
 	SavedPosition = -1.f;
 

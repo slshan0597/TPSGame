@@ -115,6 +115,9 @@ public:
 	// 무기 메시 (탄창 컴포넌트가 탄창 뼈를 숨기고 보임)
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 
+	// 탄 메시 (장전하는 탄약 조각의 완성탄, 탄창 컴포넌트가 맨 위 탄에 사용, 없으면 nullptr)
+	UStaticMesh* GetRoundMesh() const;
+
 	// 공용 도우미 (조준 컴포넌트도 사용)
 	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
 	//	- MakeTraceParams	: 무기 자신과 주인을 제외한 트레이스 설정

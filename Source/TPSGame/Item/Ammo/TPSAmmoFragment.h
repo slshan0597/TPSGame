@@ -47,6 +47,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ammo")
 	TObjectPtr<UStaticMesh> ShellMesh;
 
+	// 탄 메시 (완성탄, 무기의 탄창 컴포넌트가 손 탄창의 맨 위 탄으로 사용, 비면 맨 위 탄을 보이지 않음)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ammo")
+	TObjectPtr<UStaticMesh> RoundMesh;
+
 	// 예광탄 (탄도를 따라가는 빛나는 줄, 탄도 서브시스템이 매 프레임 옮김)
 	//	- TracerSystem		: 예광탄 (모든 화면, 예광탄인 발만)
 	//	- TracerInterval	: N발마다 예광탄 (발 번호 % N == 0, 첫 발 포함, 0 = 예광탄 없음, 탄창에 예광탄을 섞어 넣는 비율)

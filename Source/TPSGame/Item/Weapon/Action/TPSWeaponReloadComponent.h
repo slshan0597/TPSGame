@@ -47,6 +47,8 @@ struct FTPSReloadPlay
 	UPROPERTY() bool  bTactical		  = false;	// 전술 몽타주인지 (아니면 빈 탄창, 재개할 때도 이 값으로 같은 몽타주)
 	UPROPERTY() bool  bResumed		  = false;	// 끊긴 재장전의 재개인지 (시작 위치까지의 이벤트는 이미 처리됨, 시작 보이스 없음)
 	UPROPERTY() uint8 ReloadId		  = 0;		// 재장전 번호 (서버가 처음 시작할 때마다 1씩, 재개는 그대로 -> 각 화면이 같은 재장전의 이어짐인지 구분, 0~255 반복)
+	UPROPERTY() uint8 OldMagazineAmmo = 0;		// 빼낼 탄창의 탄 수 (처음 시작할 때의 탄창 탄, 재개는 그대로 -> 손 탄창 맨 위 탄 표시, 다른 화면은 탄 수를 모름)
+	UPROPERTY() uint8 NewMagazineAmmo = 0;		// 꽂을 탄창의 탄 수 (min(탄창 크기, 예비 탄약 + 빼낼 탄창 탄), MagIn의 실제 결합과 같은 계산, 재개는 그대로)
 	UPROPERTY() float StartPosition   = 0.f;	// 시작 위치 (몽타주 시간 초, 재개면 멈춘 위치)
 	UPROPERTY() float PlayRate		  = 1.f;	// 진행 속도 (= 몽타주 재생 속도)
 	UPROPERTY() float ServerStartTime = -1.f;	// 시작한 서버 시각 (게임 스테이트의 서버 시계, 새 재장전 구분에도 사용)
@@ -104,17 +106,17 @@ public:
 	 *	- GetBoltHold		: 노리쇠가 뒤에 있어야 하는지 (재장전 중 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만, 둘 중 하나라도 없으면 false)
 	 *						  true면 OutSpan = BoltPull ~ BoltRelease 길이, OutTimeToRelease = BoltRelease까지 남은 시간 (실제 시간 초, 재장전 속도 반영)
 	 *						  무기 애님 인스턴스가 매 프레임 읽어 노리쇠를 후퇴·대기·전진 (모든 화면)
-	 *	- GetMagazineDisplay: 탄창을 총에 / 손에 보일지 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음)
+	 *	- GetMagazineDisplay: 탄창을 총에 보일지 + 손 탄창의 탄 수 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음, OutHandAmmo = INDEX_NONE이면 손에 없음)
 	 *						  재장전 아님: 총 = 탄창 장착 상태, 손 = 없음
 	 *						  재장전 중 : 진행 위치까지 지난 키워드를 순서대로 적용 (하나도 안 지났으면 총 상태 그대로)
-	 *									  MagOut 총 숨김·손 보임 / MagDrop·MagStow 손 숨김 / MagGrab 손 보임 / MagIn 총 보임·손 숨김
+	 *									  MagOut 총 숨김·손 = 빼낸 탄창 탄 수 / MagDrop·MagStow 손 없음 / MagGrab 손 = 새 탄창 탄 수 / MagIn 총 보임·손 없음
 	 */
 	UFUNCTION(BlueprintPure, Category = "Reload") bool IsReloading() const { return bReloading; }
 
-	bool CanReload()										   const;
-	bool WantsAutoReload()									   const;
-	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease)  const;
-	void GetMagazineDisplay(bool& bOutInGun, bool& bOutInHand) const;
+	bool CanReload()										     const;
+	bool WantsAutoReload()									     const;
+	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease)    const;
+	void GetMagazineDisplay(bool& bOutInGun, int32& OutHandAmmo) const;
 
 protected:
 	/**

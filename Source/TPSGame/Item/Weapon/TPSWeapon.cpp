@@ -808,6 +808,13 @@ UStaticMesh* ATPSWeapon::GetShellMesh() const
 	return Ammo ? Ammo->ShellMesh.Get() : nullptr;
 }
 
+UStaticMesh* ATPSWeapon::GetRoundMesh() const
+{
+	const UTPSAmmoFragment* Ammo = GetAmmoFragment();
+
+	return Ammo ? Ammo->RoundMesh.Get() : nullptr;
+}
+
 AController* ATPSWeapon::GetOwnerController() const
 {
 	const APawn* OwnerPawn = GetOwnerPawn();
