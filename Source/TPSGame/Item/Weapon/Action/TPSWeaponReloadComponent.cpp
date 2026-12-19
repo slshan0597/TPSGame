@@ -157,6 +157,42 @@ bool UTPSWeaponReloadComponent::GetBoltHold(float& OutSpan, float& OutTimeToRele
 	return true;
 }
 
+/**
+ * 탄창을 총에 / 손에 보일지 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음)
+ *	- 재장전 아님: 총 = 탄창 장착 상태 (모두에게 복제), 손 = 없음 (공중에서 탄창을 뺀 채 끊기면 둘 다 없음)
+ *	- 재장전 중 : 진행 위치까지 지난 키워드를 시각표 순서대로 적용 (같은 시각은 키워드 순 -> 분리·버리기가 같은 순간이어도 손 없음)
+ *		- 하나도 안 지났으면 총 상태 그대로 (MagOut 전)
+ *		- 키워드가 빠진 몽타주: 다음 탄창 키워드까지 이전 표시 유지 (MagGrab이 없으면 새 탄창은 MagIn에서 바로 총에)
+ *	- 기억하는 값 없이 지금 진행 위치로만 판단 -> 취소·재개·늦게 받은 화면이 모두 같은 답 (GetBoltHold와 같은 방식)
+ *	- 이벤트 처리와 같은 기준 (시각 <= 진행 위치 = 지남)
+ */
+void UTPSWeaponReloadComponent::GetMagazineDisplay(bool& bOutInGun, bool& bOutInHand) const
+{
+	const UTPSWeaponAmmoComponent* Ammo = GetAmmoComponent();
+
+	bOutInGun  = Ammo && Ammo->HasMagazine();
+	bOutInHand = false;
+
+	if (!bReloading) return;
+
+	const float Position = GetPlayPosition();
+
+	for (const FTPSReloadTimelineEvent& Item : Timeline.Events)
+	{
+		if (Item.Time > Position) break;
+
+		switch (Item.Event)
+		{
+		case ETPSReloadEvent::MagOut:  bOutInGun  = false; bOutInHand = true;  break;
+		case ETPSReloadEvent::MagDrop:
+		case ETPSReloadEvent::MagStow: bOutInHand = false;					   break;
+		case ETPSReloadEvent::MagGrab: bOutInHand = true;					   break;
+		case ETPSReloadEvent::MagIn:   bOutInGun  = true;  bOutInHand = false; break;
+		default:															   break;
+		}
+	}
+}
+
 // 끊긴 재장전을 버림 (서버, 재장전 중에는 무시: 재장전 중 사격은 불가하므로 재장전 밖의 변경만 해당)
 void UTPSWeaponReloadComponent::ClearSavedPosition()
 {

@@ -13,6 +13,7 @@ class  UTPSWeaponFXComponent;
 class  UTPSWeaponAimComponent;
 class  UTPSWeaponAmmoComponent;
 class  UTPSWeaponReloadComponent;
+class  UTPSWeaponMagazineComponent;
 class  UTPSInventoryComponent;
 class  UTPSItemData;
 class  UTPSAmmoFragment;
@@ -108,6 +109,9 @@ public:
 	// 사격 연출 (사격음·총구 화염·흔들림 소리 등, UTPSWeaponFXComponent, 캐릭터가 흔들림 소리를 알릴 때 사용)
 	UTPSWeaponFXComponent* GetFXComponent() const { return FXComponent; }
 
+	// 무기 메시 (탄창 컴포넌트가 탄창 뼈를 숨기고 보임)
+	USkeletalMeshComponent* GetMesh() const { return Mesh; }
+
 	// 공용 도우미 (조준 컴포넌트도 사용)
 	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
 	//	- MakeTraceParams	: 무기 자신과 주인을 제외한 트레이스 설정
@@ -168,6 +172,10 @@ protected:
 	// 재장전 (설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<UTPSWeaponReloadComponent> ReloadComponent;
+
+	// 탄창 표시 (총·손 탄창, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UTPSWeaponMagazineComponent> MagazineComponent;
 
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")

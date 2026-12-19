@@ -68,6 +68,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat")
 	ATPSWeapon* GetWeapon() const { return CurrentWeapon; }
 
+	// 손에 든 탄창을 붙일 소켓 이름 (무기의 탄창 컴포넌트가 손 탄창을 붙임)
+	FName GetMagazineSocketName() const { return MagazineSocketName; }
+
 	// 무기를 들고 있는지 (무장 해제 = 무기 없음, 무기 넣기 기능은 추후 개발)
 	UFUNCTION(BlueprintPure, Category = "Combat") bool IsArmed() const;
 
@@ -199,6 +202,10 @@ protected:
 	// 무기를 붙일 스켈레탈 메시 소켓(또는 본) 이름 (캐릭터 메시의 오른손 무기 소켓)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	FName WeaponSocketName = TEXT("WeaponSocket");
+
+	// 손에 든 탄창을 붙일 소켓 이름 (캐릭터 메시의 왼손 탄창 소켓, 재장전 중 손 탄창, 소켓이 없으면 손 탄창을 보이지 않음)
+	UPROPERTY(EditDefaultsOnly, Category = "Combat")
+	FName MagazineSocketName = TEXT("MagazineSocket");
 
 	// 이동 상태별 행동 규칙 (Class Defaults에서 수정 가능, 표에 없는 상태는 모두 허용)
 	UPROPERTY(EditDefaultsOnly, Category = "Combat|Rules")

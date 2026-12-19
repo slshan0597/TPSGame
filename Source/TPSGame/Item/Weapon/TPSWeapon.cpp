@@ -18,6 +18,7 @@
 #include "Item/TPSItemData.h"
 #include "Item/Weapon/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
+#include "Item/Weapon/TPSWeaponMagazineComponent.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -47,6 +48,9 @@ ATPSWeapon::ATPSWeapon()
 	// 총에 든 탄·재장전 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 각 컴포넌트가 스스로 복제)
 	AmmoComponent   = CreateDefaultSubobject<UTPSWeaponAmmoComponent>(TEXT("AmmoComponent"));
 	ReloadComponent = CreateDefaultSubobject<UTPSWeaponReloadComponent>(TEXT("ReloadComponent"));
+
+	// 탄창 표시 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 화면용이라 복제하지 않음, 손 탄창은 실행 중에 만들어 캐릭터 손에 붙임)
+	MagazineComponent = CreateDefaultSubobject<UTPSWeaponMagazineComponent>(TEXT("MagazineComponent"));
 
 	// 조정간 기본값 (안전 -> 연사 -> 단발 -> 점사, 무기 BP에서 무기별로 수정, 점사 레버 각도는 임시)
 	FireModes =

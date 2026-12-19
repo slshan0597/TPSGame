@@ -19,7 +19,7 @@ void UTPSWeaponAmmoComponent::GetLifetimeReplicatedProps(TArray<FLifetimePropert
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	DOREPLIFETIME(UTPSWeaponAmmoComponent, bHasMagazine);							// 탄창 장착 여부는 모두에게 (추후 탄창 표시)
+	DOREPLIFETIME(UTPSWeaponAmmoComponent, bHasMagazine);							// 탄창 장착 여부는 모두에게 (탄창 표시)
 	DOREPLIFETIME_CONDITION(UTPSWeaponAmmoComponent, MagazineAmmo, COND_OwnerOnly);	// 탄창 탄 수는 본인에게만
 	DOREPLIFETIME_CONDITION(UTPSWeaponAmmoComponent, bChambered, COND_OwnerOnly);	// 약실도 본인에게만 (예측)
 }

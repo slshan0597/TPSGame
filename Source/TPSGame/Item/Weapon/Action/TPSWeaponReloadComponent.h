@@ -103,12 +103,17 @@ public:
 	 *	- GetBoltHold		: 노리쇠가 뒤에 있어야 하는지 (재장전 중 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만, 둘 중 하나라도 없으면 false)
 	 *						  true면 OutSpan = BoltPull ~ BoltRelease 길이, OutTimeToRelease = BoltRelease까지 남은 시간 (실제 시간 초, 재장전 속도 반영)
 	 *						  무기 애님 인스턴스가 매 프레임 읽어 노리쇠를 후퇴·대기·전진 (모든 화면)
+	 *	- GetMagazineDisplay: 탄창을 총에 / 손에 보일지 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음)
+	 *						  재장전 아님: 총 = 탄창 장착 상태, 손 = 없음
+	 *						  재장전 중 : 진행 위치까지 지난 키워드를 순서대로 적용 (하나도 안 지났으면 총 상태 그대로)
+	 *									  MagOut 총 숨김·손 보임 / MagDrop·MagStow 손 숨김 / MagGrab 손 보임 / MagIn 총 보임·손 숨김
 	 */
 	UFUNCTION(BlueprintPure, Category = "Reload") bool IsReloading() const { return bReloading; }
 
-	bool CanReload()										  const;
-	bool WantsAutoReload()									  const;
-	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease) const;
+	bool CanReload()										   const;
+	bool WantsAutoReload()									   const;
+	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease)  const;
+	void GetMagazineDisplay(bool& bOutInGun, bool& bOutInHand) const;
 
 protected:
 	/**
