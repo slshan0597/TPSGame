@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
+#include "Core/TPSTypes.h"
 #include "TPSWeaponAnimInstance.generated.h"
 
 class ATPSWeapon;
@@ -11,6 +12,7 @@ class ATPSWeapon;
 /**
  * 무기 애니메이션 (무기 메시 애님 블루프린트의 부모)
  *	- 조정간 레버 회전, 발사 시 노리쇠 왕복·방아쇠 당김, 재장전 노리쇠 후퇴·대기·전진 값을 계산 (뼈 이동은 애님 블루프린트)
+ *	- 노리쇠에 실린 것(탄피·새 탄)도 노리쇠 위치와 같은 계산에서 정함 (약실 컴포넌트가 그림)
  */
 UCLASS()
 class TPSGAME_API UTPSWeaponAnimInstance : public UAnimInstance
@@ -18,8 +20,14 @@ class TPSGAME_API UTPSWeaponAnimInstance : public UAnimInstance
 	GENERATED_BODY()
 
 public:
-	// 한 발 쏨 (노리쇠 왕복 시작, 방아쇠 당김, 무기 FX 컴포넌트가 호출, bDryFire: 빈 격발이면 방아쇠만)
-	void NotifyFired(bool bDryFire = false);
+	// 발사 알림 (무기 FX 컴포넌트가 호출)
+	//	- NotifyFired	: 한 발 쏨 (노리쇠 왕복 시작 + 방아쇠 당김), bChambered = 쏜 뒤 약실에 다음 탄이 올라왔는지 (노리쇠가 복귀하며 새 탄을 싣는지)
+	//	- NotifyDryFire	: 빈 격발 (방아쇠만, 노리쇠는 그대로)
+	void NotifyFired(bool bChambered);
+	void NotifyDryFire();
+
+	// 노리쇠에 실린 것 (약실 컴포넌트가 매 프레임 읽음, UpdateBolt가 노리쇠 위치와 함께 정함)
+	ETPSBoltLoad GetBoltLoad() const { return BoltLoad; }
 
 	// 노리쇠가 끝까지 후퇴하는 데 걸리는 시간 (발사 간격 x BoltRearwardRatio, 무기 FX 컴포넌트가 노리쇠 소리·탄피 시점으로 사용)
 	float GetBoltRearwardTime() const;
@@ -59,10 +67,13 @@ protected:
 private:
 	UPROPERTY() TObjectPtr<ATPSWeapon> Weapon;
 
-	float BoltCycleTime		   = -1.f;		// 노리쇠 왕복 경과 시간 (음수 = 멈춤)
-	float ReloadBoltAlpha	   = 0.f;		// 재장전 노리쇠 위치 (0 = 앞, 1 = 끝까지 후퇴)
-	float TriggerTimeSinceShot = 1000.f;	// 마지막 발 뒤 지난 시간
-	float TriggerAlpha		   = 0.f;		// 방아쇠 당김 정도 (0 = 놓음, 1 = 끝까지 당김)
+	float BoltCycleTime = -1.f;		// 노리쇠 왕복 경과 시간 (음수 = 멈춤)
+
+	bool		 bFireCycleChambered  = false;				// 이번 사격 왕복의 복귀 때 새 탄을 싣는지 (발사 알림 값)
+	ETPSBoltLoad BoltLoad			  = ETPSBoltLoad::None;	// 노리쇠에 실린 것 (UpdateBolt가 정함)
+	float		 ReloadBoltAlpha	  = 0.f;				// 재장전 노리쇠 위치 (0 = 앞, 1 = 끝까지 후퇴)
+	float		 TriggerTimeSinceShot = 1000.f;				// 마지막 발 뒤 지난 시간
+	float		 TriggerAlpha		  = 0.f;				// 방아쇠 당김 정도 (0 = 놓음, 1 = 끝까지 당김)
 
 	void UpdateBolt(float DeltaSeconds);
 	void UpdateSelector();

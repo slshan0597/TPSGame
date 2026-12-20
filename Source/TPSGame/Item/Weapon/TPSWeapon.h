@@ -14,6 +14,7 @@ class  UTPSWeaponAimComponent;
 class  UTPSWeaponAmmoComponent;
 class  UTPSWeaponReloadComponent;
 class  UTPSWeaponMagazineComponent;
+class  UTPSWeaponChamberComponent;
 class  UTPSInventoryComponent;
 class  UTPSItemData;
 class  UTPSAmmoFragment;
@@ -115,8 +116,11 @@ public:
 	// 무기 메시 (탄창 컴포넌트가 탄창 뼈를 숨기고 보임)
 	USkeletalMeshComponent* GetMesh() const { return Mesh; }
 
-	// 탄 메시 (장전하는 탄약 조각의 완성탄, 탄창 컴포넌트가 맨 위 탄에 사용, 없으면 nullptr)
+	// 탄약 메시 (장전하는 탄약 조각의 값, 없으면 nullptr)
+	//	- GetRoundMesh	: 완성탄 (탄창 컴포넌트의 맨 위 탄, 약실 컴포넌트의 새 탄)
+	//	- GetShellMesh	: 탄피 (무기 FX 컴포넌트의 탄피 배출 -> nullptr이면 나이아가라 기본 메시, 약실 컴포넌트의 탄피)
 	UStaticMesh* GetRoundMesh() const;
+	UStaticMesh* GetShellMesh() const;
 
 	// 공용 도우미 (조준 컴포넌트도 사용)
 	//	- GetOwnerPawn		: 무기를 든 캐릭터 (없으면 nullptr)
@@ -182,6 +186,10 @@ protected:
 	// 탄창 표시 (총·손 탄창, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<UTPSWeaponMagazineComponent> MagazineComponent;
+
+	// 약실 표시 (노리쇠에 실린 탄피·새 탄, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	TObjectPtr<UTPSWeaponChamberComponent> ChamberComponent;
 
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
@@ -300,10 +308,8 @@ private:
 	// 탄약
 	//	- GetAmmoFragment	: 탄약 아이템의 탄약 조각 (없으면 nullptr)
 	//	- GetMuzzleVelocity	: 실제 총구 속도 (cm/s, 탄약 기준 총구 속도 x 총구 속도 배율, 탄약 설정이 없으면 0)
-	//	- GetShellMesh		: 탄피 메시 (없으면 nullptr -> 나이아가라 기본 메시)
 	const UTPSAmmoFragment* GetAmmoFragment()   const;
 	float					GetMuzzleVelocity() const;
-	UStaticMesh*			GetShellMesh()		const;
 
 	// 영점을 적용한 조준점 (출발점 -> 조준점 방향을 영점 거리에서 크로스헤어에 맞도록 위로 올림)
 	FVector GetZeroedAimPoint(const FVector& Origin, const FVector& AimPoint) const;
@@ -343,8 +349,9 @@ private:
 
 	// 'NetMulticast'	: 서버에서 호출하면 서버 자신과 접속한 모든 클라이언트에서 실행
 	// 'Unreliable'		: 도착을 보장하지 않음, 대신 빠르고 네트워크 부담이 적음 (화면용이라 빠져도 판정에는 영향 없음)
+	// bChambered		: 쏜 뒤 약실에 다음 탄이 올라왔는지 (다른 화면의 노리쇠가 복귀하며 새 탄을 싣는지, 약실 상태는 본인에게만 복제되므로 발마다 함께 보냄)
 	UFUNCTION(NetMulticast, Unreliable)
-	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex);
+	void MulticastFireEffects(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex, bool bChambered);
 
 	UPROPERTY(Replicated) int32	LastProcessedShotIndex = -1;	// 서버가 처리한(통과·거부 모두) 마지막 발 번호 (쏜 사람에게만, 예측 탄 수의 기준)
 	UPROPERTY(Replicated) int32	ShotSeed			   = 0;		// 사격 무작위 시드 (반동·정밀도, 서버가 정해 처음 한 번 복제)

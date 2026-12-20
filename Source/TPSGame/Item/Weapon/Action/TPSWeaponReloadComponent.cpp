@@ -160,6 +160,20 @@ bool UTPSWeaponReloadComponent::GetBoltHold(float& OutSpan, float& OutTimeToRele
 }
 
 /**
+ * 재장전 노리쇠가 새 탄을 밀어 넣는 중인지 (모든 화면)
+ *	- 서버는 BoltRelease에서 약실이 비었으면 새 탄창의 탄을 올림 -> 새 탄창 탄 수(시작 정보, 모두에게 복제)가 0보다 크면 탄이 실림
+ *	- 진행 위치로만 판단 (GetBoltHold와 같은 방식) -> 취소·재개·늦게 받은 화면이 모두 같은 답
+ */
+bool UTPSWeaponReloadComponent::IsBoltFeeding() const
+{
+	if (!bReloading || ReloadPlay.NewMagazineAmmo <= 0) return false;
+
+	const FTPSReloadTimelineEvent* Release = Timeline.Events.FindByPredicate([](const FTPSReloadTimelineEvent& Item) { return Item.Event == ETPSReloadEvent::BoltRelease; });
+
+	return Release && GetPlayPosition() >= Release->Time;
+}
+
+/**
  * 탄창을 총에 보일지 + 손 탄창의 탄 수 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음)
  *	- 재장전 아님: 총 = 탄창 장착 상태 (모두에게 복제), 손 = 없음 (공중에서 탄창을 뺀 채 끊기면 둘 다 없음)
  *	- 재장전 중 : 진행 위치까지 지난 키워드를 시각표 순서대로 적용 (같은 시각은 키워드 순 -> 분리·버리기가 같은 순간이어도 손 없음)

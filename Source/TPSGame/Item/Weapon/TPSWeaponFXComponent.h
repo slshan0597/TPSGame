@@ -37,8 +37,9 @@ public:
 	 *	- MuzzleSocketName	: 총구 소켓 이름 (총구 화염이 붙는 곳)
 	 *	- ShotOrigin		: 총구 위치 (사격음 위치)
 	 *	- ShellMesh			: 탄피 메시 (무기가 장전한 탄약의 값, nullptr이면 나이아가라에 지정된 기본 메시)
+	 *	- bChambered		: 쏜 뒤 약실에 다음 탄이 올라왔는지 (노리쇠가 복귀하며 새 탄을 싣는지, 쏜 사람 = 예측 값, 다른 화면 = 서버 값)
 	 */
-	void PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh) const;
+	void PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh, bool bChambered) const;
 
 	// 사격 카메라 흔들림 (쏜 사람 화면만, 무기가 쏜 사람의 발사 처리에서 호출, bADS: 조준 중이면 조준 배율)
 	void PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const;

@@ -189,3 +189,15 @@ enum class ETPSReloadEvent : uint8
 	BoltPull,		// 노리쇠 당김 시작 (연출)
 	BoltRelease		// 노리쇠 놓음 (서버: 약실이 비었으면 장전)
 };
+
+/**
+ * 노리쇠에 실린 것 (약실 탄 표시: 무기 애님 인스턴스가 노리쇠 움직임과 함께 정하고 약실 컴포넌트가 그림)
+ *	- 노리쇠가 멈춰 있으면 None (약실의 탄은 닫힌 노리쇠·몸체에 가려짐)
+ */
+UENUM(BlueprintType)
+enum class ETPSBoltLoad : uint8
+{
+	None,	// 없음 (멈춤, 빈 약실로 오가는 노리쇠)
+	Case,	// 탄피 (사격 후 후퇴: 추출기가 끌고 나옴, 후퇴 끝에서 배출)
+	Round	// 새 탄 (사격 후 복귀·재장전 BoltRelease 뒤 전진: 탄창에서 밀어 넣음)
+};

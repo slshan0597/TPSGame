@@ -34,7 +34,7 @@ UTPSWeaponFXComponent::UTPSWeaponFXComponent()
  *	  무기 애님 인스턴스의 후퇴 시간 뒤에 타이머로 실행 (발마다 따로 예약 -> 한 프레임에 여러 발이 와도 발마다 탄피 하나)
  *	  무기 애님 블루프린트가 없는 무기는 노리쇠가 움직이지 않으므로 발사 순간에 실행
  */
-void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh) const
+void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh, bool bChambered) const
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 
@@ -43,7 +43,7 @@ void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, 
 	// 노리쇠 왕복 (무기 메시에 무기 애님 블루프린트가 있을 때만)
 	UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr;
 
-	if (WeaponAnim) WeaponAnim->NotifyFired();
+	if (WeaponAnim) WeaponAnim->NotifyFired(bChambered);
 
 	if (MuzzleFlashSystem && WeaponMesh && WeaponMesh->DoesSocketExist(MuzzleSocketName))
 	{
@@ -144,7 +144,7 @@ void UTPSWeaponFXComponent::PlayFireCameraShake(APlayerController* ShooterContro
  */
 void UTPSWeaponFXComponent::PlayDryFire(USkeletalMeshComponent* WeaponMesh, const FVector& Location) const
 {
-	if (UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr) WeaponAnim->NotifyFired(true);
+	if (UTPSWeaponAnimInstance* WeaponAnim = WeaponMesh ? Cast<UTPSWeaponAnimInstance>(WeaponMesh->GetAnimInstance()) : nullptr) WeaponAnim->NotifyDryFire();
 
 	UTPSAudioLibrary::PlaySound(this, DryFireSound.Get(), Location, GetOwner(), false);
 }

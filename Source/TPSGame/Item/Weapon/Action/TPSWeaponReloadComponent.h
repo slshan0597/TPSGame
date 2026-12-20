@@ -118,6 +118,10 @@ public:
 	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease)    const;
 	void GetMagazineDisplay(bool& bOutInGun, int32& OutHandAmmo) const;
 
+	// 재장전 노리쇠가 새 탄을 밀어 넣는 중인지 (모든 화면, 무기 애님 인스턴스가 노리쇠에 실린 것을 정할 때 읽음)
+	//	- 재장전 중 + 진행 위치가 BoltRelease 이상 + 새 탄창에 탄 있음 (BoltRelease가 없으면 false, 취소되면 재장전 아님 = false)
+	bool IsBoltFeeding() const;
+
 protected:
 	/**
 	 * 재장전 시간 (초, 0 = 몽타주 길이 그대로)

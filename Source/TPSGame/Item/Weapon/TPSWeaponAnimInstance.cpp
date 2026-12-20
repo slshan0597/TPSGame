@@ -31,12 +31,18 @@ void UTPSWeaponAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateTrigger(DeltaSeconds);
 }
 
-// 발사 알림 (방아쇠는 항상 당김, 노리쇠는 실제로 쐈을 때만 왕복)
-void UTPSWeaponAnimInstance::NotifyFired(bool bDryFire)
+// 발사 알림: 방아쇠 당김 + 노리쇠 왕복 (복귀 때 실을 탄 = 쏜 뒤 약실 상태)
+void UTPSWeaponAnimInstance::NotifyFired(bool bChambered)
 {
 	TriggerTimeSinceShot = 0.f;
+	BoltCycleTime		 = 0.f;
+	bFireCycleChambered  = bChambered;
+}
 
-	if (!bDryFire) BoltCycleTime = 0.f;
+// 빈 격발: 방아쇠만 (노리쇠는 그대로)
+void UTPSWeaponAnimInstance::NotifyDryFire()
+{
+	TriggerTimeSinceShot = 0.f;
 }
 
 // 노리쇠가 끝까지 후퇴하는 시간 (노리쇠 위치 계산과 무기 FX 컴포넌트의 노리쇠 소리·탄피 시점이 같은 값을 씀)
@@ -52,18 +58,25 @@ void UTPSWeaponAnimInstance::UpdateSelector()
 }
 
 /**
- * 노리쇠 위치 (사격 왕복과 재장전 중 큰 값)
+ * 노리쇠 위치와 노리쇠에 실린 것 (사격 왕복과 재장전 중 큰 값)
  *	- 사격 왕복: 후퇴 구간 0 -> 1 (발사 간격 x BoltRearwardRatio), 복귀 구간 1 -> 0 (발사 간격 x BoltReturnRatio), 다음 발이 오면 처음부터
  *	- 재장전: 노리쇠가 뒤에 있어야 하면(재장전 컴포넌트의 GetBoltHold) 뒤로, 아니면 ReloadBoltReleaseTime 동안 1 -> 0, 끝에 닿으면 유지
  *	  후퇴 빠르기 = 1 / (구간 길이 x ReloadBoltPullRatio), 남은 거리를 BoltRelease까지 남은 시간 안에 못 가면 그만큼 더 빠르게
  *	  -> 어떤 경우(재장전 시간 변경·재개)에도 BoltRelease 전에 끝까지 후퇴
  *	  지금 위치에서 움직이므로 취소되면 그 자리에서 앞으로, 재개되면 다시 뒤로
  *	- 재장전 중에는 쏠 수 없어 둘이 겹치지 않음, 큰 값을 써서 서로 덮어쓰지 않음
+ *	- 노리쇠에 실린 것 (약실 탄 표시)
+ *		- 멈춰 있음		: 없음 (약실의 탄은 닫힌 노리쇠·몸체에 가려짐)
+ *		- 사격 후퇴		: 탄피 (후퇴가 끝나는 순간 무기 FX 컴포넌트가 탄피 배출을 시작 -> 같은 순간 사라져 이어짐)
+ *		- 사격 복귀		: 쏜 뒤 약실에 다음 탄이 올라왔으면 새 탄, 아니면(탄창의 마지막 발) 없음
+ *		- 재장전 노리쇠	: BoltRelease 뒤 새 탄창에 탄이 있으면 새 탄(재장전 컴포넌트 IsBoltFeeding), 당김·대기·취소로 닫힘은 없음
+ *						  (BoltPull이 있는 재장전 = 빈 탄창 재장전 = 약실이 비어 있음)
  */
 void UTPSWeaponAnimInstance::UpdateBolt(float DeltaSeconds)
 {
 	// 사격 왕복
-	float FireAlpha = 0.f;
+	float FireAlpha		= 0.f;
+	bool  bFireRearward = false;
 
 	if (BoltCycleTime >= 0.f)
 	{
@@ -71,11 +84,21 @@ void UTPSWeaponAnimInstance::UpdateBolt(float DeltaSeconds)
 
 		const float Interval	 = Weapon->GetTimeBetweenShots();
 		const float RearwardTime = GetBoltRearwardTime();
-		const float ReturnTime	 = FMath::Max(Interval * BoltReturnRatio, KINDA_SMALL_NUMBER);
+		const float ReturnTime   = FMath::Max(Interval * BoltReturnRatio, KINDA_SMALL_NUMBER);
 
-		if		(BoltCycleTime < RearwardTime)				FireAlpha	  = BoltCycleTime / RearwardTime;
-		else if (BoltCycleTime < RearwardTime + ReturnTime)	FireAlpha	  = 1.f - (BoltCycleTime - RearwardTime) / ReturnTime;
-		else												BoltCycleTime = -1.f;
+		if (BoltCycleTime < RearwardTime)
+		{
+			FireAlpha	  = BoltCycleTime / RearwardTime;
+			bFireRearward = true;
+		}
+		else if (BoltCycleTime < RearwardTime + ReturnTime)
+		{
+			FireAlpha = 1.f - (BoltCycleTime - RearwardTime) / ReturnTime;
+		}
+		else
+		{
+			BoltCycleTime = -1.f;
+		}
 	}
 
 	// 재장전 (후퇴 -> 대기 -> 전진)
@@ -97,6 +120,11 @@ void UTPSWeaponAnimInstance::UpdateBolt(float DeltaSeconds)
 	}
 
 	BoltOffset = FVector(0.f, -Weapon->GetBoltTravel() * FMath::Max(FireAlpha, ReloadBoltAlpha), 0.f);	// 메시 -Y = 뒤 (무기 리그 규칙)
+
+	// 노리쇠에 실린 것 (노리쇠를 움직이는 쪽 기준)
+	if		(FireAlpha <= 0.f && ReloadBoltAlpha <= 0.f) BoltLoad = ETPSBoltLoad::None;
+	else if (FireAlpha >= ReloadBoltAlpha)				 BoltLoad = bFireRearward ? ETPSBoltLoad::Case : (bFireCycleChambered ? ETPSBoltLoad::Round : ETPSBoltLoad::None);
+	else												 BoltLoad = (Reload && Reload->IsBoltFeeding()) ? ETPSBoltLoad::Round : ETPSBoltLoad::None;
 }
 
 /**

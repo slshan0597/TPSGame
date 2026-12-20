@@ -19,6 +19,7 @@
 #include "Item/Weapon/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Item/Weapon/TPSWeaponMagazineComponent.h"
+#include "Item/Weapon/TPSWeaponChamberComponent.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -51,6 +52,9 @@ ATPSWeapon::ATPSWeapon()
 
 	// 탄창 표시 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 화면용이라 복제하지 않음, 손 탄창은 실행 중에 만들어 캐릭터 손에 붙임)
 	MagazineComponent = CreateDefaultSubobject<UTPSWeaponMagazineComponent>(TEXT("MagazineComponent"));
+
+	// 약실 표시 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 화면용이라 복제하지 않음, 탄피·새 탄은 실행 중에 만들어 무기 메시의 약실 소켓에 붙임)
+	ChamberComponent = CreateDefaultSubobject<UTPSWeaponChamberComponent>(TEXT("ChamberComponent"));
 
 	// 조정간 기본값 (안전 -> 연사 -> 단발 -> 점사, 무기 BP에서 무기별로 수정, 점사 레버 각도는 임시)
 	FireModes =
@@ -436,9 +440,10 @@ bool ATPSWeapon::PerformLocalFire()
 
 	OwnerCharacter->PlayFireAnimation();
 
+	// 쏜 뒤 약실 = 예측 값 (클라이언트: 서버가 아직 처리하지 않은 이번 발까지 반영, 호스트·AI: 방금 처리한 서버 값)
 	if (FXComponent)
 	{
-		FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin, GetShellMesh());
+		FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin, GetShellMesh(), AmmoComponent->IsChambered());
 		FXComponent->PlayFireCameraShake(GetLocalPlayerController(), IsOwnerADS());	// 쏜 사람 화면만 (AI면 컨트롤러가 없어 생략)
 	}
 
@@ -739,7 +744,7 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 	const FVector FinalDirection = ApplyDispersion(BulletDirection, ShotIndex);
 
 	SpawnBullet(ShotOrigin, FinalDirection, true, ShotIndex);
-	MulticastFireEffects(ShotOrigin, FinalDirection, ShotIndex);
+	MulticastFireEffects(ShotOrigin, FinalDirection, ShotIndex, AmmoComponent->IsChambered());	// 쏜 뒤 약실 (방금 다음 탄을 올렸는지)
 }
 
 /**
@@ -749,7 +754,7 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
  *	- 총구 튐·사격 애니메이션: 발 번호로 같은 튐, 꺼져 있던 Tick을 켬
  *	- 사격 연출(사격음·총구 화염 등): FXComponent
  */
-void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex)
+void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex, bool bChambered)
 {
 	const APawn* OwnerPawn = GetOwnerPawn();
 
@@ -763,7 +768,7 @@ void ATPSWeapon::MulticastFireEffects_Implementation(FVector_NetQuantize ShotOri
 
 	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner())) OwnerCharacter->PlayFireAnimation();
 
-	if (FXComponent) FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin, GetShellMesh());
+	if (FXComponent) FXComponent->PlayFireEffects(Mesh, MuzzleSocketName, ShotOrigin, GetShellMesh(), bChambered);
 }
 
 bool ATPSWeapon::HasReserveAmmo() const
