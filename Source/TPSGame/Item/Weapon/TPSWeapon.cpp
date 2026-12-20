@@ -839,26 +839,26 @@ FVector ATPSWeapon::GetMuzzleDirection() const
 	return Mesh->GetRightVector();
 }
 
-FTransform ATPSWeapon::GetLeftHandGripTransform() const
+FTransform ATPSWeapon::GetHandguardGripTransform() const
 {
-	return Mesh->DoesSocketExist(LeftHandSocketName) ? Mesh->GetSocketTransform(LeftHandSocketName) : GetActorTransform();
+	return Mesh->DoesSocketExist(HandguardGripSocketName) ? Mesh->GetSocketTransform(HandguardGripSocketName) : GetActorTransform();
 }
 
 // 재장전 손 위치 (소켓이 없으면 false)
-bool ATPSWeapon::GetMagGripTransform(FTransform& OutTransform) const
+bool ATPSWeapon::GetMagazineGripTransform(FTransform& OutTransform) const
 {
-	if (!Mesh->DoesSocketExist(MagGripSocketName)) return false;
+	if (!Mesh->DoesSocketExist(MagazineGripSocketName)) return false;
 
-	OutTransform = Mesh->GetSocketTransform(MagGripSocketName);
+	OutTransform = Mesh->GetSocketTransform(MagazineGripSocketName);
 
 	return true;
 }
 
-bool ATPSWeapon::GetChargingHandleTransform(FTransform& OutTransform) const
+bool ATPSWeapon::GetBoltGripTransform(FTransform& OutTransform) const
 {
-	if (!Mesh->DoesSocketExist(ChargingHandleSocketName)) return false;
+	if (!Mesh->DoesSocketExist(BoltGripSocketName)) return false;
 
-	OutTransform = Mesh->GetSocketTransform(ChargingHandleSocketName);
+	OutTransform = Mesh->GetSocketTransform(BoltGripSocketName);
 
 	return true;
 }

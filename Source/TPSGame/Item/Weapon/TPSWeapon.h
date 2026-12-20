@@ -134,14 +134,14 @@ public:
 	FVector GetMuzzleLocation()	 const;
 	FVector GetMuzzleDirection() const;
 
-	// 왼손 손잡이 위치 (월드, 왼손 IK 목표, 소켓이 없으면 무기 액터 위치)
-	FTransform GetLeftHandGripTransform() const;
+	// 총열 덮개 손잡이 위치 (월드, 평소 왼손 IK 목표, 소켓이 없으면 무기 액터 위치)
+	FTransform GetHandguardGripTransform() const;
 
 	// 재장전 손 위치 (월드, 왼손 IK 목표, 소켓이 없으면 false = 그 목표를 쓰지 않고 애니메이션 그대로)
-	//	- GetMagGripTransform			: 총에 끼워진 탄창 자리 (MagGripSocketName)
-	//	- GetChargingHandleTransform	: 노리쇠 손잡이 (ChargingHandleSocketName)
-	bool GetMagGripTransform(FTransform& OutTransform)		  const;
-	bool GetChargingHandleTransform(FTransform& OutTransform) const;
+	//	- GetMagazineGripTransform	: 총에 끼워진 탄창을 쥐는 자리 (MagazineGripSocketName)
+	//	- GetBoltGripTransform		: 노리쇠 손잡이 (BoltGripSocketName)
+	bool GetMagazineGripTransform(FTransform& OutTransform) const;
+	bool GetBoltGripTransform(FTransform& OutTransform)		const;
 
 	// 장착 / 떨어뜨림 (서버 전용)
 	//	- OnEquipped	: 사격 모드가 안전이면 기본 모드로 (등에 맸다가 다시 들면 고른 모드 유지)
@@ -195,16 +195,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FName MuzzleSocketName = TEXT("Muzzle");
 
-	// 왼손 손잡이 소켓 이름 (왼손 IK 목표)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
-	FName LeftHandSocketName = TEXT("LeftHand");
-
-	// 재장전 손 위치 소켓 이름 (왼손 IK 목표, 재장전 몽타주 커브가 켜는 구간에서만, 소켓이 없으면 애니메이션 그대로)
-	//	- MagGripSocketName			: 총에 끼워진 탄창 자리 (Root 뼈: 탄창 뼈를 숨기거나 움직여도 고정)
-	//	- ChargingHandleSocketName	: 노리쇠 손잡이 (Bolt 뼈: 노리쇠가 움직이면 함께)
-	//	- 위치 기준: 잡았을 때 왼손 뼈가 있어야 할 자리 (LeftHand 소켓과 같은 기준)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon") FName MagGripSocketName		= TEXT("MagGrip");
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon") FName ChargingHandleSocketName = TEXT("ChargingHandle");
+	/**
+	 * 왼손 손 위치 소켓 이름 (왼손 IK 목표, 위치 기준: 잡았을 때 왼손 뼈가 있어야 할 자리)
+	 *	- 무기 소켓 이름 규칙: 총의 부품·자리, 손이 쥐는 자리는 "쥐는 부품 + Grip" ('Socket' 접미사 없음, 무기 뼈 이름과 겹치지 않게)
+	 *	- HandguardGripSocketName	: 총열 덮개 (평소, Root 뼈)
+	 *	- MagazineGripSocketName	: 총에 끼워진 탄창 (재장전, Magazine 뼈: 탄창을 잡는 자리, 뼈를 숨겨도 소켓 위치는 그대로)
+	 *	- BoltGripSocketName		: 노리쇠 손잡이 (재장전, Bolt 뼈: 노리쇠가 움직이면 함께)
+	 *	- 재장전 목표는 재장전 몽타주 커브(이름 = 소켓 이름)가 켜는 구간에서만, 소켓이 없으면 애니메이션 그대로
+	 */
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon") FName HandguardGripSocketName = TEXT("HandguardGrip");
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon") FName MagazineGripSocketName  = TEXT("MagazineGrip");
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon") FName BoltGripSocketName	   = TEXT("BoltGrip");
 
 	// 이 무기를 들었을 때 캐릭터가 쓰는 애니메이션 세트 (무기 타입 공용, 타입 부모 BP에서 지정)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")

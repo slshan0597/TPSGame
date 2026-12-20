@@ -11,12 +11,12 @@
 #include "HAL/IConsoleManager.h"
 #include "Character/TPSCharacterAnimInstance.h"
 
-// 재장전 왼손 IK 켜기/끄기 (비교용, 콘솔: TPS.LeftHandIK.Reload 0 = 탄창 자리·노리쇠 손잡이 목표 끔 -> 애니메이션 그대로, 1 = 켬)
-//	- 평소 손잡이 IK(상체 동작 몽타주 가중치)는 그대로
+// 재장전 왼손 IK 켜기/끄기 (비교용, 콘솔: TPS.LeftHandIK.Reload 0 = 탄창을 쥐는 자리·노리쇠 손잡이 목표 끔 -> 애니메이션 그대로, 1 = 켬)
+//	- 평소 총열 덮개 IK(상체 동작 몽타주 가중치)는 그대로
 static TAutoConsoleVariable<int32> CVarLeftHandReloadIK(
 	TEXT("TPS.LeftHandIK.Reload"),
 	1,
-	TEXT("Reload left hand IK targets (MagGrip, ChargingHandle). 0 = off (animation as is), 1 = on"),
+	TEXT("Reload left hand IK targets (MagazineGrip, BoltGrip). 0 = off (animation as is), 1 = on"),
 	ECVF_Cheat);
 
 void UTPSCharacterRetargetAnimInstance::NativeInitializeAnimation()
@@ -85,13 +85,13 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 /**
  * 왼손 IK
  *	- 목표 세 개를 가중치로 섞음 (위치는 오른손 뼈 기준: 총은 오른손에 붙어 있어 이 값은 자세와 무관)
- *	  손잡이		: 1 - 상체 동작 몽타주 가중치 (살아 있을 때), 손 회전도 맞춤 (손잡이 소켓 회전 x 손잡이 기준 손 회전, ADS Idle에서 측정)
- *	  탄창 자리		: 재장전 몽타주 커브 MagGripCurveName (위치만, 손목 방향은 애니메이션)
- *	  노리쇠 손잡이	: 재장전 몽타주 커브 ChargingHandleCurveName (위치만)
+ *	  총열 덮개		: 1 - 상체 동작 몽타주 가중치 (살아 있을 때), 손 회전도 맞춤 (소켓 회전 x 손잡이 기준 손 회전, ADS Idle에서 측정)
+ *	  탄창을 쥐는 자리	: 재장전 몽타주 커브 MagazineGripCurveName (위치만, 손목 방향은 애니메이션)
+ *	  노리쇠 손잡이		: 재장전 몽타주 커브 BoltGripCurveName (위치만)
  *	- 몽타주 가중치·커브는 몽타주가 재생되는 숨은 마네킹에서 읽음 (마네킹이 먼저 계산되므로 이번 프레임 값)
  *	  몽타주 Blend In/Out 동안 커브도 함께 섞임 -> IK도 몽타주와 같은 속도로 넘어감
  *	- IK 세기 = 가중치 합 (최대 1, 모두 0이면 애니메이션 그대로), 목표 위치 = 가중치 평균
- *	- 소켓이 없는 재장전 목표는 가중치 0, 숨은 마네킹이 없으면 몽타주·커브 0 (손잡이만)
+ *	- 소켓이 없는 재장전 목표는 가중치 0, 숨은 마네킹이 없으면 몽타주·커브 0 (총열 덮개만)
  */
 void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, const ATPSWeapon* Weapon)
 {
@@ -109,16 +109,16 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 	// 1. 가중치 (재장전 목표는 콘솔 TPS.LeftHandIK.Reload가 1일 때만)
 	const UTPSCharacterAnimInstance* Source = GetSourceAnimInstance();
 
-	FTransform MagGripTM;
-	FTransform ChargingHandleTM;
+	FTransform MagazineGripTM;
+	FTransform BoltGripTM;
 
 	const bool bReloadTargets = Source && CVarLeftHandReloadIK.GetValueOnAnyThread() != 0;
 
-	const float ActionWeight		 = Source ? FMath::Clamp(Source->GetSlotMontageGlobalWeight(ActionSlotName), 0.f, 1.f) : 0.f;
-	const float GripWeight			 = 1.f - ActionWeight;
-	const float MagGripWeight		 = (bReloadTargets && Weapon->GetMagGripTransform(MagGripTM)) ? FMath::Clamp(Source->GetCurveValue(MagGripCurveName), 0.f, 1.f) : 0.f;
-	const float ChargingHandleWeight = (bReloadTargets && Weapon->GetChargingHandleTransform(ChargingHandleTM)) ? FMath::Clamp(Source->GetCurveValue(ChargingHandleCurveName), 0.f, 1.f) : 0.f;
-	const float TotalWeight			 = GripWeight + MagGripWeight + ChargingHandleWeight;
+	const float ActionWeight	   = Source ? FMath::Clamp(Source->GetSlotMontageGlobalWeight(ActionSlotName), 0.f, 1.f) : 0.f;
+	const float GripWeight		   = 1.f - ActionWeight;
+	const float MagazineGripWeight = (bReloadTargets && Weapon->GetMagazineGripTransform(MagazineGripTM)) ? FMath::Clamp(Source->GetCurveValue(MagazineGripCurveName), 0.f, 1.f) : 0.f;
+	const float BoltGripWeight	   = (bReloadTargets && Weapon->GetBoltGripTransform(BoltGripTM)) ? FMath::Clamp(Source->GetCurveValue(BoltGripCurveName), 0.f, 1.f) : 0.f;
+	const float TotalWeight		   = GripWeight + MagazineGripWeight + BoltGripWeight;
 
 	LeftHandIKAlpha			= FMath::Min(TotalWeight, 1.f);
 	LeftHandIKRotationAlpha = GripWeight;
@@ -127,22 +127,22 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 	if (bDrawLeftHandIKDebug && GEngine && Character->IsLocallyControlled())
 	{
 		GEngine->AddOnScreenDebugMessage(7002, 0.f, FColor::Cyan,
-			FString::Printf(TEXT("LeftHandIK  Grip=%.2f  Mag=%.2f  Handle=%.2f  Alpha=%.2f"), GripWeight, MagGripWeight, ChargingHandleWeight, LeftHandIKAlpha));
+			FString::Printf(TEXT("LeftHandIK  HandguardGrip=%.2f  MagazineGrip=%.2f  BoltGrip=%.2f  Alpha=%.2f"), GripWeight, MagazineGripWeight, BoltGripWeight, LeftHandIKAlpha));
 	}
 
 	if (TotalWeight <= 0.f) return;
 
 	// 2. 목표 위치: 가중치 평균 -> 오른손 뼈 기준
-	const FTransform GripTM		 = Weapon->GetLeftHandGripTransform();
+	const FTransform GripTM		 = Weapon->GetHandguardGripTransform();
 	const FTransform RightHandTM = MeshComp->GetSocketTransform(RightHandBoneName);
 
 	const FVector TargetLocation = (GripTM.GetLocation() * GripWeight
-		+ MagGripTM.GetLocation() * MagGripWeight
-		+ ChargingHandleTM.GetLocation() * ChargingHandleWeight) / TotalWeight;
+		+ MagazineGripTM.GetLocation() * MagazineGripWeight
+		+ BoltGripTM.GetLocation() * BoltGripWeight) / TotalWeight;
 
 	LeftHandIKLocation = RightHandTM.InverseTransformPosition(TargetLocation);
 
-	// 3. 목표 회전 (손잡이): 손잡이 소켓 회전 x 손잡이 기준 손 회전 -> 컴포넌트 공간 (세기는 LeftHandIKRotationAlpha)
+	// 3. 목표 회전 (총열 덮개): 소켓 회전 x 손잡이 기준 손 회전 -> 컴포넌트 공간 (세기는 LeftHandIKRotationAlpha)
 	const FQuat GripQuat = GripTM.GetRotation();
 	const FQuat CompQuat = MeshComp->GetComponentQuat();
 
@@ -156,11 +156,11 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 		DrawDebugSphere(World, TargetLocation, 3.f, 8, FColor::Green);								// 최종 목표
 		DrawDebugSphere(World, MeshComp->GetSocketLocation(LeftHandBoneName), 3.f, 8, FColor::Red);	// 실제 왼손 뼈
 
-		if (MagGripWeight > 0.f)		DrawDebugSphere(World, MagGripTM.GetLocation(),		   2.f, 8, FColor::Blue);	// 탄창 자리
-		if (ChargingHandleWeight > 0.f) DrawDebugSphere(World, ChargingHandleTM.GetLocation(), 2.f, 8, FColor::Cyan);	// 노리쇠 손잡이
+		if (MagazineGripWeight > 0.f) DrawDebugSphere(World, MagazineGripTM.GetLocation(), 2.f, 8, FColor::Blue);	// 탄창을 쥐는 자리
+		if (BoltGripWeight > 0.f)	  DrawDebugSphere(World, BoltGripTM.GetLocation(), 2.f, 8, FColor::Cyan);	// 노리쇠 손잡이
 	}
 
-	// 5. 손잡이 기준 회전 측정 (회전 지정 노드가 없거나 꺼진 상태에서, ADS Idle로 서서 읽은 값을 LeftHandGripRotation에 입력)
+	// 5. 총열 덮개 기준 회전 측정 (회전 지정 노드가 없거나 꺼진 상태에서, ADS Idle로 서서 읽은 값을 LeftHandGripRotation에 입력)
 	if (bShowLeftHandGripCapture && GEngine)
 	{
 		const FRotator Captured = (GripQuat.Inverse() * MeshComp->GetSocketQuaternion(LeftHandBoneName)).Rotator();
