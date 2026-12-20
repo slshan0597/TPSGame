@@ -568,3 +568,30 @@ void ATPSCharacterBase::StopActionMontage(UAnimMontage* Montage)
 		}
 	}
 }
+
+/**
+ * 동작 몽타주 멈춤·이어서 재생 (재장전 고정이 사용, 그 몽타주가 활성인 메시만)
+ *	- 위치를 Position에 맞춘 뒤 'Montage_Pause' / 'Montage_Resume' (재생 속도를 바꾸지 않음)
+ *	  속도를 0으로 바꿨다가 되돌리면 엔진의 자동 Blend Out 판단(남은 시간 / 재생 속도)이 어긋나, 풀리는 순간 몽타주가 끝난 것으로 처리될 수 있음
+ *	- 'Montage_IsActive': 멈춘 몽타주도 활성으로 봄 ('Montage_IsPlaying'은 멈춘 몽타주를 재생 중이 아닌 것으로 봄)
+ */
+void ATPSCharacterBase::SetActionMontagePaused(UAnimMontage* Montage, bool bPaused, float Position)
+{
+	if (!Montage) return;
+
+	TArray<USkeletalMeshComponent*> Meshes;
+
+	GetComponents(Meshes);
+
+	for (USkeletalMeshComponent* MeshComp : Meshes)
+	{
+		UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance());
+
+		if (!AnimInstance || !AnimInstance->Montage_IsActive(Montage)) continue;
+
+		AnimInstance->Montage_SetPosition(Montage, Position);
+
+		if (bPaused) AnimInstance->Montage_Pause(Montage);
+		else		 AnimInstance->Montage_Resume(Montage);
+	}
+}

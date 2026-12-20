@@ -30,6 +30,12 @@ ATPSWeapon* UTPSWeaponMagazineComponent::GetWeapon() const
 	return Cast<ATPSWeapon>(GetOwner());
 }
 
+/**
+ * 탄창 표시 (매 프레임, 바뀔 때만 적용)
+ *	- 재장전 컴포넌트의 GetMagazineDisplay로 총·손 탄창을 보일지 정함
+ *	- 재장전 고정 중(개발용 콘솔 TPS.Reload.Hold)에는 총·손 탄창을 둘 다 보임
+ *	  -> 바꿔치기 순간(MagOut·MagIn)에 손 탄창 소켓이 총 탄창과 겹치는지 비교 (손 탄창 탄 수는 마지막으로 손에 있던 값)
+ */
 void UTPSWeaponMagazineComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -44,11 +50,12 @@ void UTPSWeaponMagazineComponent::TickComponent(float DeltaTime, ELevelTick Tick
 
 	Reload->GetMagazineDisplay(bInGun, HandAmmo);
 
-	const bool bInHand = HandAmmo != INDEX_NONE;
+	if (HandAmmo != INDEX_NONE) HandMagazineAmmo = HandAmmo;
 
-	if (bInHand) HandMagazineAmmo = HandAmmo;
+	const bool bCompare = Reload->IsHeld();
+	const bool bInHand  = HandAmmo != INDEX_NONE || bCompare;
 
-	SetGunMagazineVisible(bInGun);
+	SetGunMagazineVisible(bInGun || bCompare);
 	SetHandMagazineVisible(bInHand);
 	ShowRounds(HandMagazine, HandRounds, HandMagazineAmmo);
 	TrackHandMagazine(bInHand, DeltaTime);
@@ -57,6 +64,22 @@ void UTPSWeaponMagazineComponent::TickComponent(float DeltaTime, ELevelTick Tick
 void UTPSWeaponMagazineComponent::HandleReloadEvent(ETPSReloadEvent Event)
 {
 	if (Event == ETPSReloadEvent::MagDrop) DropMagazine();
+}
+
+/**
+ * 총에 끼워진 탄창 메시 자리 (탄창 메시 규칙: 기준점 = 탄창 뼈 위치, 축 = 무기 메시 축)
+ *	- 위치 = 탄창 뼈 위치, 방향 = 무기 메시 방향 (뼈의 방향은 무기 리그의 Root 회전이 섞여 메시 축과 다르므로 쓰지 않음)
+ */
+bool UTPSWeaponMagazineComponent::GetGunMagazineTransform(FTransform& OutTransform) const
+{
+	const ATPSWeapon*			  Weapon	 = GetWeapon();
+	const USkeletalMeshComponent* WeaponMesh = Weapon ? Weapon->GetMesh() : nullptr;
+
+	if (!WeaponMesh || WeaponMesh->GetBoneIndex(MagazineBoneName) == INDEX_NONE) return false;
+
+	OutTransform = FTransform(WeaponMesh->GetComponentQuat(), WeaponMesh->GetSocketLocation(MagazineBoneName));
+
+	return true;
 }
 
 /**

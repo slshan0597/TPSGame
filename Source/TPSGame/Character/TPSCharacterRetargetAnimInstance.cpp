@@ -10,6 +10,8 @@
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Character/TPSCharacterAnimInstance.h"
+#include "Item/Weapon/TPSWeaponMagazineComponent.h"
+#include "Engine/SkeletalMeshSocket.h"
 
 // 재장전 왼손 IK 켜기/끄기 (비교용, 콘솔: TPS.LeftHandIK.Reload 0 = 탄창을 쥐는 자리·노리쇠 손잡이 목표 끔 -> 애니메이션 그대로, 1 = 켬)
 //	- 평소 총열 덮개 IK(상체 동작 몽타주 가중치)는 그대로
@@ -84,13 +86,16 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 
 /**
  * 왼손 IK
- *	- 목표 세 개를 가중치로 섞음 (위치는 오른손 뼈 기준: 총은 오른손에 붙어 있어 이 값은 자세와 무관)
- *	  총열 덮개		: 1 - 상체 동작 몽타주 가중치 (살아 있을 때), 손 회전도 맞춤 (소켓 회전 x 손잡이 기준 손 회전, ADS Idle에서 측정)
- *	  탄창을 쥐는 자리	: 재장전 몽타주 커브 MagazineGripCurveName (위치만, 손목 방향은 애니메이션)
- *	  노리쇠 손잡이		: 재장전 몽타주 커브 BoltGripCurveName (위치만)
+ *	- 목표 세 개를 가중치로 섞음
+ *	  총열 덮개		: 1 - 상체 동작 몽타주 가중치 (살아 있을 때)
+ *	  탄창을 쥐는 자리	: 재장전 몽타주 커브 MagazineGripCurveName
+ *	  노리쇠 손잡이		: 재장전 몽타주 커브 BoltGripCurveName
+ *	- 위치·회전 모두 같은 가중치 (IK 세기 = 가중치 합, 최대 1, 모두 0이면 애니메이션 그대로)
+ *	  위치 = 소켓 위치의 가중치 평균 (오른손 뼈 기준: 총은 오른손에 붙어 있어 이 값은 자세와 무관)
+ *	  회전 = 소켓 회전을 가중치로 섞은 값 x 손잡이 기준 손 회전 LeftHandGripRotation (리그 값, 세 목표 공통)
+ *	  -> 손 방향은 소켓 회전으로 정함 (소켓 Details의 Relative Rotation을 바꾸면 손이 따라 돎)
  *	- 몽타주 가중치·커브는 몽타주가 재생되는 숨은 마네킹에서 읽음 (마네킹이 먼저 계산되므로 이번 프레임 값)
  *	  몽타주 Blend In/Out 동안 커브도 함께 섞임 -> IK도 몽타주와 같은 속도로 넘어감
- *	- IK 세기 = 가중치 합 (최대 1, 모두 0이면 애니메이션 그대로), 목표 위치 = 가중치 평균
  *	- 소켓이 없는 재장전 목표는 가중치 0, 숨은 마네킹이 없으면 몽타주·커브 0 (총열 덮개만)
  */
 void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, const ATPSWeapon* Weapon)
@@ -100,28 +105,31 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 	// 무기가 없거나(에디터 미리보기 포함) 사망하면 바로 해제
 	if (!MeshComp || !Weapon || Character->IsDead())
 	{
-		LeftHandIKAlpha			= 0.f;
-		LeftHandIKRotationAlpha = 0.f;
+		LeftHandIKAlpha = 0.f;
 
 		return;
 	}
 
-	// 1. 가중치 (재장전 목표는 콘솔 TPS.LeftHandIK.Reload가 1일 때만)
+	// 1. 가중치 (재장전 목표는 콘솔 TPS.LeftHandIK.Reload가 1일 때만, 커브 값은 측정 표시용으로 항상 읽음)
 	const UTPSCharacterAnimInstance* Source = GetSourceAnimInstance();
 
 	FTransform MagazineGripTM;
 	FTransform BoltGripTM;
 
-	const bool bReloadTargets = Source && CVarLeftHandReloadIK.GetValueOnAnyThread() != 0;
+	const bool bHasMagazineGrip = Weapon->GetMagazineGripTransform(MagazineGripTM);
+	const bool bHasBoltGrip	    = Weapon->GetBoltGripTransform(BoltGripTM);
+	const bool bReloadTargets	= CVarLeftHandReloadIK.GetValueOnAnyThread() != 0;
+
+	const float MagazineGripCurve = (Source && bHasMagazineGrip) ? FMath::Clamp(Source->GetCurveValue(MagazineGripCurveName), 0.f, 1.f) : 0.f;
+	const float BoltGripCurve	  = (Source && bHasBoltGrip) ? FMath::Clamp(Source->GetCurveValue(BoltGripCurveName), 0.f, 1.f) : 0.f;
 
 	const float ActionWeight	   = Source ? FMath::Clamp(Source->GetSlotMontageGlobalWeight(ActionSlotName), 0.f, 1.f) : 0.f;
 	const float GripWeight		   = 1.f - ActionWeight;
-	const float MagazineGripWeight = (bReloadTargets && Weapon->GetMagazineGripTransform(MagazineGripTM)) ? FMath::Clamp(Source->GetCurveValue(MagazineGripCurveName), 0.f, 1.f) : 0.f;
-	const float BoltGripWeight	   = (bReloadTargets && Weapon->GetBoltGripTransform(BoltGripTM)) ? FMath::Clamp(Source->GetCurveValue(BoltGripCurveName), 0.f, 1.f) : 0.f;
+	const float MagazineGripWeight = bReloadTargets ? MagazineGripCurve : 0.f;
+	const float BoltGripWeight	   = bReloadTargets ? BoltGripCurve : 0.f;
 	const float TotalWeight		   = GripWeight + MagazineGripWeight + BoltGripWeight;
 
-	LeftHandIKAlpha			= FMath::Min(TotalWeight, 1.f);
-	LeftHandIKRotationAlpha = GripWeight;
+	LeftHandIKAlpha = FMath::Min(TotalWeight, 1.f);
 
 	// 가중치 확인용 글자 (커브가 실제로 읽히는지, 내 캐릭터만: 모든 캐릭터가 같은 줄에 쓰므로 섞이지 않게)
 	if (bDrawLeftHandIKDebug && GEngine && Character->IsLocallyControlled())
@@ -130,10 +138,63 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 			FString::Printf(TEXT("LeftHandIK  HandguardGrip=%.2f  MagazineGrip=%.2f  BoltGrip=%.2f  Alpha=%.2f"), GripWeight, MagazineGripWeight, BoltGripWeight, LeftHandIKAlpha));
 	}
 
+	const FTransform GripTM			  = Weapon->GetHandguardGripTransform();
+	const FQuat		 GripRotationQuat = LeftHandGripRotation.Quaternion();
+
+	// 2. 측정 표시 (직전 프레임 최종 자세, 내 캐릭터만, IK 세기가 0이어도 표시)
+	//	- 총열 덮개 기준 손 회전: 회전 노드가 없거나 꺼진 상태에서 ADS Idle로 서서 읽은 값을 LeftHandGripRotation에 입력
+	//	- MagazineGrip·BoltGrip: 지금 손을 그대로 재현하는 소켓 값 (부모 뼈 기준 = 소켓 Details의 Relative Location / Rotation X·Y·Z)
+	//	  콘솔 TPS.LeftHandIK.Reload 0(애니메이션 손) + TPS.Reload.Hold로 멈춘 순간에 읽어 소켓에 넣으면 1로 켰을 때 같은 손
+	if (bShowLeftHandGripCapture && GEngine && Character->IsLocallyControlled())
+	{
+		const FTransform HandTM   = MeshComp->GetSocketTransform(LeftHandBoneName);
+		const FRotator	 Captured = (GripTM.GetRotation().Inverse() * HandTM.GetRotation()).Rotator();
+
+		GEngine->AddOnScreenDebugMessage(7001, 0.f, FColor::Yellow,
+			FString::Printf(TEXT("LeftHandGripRotation  P=%.2f  Y=%.2f  R=%.2f"), Captured.Pitch, Captured.Yaw, Captured.Roll));
+
+		// 손 회전 = 소켓 회전 x LeftHandGripRotation -> 소켓 회전 = 손 회전 x LeftHandGripRotation의 역
+		const FTransform SocketTarget(HandTM.GetRotation() * GripRotationQuat.Inverse(), HandTM.GetLocation());
+
+		auto ShowSocket = [Weapon, &SocketTarget](int32 Key, FName SocketName, float Curve)
+			{
+				FTransform Relative;
+
+				if (!Weapon->GetSocketRelativeTransform(SocketName, SocketTarget, Relative)) return;
+
+				const FVector  Location = Relative.GetLocation();
+				const FRotator Rotation = Relative.Rotator();
+
+				GEngine->AddOnScreenDebugMessage(Key, 0.f, FColor::Yellow,
+					FString::Printf(TEXT("%s (curve %.2f)  Location X=%.2f Y=%.2f Z=%.2f  Rotation X=%.2f Y=%.2f Z=%.2f"),
+						*SocketName.ToString(), Curve, Location.X, Location.Y, Location.Z, Rotation.Roll, Rotation.Pitch, Rotation.Yaw));
+			};
+
+		ShowSocket(7003, Weapon->GetMagazineGripSocketName(), MagazineGripCurve);
+		ShowSocket(7004, Weapon->GetBoltGripSocketName(), BoltGripCurve);
+
+		// 손 탄창 소켓 (캐릭터 MagazineSocketName, 왼손 뼈 기준): 손 탄창이 지금 총의 탄창 자리에 정확히 겹치는 값
+		//	- 탄창을 쥐는 IK가 다 켜진 순간(MagOut·MagIn, MagazineGrip 가중치 1)에 재면 두 순간 모두 바꿔치기가 튀지 않음
+		const UTPSWeaponMagazineComponent* MagazineComp		  = Weapon->GetMagazineComponent();
+		const USkeletalMeshSocket*		   HandMagazineSocket = MeshComp->GetSocketByName(Character->GetMagazineSocketName());
+
+		FTransform GunMagazineTM;
+
+		if (MagazineComp && HandMagazineSocket && MagazineComp->GetGunMagazineTransform(GunMagazineTM))
+		{
+			const FTransform Relative = GunMagazineTM.GetRelativeTransform(MeshComp->GetSocketTransform(HandMagazineSocket->BoneName));
+			const FVector	 Location = Relative.GetLocation();
+			const FRotator	 Rotation = Relative.Rotator();
+
+			GEngine->AddOnScreenDebugMessage(7005, 0.f, FColor::Yellow,
+				FString::Printf(TEXT("%s (hand, MagazineGrip %.2f)  Location X=%.2f Y=%.2f Z=%.2f  Rotation X=%.2f Y=%.2f Z=%.2f"),
+					*Character->GetMagazineSocketName().ToString(), MagazineGripWeight, Location.X, Location.Y, Location.Z, Rotation.Roll, Rotation.Pitch, Rotation.Yaw));
+		}
+	}
+
 	if (TotalWeight <= 0.f) return;
 
-	// 2. 목표 위치: 가중치 평균 -> 오른손 뼈 기준
-	const FTransform GripTM		 = Weapon->GetHandguardGripTransform();
+	// 3. 목표 위치: 가중치 평균 -> 오른손 뼈 기준
 	const FTransform RightHandTM = MeshComp->GetSocketTransform(RightHandBoneName);
 
 	const FVector TargetLocation = (GripTM.GetLocation() * GripWeight
@@ -142,13 +203,24 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 
 	LeftHandIKLocation = RightHandTM.InverseTransformPosition(TargetLocation);
 
-	// 3. 목표 회전 (총열 덮개): 소켓 회전 x 손잡이 기준 손 회전 -> 컴포넌트 공간 (세기는 LeftHandIKRotationAlpha)
-	const FQuat GripQuat = GripTM.GetRotation();
-	const FQuat CompQuat = MeshComp->GetComponentQuat();
+	// 4. 목표 회전: 소켓 회전을 가중치로 섞음 (앞에서부터 누적 가중치 비율로 Slerp = 가중 평균) x 손잡이 기준 손 회전 -> 컴포넌트 공간
+	FQuat SocketQuat  = GripTM.GetRotation();
+	float BlendWeight = GripWeight;
 
-	LeftHandIKRotation = (CompQuat.Inverse() * GripQuat * LeftHandGripRotation.Quaternion()).Rotator();
+	auto BlendRotation = [&SocketQuat, &BlendWeight](const FQuat& Quat, float Weight)
+		{
+			if (Weight <= 0.f) return;
 
-	// 4. 확인용 표시 (직전 프레임 최종 자세)
+			BlendWeight += Weight;
+			SocketQuat  =  FQuat::Slerp(SocketQuat, Quat, Weight / BlendWeight);
+		};
+
+	BlendRotation(MagazineGripTM.GetRotation(), MagazineGripWeight);
+	BlendRotation(BoltGripTM.GetRotation(), BoltGripWeight);
+
+	LeftHandIKRotation = (MeshComp->GetComponentQuat().Inverse() * SocketQuat * GripRotationQuat).Rotator();
+
+	// 5. 확인용 표시 (직전 프레임 최종 자세)
 	if (bDrawLeftHandIKDebug)
 	{
 		const UWorld* World = GetWorld();
@@ -157,16 +229,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 		DrawDebugSphere(World, MeshComp->GetSocketLocation(LeftHandBoneName), 3.f, 8, FColor::Red);	// 실제 왼손 뼈
 
 		if (MagazineGripWeight > 0.f) DrawDebugSphere(World, MagazineGripTM.GetLocation(), 2.f, 8, FColor::Blue);	// 탄창을 쥐는 자리
-		if (BoltGripWeight > 0.f)	  DrawDebugSphere(World, BoltGripTM.GetLocation(), 2.f, 8, FColor::Cyan);	// 노리쇠 손잡이
-	}
-
-	// 5. 총열 덮개 기준 회전 측정 (회전 지정 노드가 없거나 꺼진 상태에서, ADS Idle로 서서 읽은 값을 LeftHandGripRotation에 입력)
-	if (bShowLeftHandGripCapture && GEngine)
-	{
-		const FRotator Captured = (GripQuat.Inverse() * MeshComp->GetSocketQuaternion(LeftHandBoneName)).Rotator();
-
-		GEngine->AddOnScreenDebugMessage(7001, 0.f, FColor::Yellow,
-			FString::Printf(TEXT("LeftHandGripRotation  P=%.2f  Y=%.2f  R=%.2f"), Captured.Pitch, Captured.Yaw, Captured.Roll));
+		if (BoltGripWeight > 0.f)	  DrawDebugSphere(World, BoltGripTM.GetLocation(), 2.f, 8, FColor::Cyan);		// 노리쇠 손잡이
 	}
 }
 

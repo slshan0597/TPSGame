@@ -38,11 +38,15 @@ public:
 	// 재장전 이벤트 (재장전 컴포넌트가 이벤트를 처리할 때 호출, 모든 화면, 재생마다 한 번): MagDrop = 탄창 버림
 	void HandleReloadEvent(ETPSReloadEvent Event);
 
+	// 총에 끼워진 탄창 메시 자리 (월드, 탄창 뼈 위치 + 무기 메시 방향, 뼈가 없으면 false, 리타겟 ABP의 손 탄창 소켓 측정이 사용)
+	bool GetGunMagazineTransform(FTransform& OutTransform) const;
+
 protected:
 	// 전용 서버는 화면이 없으므로 Tick 끔
 	virtual void BeginPlay() override;
 
 	// 손 탄창 메시 (탄창 단독 메시, 총의 탄창과 같은 모양, 없으면 손 탄창을 보이지 않음, 버린 탄창도 같은 메시)
+	//	- 메시 규칙: 기준점 = 총의 탄창 뼈 위치, 축 = 무기 메시 축 (총구 +Y, 위 +Z) -> 탄창 뼈 위치에 무기 방향으로 두면 총의 탄창과 겹침
 	UPROPERTY(EditDefaultsOnly, Category = "Magazine")
 	TObjectPtr<UStaticMesh> MagazineMesh;
 

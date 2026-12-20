@@ -14,6 +14,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
+#include "HAL/IConsoleManager.h"
 
 namespace
 {
@@ -23,6 +24,15 @@ namespace
 	// 시작 정보를 이보다 늦게 받은 화면 = 재장전 도중 보이기 시작한 화면·큰 렉 (초, 실제 시간, 일반 지연은 이보다 짧음)
 	constexpr float LateStartTime = 0.5f;
 }
+
+// 재장전 고정 (개발용, 콘솔: TPS.Reload.Hold MagIn = MagIn 순간에서 멈춤, None 또는 빈 값 = 끔 -> 그 자리부터 이어서 진행)
+//	- 키워드 = ETPSReloadEvent 이름 (MagOut·MagDrop·MagStow·MagGrab·MagIn·BoltPull·BoltRelease)
+//	- 멈춘 동안 게임은 계속 진행 (왼손 IK·디버그 표시가 매 프레임 다시 계산됨 -> 소켓 값을 바꾸면 바로 보임)
+static TAutoConsoleVariable<FString> CVarReloadHold(
+	TEXT("TPS.Reload.Hold"),
+	TEXT(""),
+	TEXT("Hold reload at a keyword moment (MagOut, MagDrop, MagStow, MagGrab, MagIn, BoltPull, BoltRelease). None or empty = off"),
+	ECVF_Cheat);
 
 /**
  * 시각표 읽기
@@ -319,7 +329,7 @@ void UTPSWeaponReloadComponent::StartReload()
 	}
 }
 
-// 진행 (모든 화면, 재장전 동안만): 진행 위치까지 지난 이벤트를 처리, 서버는 끝 위치에 닿으면 완료
+// 진행 (모든 화면, 재장전 동안만): 재장전 고정 확인 -> 진행 위치까지 지난 이벤트를 처리, 서버는 끝 위치에 닿으면 완료 (고정 중에는 고정 위치에 머묾)
 void UTPSWeaponReloadComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
@@ -330,6 +340,8 @@ void UTPSWeaponReloadComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 
 		return;
 	}
+
+	UpdateHold();
 
 	const float Position = GetPlayPosition();
 
@@ -479,6 +491,9 @@ void UTPSWeaponReloadComponent::UpdatePlayback()
 	{
 		SetComponentTickEnabled(false);
 
+		HoldPosition = -1.f;
+		bHeld		 = false;
+
 		if (OwnerCharacter && Montage) OwnerCharacter->StopActionMontage(Montage);
 
 		return;
@@ -490,6 +505,9 @@ void UTPSWeaponReloadComponent::UpdatePlayback()
 
 	PlayedStartTime = ReloadPlay.ServerStartTime;
 	PlayedReloadId  = ReloadPlay.ReloadId;
+	HoldPosition	= -1.f;
+	HoldDelay		= 0.f;
+	bHeld			= false;
 
 	Timeline.Read(Montage);
 
@@ -528,9 +546,72 @@ float UTPSWeaponReloadComponent::GetServerTime() const
 	return GameState ? static_cast<float>(GameState->GetServerWorldTimeSeconds()) : static_cast<float>(GetWorld()->GetTimeSeconds());
 }
 
+/**
+ * 진행 위치 (재장전 고정 중이면 고정 위치 -> 이벤트·노리쇠·탄창 표시·완료가 모두 그 순간에 머묾)
+ *	- 고정 중: 고정 위치 값 그대로 (멈춘 시간을 빼는 계산은 실수 오차로 키워드 시각의 바로 앞·뒤를 오가므로 쓰지 않음 -> 표시가 깜빡이지 않음)
+ *	- 고정 위치에 닿기 전: 고정 위치를 넘지 않게 (이번 프레임 UpdateHold 전에 읽는 쪽도 같은 순간)
+ *	- 고정 위치는 UpdateHold가 Tick에서 정한 값만 읽음 (한 프레임에 여러 번 읽혀도 콘솔 값을 다시 해석하지 않음)
+ */
 float UTPSWeaponReloadComponent::GetPlayPosition() const
 {
-	return ReloadPlay.StartPosition + FMath::Max(GetServerTime() - ReloadPlay.ServerStartTime, 0.f) * ReloadPlay.PlayRate;
+	const float Position = GetElapsedPosition();
+
+	if (HoldPosition < 0.f) return Position;
+
+	return bHeld ? HoldPosition : FMath::Min(Position, HoldPosition);
+}
+
+float UTPSWeaponReloadComponent::GetElapsedPosition() const
+{
+	return ReloadPlay.StartPosition + FMath::Max(GetServerTime() - ReloadPlay.ServerStartTime - HoldDelay, 0.f) * ReloadPlay.PlayRate;
+}
+
+/**
+ * 콘솔 TPS.Reload.Hold의 고정 위치 (UpdateHold에서만 호출)
+ *	- 재장전 중 + 키워드가 이 몽타주의 시각표에 있음 (같은 키워드가 여러 개면 처음 것) -> 그 시각
+ *	- 이미 지난 키워드는 고정하지 않음 (도중에 켜도 되돌아가지 않고, 풀린 뒤 같은 키워드로 다시 멈추지 않음), 고정 중이면 그대로
+ */
+float UTPSWeaponReloadComponent::FindHoldPosition() const
+{
+	const FString Keyword = CVarReloadHold.GetValueOnGameThread();
+
+	if (!bReloading || Keyword.IsEmpty()) return -1.f;
+
+	const int64 Value = StaticEnum<ETPSReloadEvent>()->GetValueByNameString(Keyword);
+
+	if (Value == INDEX_NONE || static_cast<ETPSReloadEvent>(Value) == ETPSReloadEvent::None) return -1.f;
+
+	const ETPSReloadEvent HoldEvent = static_cast<ETPSReloadEvent>(Value);
+	const int32			  Index		= Timeline.Events.IndexOfByPredicate([HoldEvent](const FTPSReloadTimelineEvent& Item) { return Item.Event == HoldEvent; });
+
+	if (Index == INDEX_NONE || (!bHeld && Index <= ProcessedEvent)) return -1.f;
+
+	return Timeline.Events[Index].Time;
+}
+
+/**
+ * 재장전 고정 갱신 (Tick에서 이벤트 처리 전)
+ *	- 고정 위치를 이번 Tick에 한 번 정함 (HoldPosition)
+ *	- 고정 위치에 닿으면: 넘은 만큼을 멈춘 시간에 더함 -> 진행 위치가 고정 위치에 머묾, 처음 닿은 순간 몽타주를 그 위치에 맞추고 멈춤
+ *	- 풀리면(콘솔 None, 다른 키워드): 멈춘 시간이 쌓여 있으므로 고정 위치부터 이어짐, 몽타주도 그 자리부터 이어서 재생
+ */
+void UTPSWeaponReloadComponent::UpdateHold()
+{
+	HoldPosition = FindHoldPosition();
+
+	const float Elapsed = GetElapsedPosition();
+	const bool  bHold   = HoldPosition >= 0.f && Elapsed >= HoldPosition && ReloadPlay.PlayRate > 0.f;
+
+	if (bHold) HoldDelay += (Elapsed - HoldPosition) / ReloadPlay.PlayRate;
+
+	if (bHold == bHeld) return;
+
+	bHeld = bHold;
+
+	ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
+	UAnimMontage*	   Montage		  = GetReloadMontage(ReloadPlay.bTactical);
+
+	if (OwnerCharacter && Montage) OwnerCharacter->SetActionMontagePaused(Montage, bHeld, GetPlayPosition());
 }
 
 void UTPSWeaponReloadComponent::LogReload(const TCHAR* What) const

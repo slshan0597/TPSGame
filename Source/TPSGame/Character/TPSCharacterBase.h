@@ -115,11 +115,13 @@ public:
 
 	/**
 	 * 상체 동작 몽타주 (재장전 등, 마네킹 ABP를 쓰는 메시에서 재생, 모든 화면)
-	 *	- PlayActionMontage	: PlayRate 속도로 StartPosition(몽타주 시간 초)부터 재생 (재생 위치 = 동작 진행 시간)
-	 *	- StopActionMontage	: 그 몽타주를 몽타주의 Blend Out 시간으로 정지
+	 *	- PlayActionMontage		: PlayRate 속도로 StartPosition(몽타주 시간 초)부터 재생 (재생 위치 = 동작 진행 시간)
+	 *	- StopActionMontage		: 그 몽타주를 몽타주의 Blend Out 시간으로 정지
+	 *	- SetActionMontagePaused: 그 몽타주를 Position에 맞추고 멈추거나(bPaused) 이어서 재생 (재장전 고정, 재생 속도는 건드리지 않음)
 	 */
 	void PlayActionMontage(UAnimMontage* Montage, float PlayRate, float StartPosition);
 	void StopActionMontage(UAnimMontage* Montage);
+	void SetActionMontagePaused(UAnimMontage* Montage, bool bPaused, float Position);
 
 	// 캐릭터 보이스 (무기의 재장전 컴포넌트가 재장전 보이스에 사용)
 	UTPSCharacterVoiceComponent* GetVoiceComponent() const { return VoiceComponent; }

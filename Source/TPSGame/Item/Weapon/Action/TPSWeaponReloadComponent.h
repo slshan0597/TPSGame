@@ -122,6 +122,9 @@ public:
 	//	- 재장전 중 + 진행 위치가 BoltRelease 이상 + 새 탄창에 탄 있음 (BoltRelease가 없으면 false, 취소되면 재장전 아님 = false)
 	bool IsBoltFeeding() const;
 
+	// 재장전 고정 중인지 (개발용 콘솔 TPS.Reload.Hold, 무기 애님 인스턴스가 노리쇠도 그 자리에 멈춤)
+	bool IsHeld() const { return bHeld; }
+
 protected:
 	/**
 	 * 재장전 시간 (초, 0 = 몽타주 길이 그대로)
@@ -141,9 +144,19 @@ private:
 	// 재장전 몽타주 (무기의 애님 세트, 없으면 nullptr)
 	UAnimMontage* GetReloadMontage(bool bTactical) const;
 
-	// 서버 시각 (게임 스테이트의 서버 시계, 없으면 월드 시각) / 진행 위치 (몽타주 시간 초, 시작 정보로 계산)
+	// 서버 시각 (게임 스테이트의 서버 시계, 없으면 월드 시각) / 진행 위치 (몽타주 시간 초, 시작 정보로 계산, 재장전 고정 중이면 고정 위치)
 	float GetServerTime()	const;
 	float GetPlayPosition() const;
+
+	/**
+	 * 재장전 고정 (개발용, 콘솔 TPS.Reload.Hold <키워드>: 그 키워드 순간에 재장전을 멈춘 채 게임은 계속 진행 -> 왼손 소켓 조정)
+	 *	- GetElapsedPosition	: 고정을 적용하기 전 진행 위치 (시작 위치 + (서버 시작 뒤 지난 시간 - 고정으로 멈춘 시간) x 속도)
+	 *	- FindHoldPosition		: 콘솔 키워드의 고정 위치 (시각표 시각, 꺼짐·키워드 없음·이미 지난 키워드면 음수, 콘솔 값을 읽으므로 UpdateHold에서만)
+	 *	- UpdateHold			: 매 Tick 고정 위치를 한 번 정해 두고(HoldPosition), 닿으면 넘은 만큼을 멈춘 시간에 쌓아 붙잡고 몽타주를 멈춤, 풀리면 그 자리부터 원래 속도로
+	 */
+	float GetElapsedPosition() const;
+	float FindHoldPosition()   const;
+	void  UpdateHold();
 
 	/**
 	 * 이벤트 처리 (시각표 순서대로, ProcessedEvent 다음부터)
@@ -190,4 +203,12 @@ private:
 	float			   PlayedStartTime = -1.f;
 	uint8			   PlayedReloadId  = 0;
 	float			   EndTime		   = 0.f;
+
+	// 재장전 고정 (이 화면, 재장전 시작·끝에서 초기화)
+	//	- HoldPosition	: 고정할 진행 위치 (UpdateHold가 매 Tick 정함, 음수 = 없음 -> 진행 위치를 읽는 쪽은 콘솔 값을 읽지 않음)
+	//	- HoldDelay		: 고정으로 멈춘 시간 (실제 시간 초, 진행 위치 계산에서 뺌)
+	//	- bHeld			: 지금 고정 중인지
+	float HoldPosition = -1.f;
+	float HoldDelay    = 0.f;
+	bool  bHeld		   = false;
 };

@@ -101,13 +101,17 @@ void UTPSWeaponAnimInstance::UpdateBolt(float DeltaSeconds)
 		}
 	}
 
-	// 재장전 (후퇴 -> 대기 -> 전진)
+	// 재장전 (후퇴 -> 대기 -> 전진, 재장전 고정 중에는 그 자리에 멈춤: 노리쇠 손잡이 소켓이 멈춘 손동작과 같은 장면에 있게)
 	const UTPSWeaponReloadComponent* Reload = Weapon->GetReloadComponent();
 
 	float Span			= 0.f;
 	float TimeToRelease = 0.f;
 
-	if (Reload && Reload->GetBoltHold(Span, TimeToRelease))
+	if (Reload && Reload->IsHeld())
+	{
+		// 그대로
+	}
+	else if (Reload && Reload->GetBoltHold(Span, TimeToRelease))
 	{
 		const float PullDuration = FMath::Max(Span * ReloadBoltPullRatio, KINDA_SMALL_NUMBER);
 		const float PullRate	 = FMath::Max(1.f / PullDuration, (1.f - ReloadBoltAlpha) / FMath::Max(TimeToRelease, KINDA_SMALL_NUMBER));

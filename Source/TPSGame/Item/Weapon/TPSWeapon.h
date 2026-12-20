@@ -143,6 +143,13 @@ public:
 	bool GetMagazineGripTransform(FTransform& OutTransform) const;
 	bool GetBoltGripTransform(FTransform& OutTransform)		const;
 
+	// 재장전 손 위치 소켓 이름 (리타겟 ABP의 측정 표시가 소켓 값을 계산할 때)
+	FName GetMagazineGripSocketName() const { return MagazineGripSocketName; }
+	FName GetBoltGripSocketName()	  const { return BoltGripSocketName; }
+
+	// 월드 위치·회전을 그 소켓의 부모 뼈 기준 값으로 바꿈 (= 스켈레톤 에디터 소켓 Details의 Relative Location·Rotation, 왼손 측정 표시용, 소켓이 없으면 false)
+	bool GetSocketRelativeTransform(FName SocketName, const FTransform& WorldTransform, FTransform& OutRelative) const;
+
 	// 장착 / 떨어뜨림 (서버 전용)
 	//	- OnEquipped	: 사격 모드가 안전이면 기본 모드로 (등에 맸다가 다시 들면 고른 모드 유지)
 	//	- OnDropped		: 바닥에 떨어뜨리면 안전으로 (줍기 단계에서 호출)

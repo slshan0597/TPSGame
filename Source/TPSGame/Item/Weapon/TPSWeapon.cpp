@@ -20,6 +20,7 @@
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Item/Weapon/TPSWeaponMagazineComponent.h"
 #include "Item/Weapon/TPSWeaponChamberComponent.h"
+#include "Engine/SkeletalMeshSocket.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -859,6 +860,22 @@ bool ATPSWeapon::GetBoltGripTransform(FTransform& OutTransform) const
 	if (!Mesh->DoesSocketExist(BoltGripSocketName)) return false;
 
 	OutTransform = Mesh->GetSocketTransform(BoltGripSocketName);
+
+	return true;
+}
+
+/**
+ * 월드 위치·회전 -> 그 소켓의 부모 뼈 기준 값 (왼손 측정 표시용)
+ *	- 소켓의 부모 뼈를 찾아 그 뼈의 월드 변환 기준으로 바꿈 = 소켓 Details에 넣으면 소켓이 WorldTransform에 오는 값
+ *	- 'GetSocketTransform(뼈 이름)': 소켓이 아닌 뼈 이름도 받아 그 뼈의 월드 변환을 줌
+ */
+bool ATPSWeapon::GetSocketRelativeTransform(FName SocketName, const FTransform& WorldTransform, FTransform& OutRelative) const
+{
+	const USkeletalMeshSocket* Socket = Mesh->GetSocketByName(SocketName);
+
+	if (!Socket) return false;
+
+	OutRelative = WorldTransform.GetRelativeTransform(Mesh->GetSocketTransform(Socket->BoneName));
 
 	return true;
 }
