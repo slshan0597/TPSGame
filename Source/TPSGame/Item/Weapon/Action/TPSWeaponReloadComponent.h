@@ -59,11 +59,11 @@ struct FTPSReloadPlay
  *	- 요청	: 조작 주체(로컬 플레이어 / 서버 AI)가 RequestReload -> 사격 취소 + 캐릭터의 ServerReloadWeapon -> 서버에서 StartReload
  *	- 진행	: 진행 위치(몽타주 위치) = 시작 위치 + 서버 시작 뒤 지난 시간 x 속도, 재장전 동안 모든 화면이 Tick
  *			  재장전 이벤트를 지날 때 한 번씩: 서버는 총 상태 변경(MagOut 분리, MagIn 결합, BoltRelease 약실 장전), 모든 화면은 소리·보이스
- *	- 취소	: 캐릭터의 InterruptAction (공중·사망), 멈춘 위치까지의 이벤트를 처리하고 그 위치를 저장 (총 상태는 그 순간 그대로)
- *	- 재개	: 저장 위치가 있으면 같은 몽타주를 그 위치부터 (그 위치까지의 이벤트는 처리된 것으로 봄), 없으면 처음부터
+ *	- 취소	: 캐릭터의 InterruptAction (공중·사망), 멈춘 위치까지의 이벤트를 처리하고 그 위치를 저장 (총 상태는 그 순간 그대로, 재개될 때까지 조준·사격 불가)
+ *	- 재개	: 저장 위치가 있으면 같은 몽타주를 그 위치부터 (그 위치까지의 이벤트는 처리된 것으로 봄, 착지하면 캐릭터의 ResumeAction이 서버에서 바로), 없으면 처음부터
  *			  (처음 시작: 약실에 탄이 있으면 전술, 없으면 빈 탄창 + 시작 보이스)
  *	- 완료	: 몽타주 끝 (시각표에 없는 상태 키워드의 변경도 이때)
- *	- 저장 위치를 지움: 시작·재개 (다시 끊기면 새로 저장), 완료, 재장전 밖에서 총 상태 변경 (사격, 추후 줍기)
+ *	- 저장 위치를 지움: 시작·재개 (다시 끊기면 새로 저장), 완료 (추후 줍기로 총 상태가 바뀔 때도)
  *	- 설정	: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(ReloadComponent)를 선택해 지정, 몽타주는 애님 세트, 키워드는 ETPSReloadEvent
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
@@ -86,13 +86,11 @@ public:
 
 	/**
 	 * 서버 처리
-	 *	- StartReload			: 재장전 시작·재개 (캐릭터의 ServerReloadWeapon이 호출)
-	 *	- CancelReload			: 재장전 취소 (캐릭터의 InterruptAction이 호출)
-	 *	- ClearSavedPosition	: 끊긴 재장전을 버림 (재장전 밖에서 총 상태가 바뀔 때: 무기가 발을 받아들임, 추후 줍기)
+	 *	- StartReload	: 재장전 시작·재개 (캐릭터의 ServerReloadWeapon이 호출, 끊긴 재장전은 캐릭터의 ResumeAction이 호출)
+	 *	- CancelReload	: 재장전 취소 (캐릭터의 InterruptAction이 호출, 멈춘 위치를 저장 -> 재개될 때까지 끊긴 재장전)
 	 */
 	void StartReload();
 	void CancelReload();
-	void ClearSavedPosition();
 
 	/**
 	 * 상태
@@ -102,10 +100,11 @@ public:
 	 *		- 탄창 없음					: 가능 (예비 탄약이 없으면 빈 탄창이라도 결합)
 	 *		- 탄창에 탄 있음 + 약실 빔	: 가능 (빈 탄창 재장전 처음부터)
 	 *		- 그 외						: 탄창이 가득 차지 않았고 예비 탄약이 있을 때
-	 *	- WantsAutoReload	: 자동으로 재장전할지 (CanReload + 끊긴 재장전 있음 또는 쏠 탄 없음, 플레이어 캐릭터가 사용)
-	 *	- GetBoltHold		: 노리쇠가 뒤에 있어야 하는지 (재장전 중 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만, 둘 중 하나라도 없으면 false)
-	 *						  true면 OutSpan = BoltPull ~ BoltRelease 길이, OutTimeToRelease = BoltRelease까지 남은 시간 (실제 시간 초, 재장전 속도 반영)
-	 *						  무기 애님 인스턴스가 매 프레임 읽어 노리쇠를 후퇴·대기·전진 (모든 화면)
+	 *	- HasInterruptedReload	: 끊긴 재장전이 남아 있는지 (서버·본인 화면, 캐릭터가 재개될 때까지 조준·사격을 막음)
+	 *	- WantsAutoReload		: 자동으로 재장전할지 (CanReload + 끊긴 재장전 없음 + 쏠 탄 없음, 플레이어 캐릭터가 사용, 끊긴 재장전은 서버가 착지할 때 재개)
+	 *	- GetBoltHold			: 노리쇠가 뒤에 있어야 하는지 (재장전 중 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만, 둘 중 하나라도 없으면 false)
+	 *							true면 OutSpan = BoltPull ~ BoltRelease 길이, OutTimeToRelease = BoltRelease까지 남은 시간 (실제 시간 초, 재장전 속도 반영)
+	 *							무기 애님 인스턴스가 매 프레임 읽어 노리쇠를 후퇴·대기·전진 (모든 화면)
 	 *	- GetMagazineDisplay: 탄창을 총에 보일지 + 손 탄창의 탄 수 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음, OutHandAmmo = INDEX_NONE이면 손에 없음)
 	 *						  재장전 아님: 총 = 탄창 장착 상태, 손 = 없음
 	 *						  재장전 중 : 진행 위치까지 지난 키워드를 순서대로 적용 (하나도 안 지났으면 총 상태 그대로)
@@ -113,6 +112,7 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Reload") bool IsReloading() const { return bReloading; }
 
+	bool HasInterruptedReload()									 const { return SavedPosition >= 0.f; }
 	bool CanReload()										     const;
 	bool WantsAutoReload()									     const;
 	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease)    const;
@@ -189,7 +189,7 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Reloading)  bool			 bReloading = false;
 	UPROPERTY(ReplicatedUsing = OnRep_ReloadPlay) FTPSReloadPlay ReloadPlay;
 
-	// 끊긴 재장전의 멈춘 위치 (몽타주 시간 초, 서버가 취소할 때 저장, 본인에게 복제 -> 재장전 가능·자동 재개 판단, 음수 = 없음)
+	// 끊긴 재장전의 멈춘 위치 (몽타주 시간 초, 서버가 취소할 때 저장, 본인에게 복제 -> 재장전 가능·끊긴 재장전 판단(조준·사격 막음), 음수 = 없음)
 	UPROPERTY(Replicated) float SavedPosition = -1.f;
 
 	// 이 화면의 진행 (복제 안 함)

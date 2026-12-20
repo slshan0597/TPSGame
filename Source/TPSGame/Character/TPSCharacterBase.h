@@ -77,6 +77,9 @@ public:
 	// 현재 상체 동작 (무기 상태에서 계산)
 	UFUNCTION(BlueprintPure, Category = "Combat") ETPSActionState GetActionState() const;
 
+	// 끊긴 상체 동작이 남아 있는지 (현재: 공중에서 취소된 재장전, 재개될 때까지 조준·사격 불가)
+	bool HasInterruptedAction() const;
+
 	// 현재 이동 상태 (자식 클래스에서 상태를 덧붙임)
 	UFUNCTION(BlueprintPure, Category = "Movement")
 	virtual ETPSMoveState GetMoveState() const;
@@ -152,7 +155,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-	// 이동 모드가 바뀔 때 엔진이 호출 (공중에 뜨면 진행 중인 동작 중단)
+	// 이동 모드가 바뀔 때 엔진이 호출 (공중에 뜨면 진행 중인 동작 중단, 착지 등이면 끊긴 동작 재개)
 	virtual void OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode = 0) override;
 
 	// 점프가 실제로 시작될 때 엔진이 호출 (보이스·몸 움직임에 알림)
@@ -170,6 +173,9 @@ protected:
 
 	// 진행 중인 상체 동작 중단 (서버 전용, 현재: 재장전 취소/추후: 무기 교체에서도 사용)
 	void InterruptAction();
+
+	// 끊긴 상체 동작 재개 (서버 전용, 착지 등 동작을 다시 시작할 수 있게 되는 순간, 현재: 끊긴 재장전)
+	void ResumeAction();
 
 	// 체력 컴포넌트의 OnDeath에 연결, 서버와 모든 클라이언트에서 호출됨
 	UFUNCTION()
@@ -242,7 +248,7 @@ protected:
 	// 현재 상태의 규칙
 	const FTPSActionRules& GetCurrentRules() const;
 
-	// 조준 단계에서 쓸 수 있는 공통 조건 (살아 있음 + 무장 + 동작 없음)
+	// 조준 단계에서 쓸 수 있는 공통 조건 (살아 있음 + 무장 + 동작 없음 + 끊긴 동작 없음)
 	bool IsUpperBodyFree() const;
 
 	// 무기 준비 시간 갱신 (조작 주체의 Tick에서 호출)

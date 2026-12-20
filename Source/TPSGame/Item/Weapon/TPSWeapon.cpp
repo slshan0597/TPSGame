@@ -733,13 +733,12 @@ void ATPSWeapon::HandleShot(const FVector& ShotOrigin, const FVector& ShotDirect
 		}
 	}
 
-	// 통과 (약실 탄 소비 -> 탄창에서 다음 탄 장전, 끊긴 재장전이 있으면 버림: 재장전 대신 사격을 고름)
+	// 통과 (약실 탄 소비 -> 탄창에서 다음 탄 장전)
 	LastServerShotIndex = ShotIndex;
 	LastServerFireTime  = FMath::Max(LastServerFireTime, FireTime);
 	ServerFireBudget	= FireBudget - 1.f;
 
 	AmmoComponent->ConsumeChamberedRound();
-	ReloadComponent->ClearSavedPosition();
 
 	// 정밀도만큼 흩뜨린 방향으로 판정용 총알 발사, 다른 화면에 화면용 총알·소리 요청 (같은 방향)
 	const FVector FinalDirection = ApplyDispersion(BulletDirection, ShotIndex);

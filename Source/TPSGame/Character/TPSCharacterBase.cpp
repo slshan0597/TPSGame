@@ -417,11 +417,17 @@ ETPSActionState ATPSCharacterBase::GetActionState() const
 	return ETPSActionState::None;
 }
 
-bool ATPSCharacterBase::IsUpperBodyFree() const
+// 끊긴 재장전: 서버가 취소할 때 저장한 멈춘 위치 (서버·본인 화면만 앎, 다른 화면에는 복제하지 않음)
+bool ATPSCharacterBase::HasInterruptedAction() const
 {
-	return !IsDead() && IsArmed() && GetActionState() == ETPSActionState::None;
+	return CurrentWeapon && CurrentWeapon->GetReloadComponent()->HasInterruptedReload();
 }
 
+// 조준·사격 공통 조건: 살아 있음 + 무장 + 상체 동작 없음 + 끊긴 동작 없음 (끊긴 재장전은 재개되어 끝날 때까지 상체가 그 동작 중)
+bool ATPSCharacterBase::IsUpperBodyFree() const
+{
+	return !IsDead() && IsArmed() && GetActionState() == ETPSActionState::None && !HasInterruptedAction();
+}
 
 bool ATPSCharacterBase::CanStartActionNow() const
 {
@@ -430,14 +436,19 @@ bool ATPSCharacterBase::CanStartActionNow() const
 
 /**
  * 이동 모드 변경 (엔진이 호출)
- *	- 공중에 뜨는 순간(점프/낙하) 진행 중인 상체 동작을 중단
+ *	- 공중에 뜨는 순간(점프/낙하): 진행 중인 상체 동작을 중단
+ *	- 그 외(착지 등): 끊긴 상체 동작을 멈춘 위치부터 재개 (사격 키 상태와 무관, 사격은 재개된 동작이 끝난 뒤)
  *	- 재장전 상태는 서버가 관리하므로 서버에서만 처리, 결과는 복제됨
+ *	  (클라이언트 요청 없이 서버가 바로 재개 -> 착지 판정이 화면마다 조금 어긋나도 요청이 거절되지 않음, AI도 같음)
  */
 void ATPSCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, uint8 PreviousCustomMode)
 {
 	Super::OnMovementModeChanged(PrevMovementMode, PreviousCustomMode);
 
-	if (HasAuthority() && GetCharacterMovement()->IsFalling()) InterruptAction();
+	if (!HasAuthority()) return;
+
+	if (GetCharacterMovement()->IsFalling()) InterruptAction();
+	else									 ResumeAction();
 }
 
 /**
@@ -507,6 +518,16 @@ void ATPSCharacterBase::OnFireStanceEnded()
 void ATPSCharacterBase::InterruptAction()
 {
 	if (CurrentWeapon) CurrentWeapon->GetReloadComponent()->CancelReload();
+}
+
+/**
+ * 끊긴 상체 동작 재개 (서버 전용, 착지 등)
+ *	- 현재	: 끊긴 재장전이 있으면 멈춘 위치부터 재개 (재장전 컴포넌트의 StartReload가 동작 시작 가능 여부를 다시 확인, 사망이면 무시)
+ *	- 추후	: 무기 교체 등으로 끊긴 경우는 그 기능에서 다시 검토
+ */
+void ATPSCharacterBase::ResumeAction()
+{
+	if (CurrentWeapon && HasInterruptedAction()) CurrentWeapon->GetReloadComponent()->StartReload();
 }
 
 /**

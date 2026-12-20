@@ -7,6 +7,7 @@
 #include "Character/TPSCharacterBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshSocket.h"
 #include "Engine/StaticMeshActor.h"
@@ -18,16 +19,56 @@ UTPSWeaponMagazineComponent::UTPSWeaponMagazineComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 }
 
+// 전용 서버는 화면이 없으므로 Tick 끔·총 탄창 메시를 만들지 않음
 void UTPSWeaponMagazineComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (GetNetMode() == NM_DedicatedServer) SetComponentTickEnabled(false);
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		SetComponentTickEnabled(false);
+
+		return;
+	}
+
+	CreateGunMagazine();
 }
 
 ATPSWeapon* UTPSWeaponMagazineComponent::GetWeapon() const
 {
 	return Cast<ATPSWeapon>(GetOwner());
+}
+
+/**
+ * 총의 탄창 만들기 (시작할 때 한 번)
+ *	- 탄창 메시를 무기 메시의 탄창 뼈에 붙임 (뼈를 따라 움직임, 무기 소유 -> 무기와 함께 사라짐, 충돌·데칼 없음)
+ *	- 자리: 탄창 메시 규칙 (기준점 = 탄창 뼈 위치, 축 = 무기 메시 축)
+ *	  -> 뼈 기준 위치 0, 회전 = 탄창 뼈의 메시 기준 회전(기본 자세)의 역 ('GetComposedRefPoseMatrix': 기본 자세에서 그 뼈의 메시 기준 변환)
+ *	- 'SetupAttachment' 후 'RegisterComponent': 등록되는 순간부터 붙을 자리에 있음 (등록한 뒤에 붙이면 첫 프레임에 다른 자리에서 옮겨진 것으로 기록돼 모션 블러가 생김)
+ *	- 무기 메시의 원래 탄창 모양은 여기서 한 번만 숨기고 다시 건드리지 않음 (재장전 중 뼈 숨기기·다시 보이기는 그 프레임에 모션 블러가 크게 생김)
+ *	- 탄창 메시·탄창 뼈가 없으면 만들지 않음 -> 무기 메시의 탄창이 항상 보임 (재장전 중에도)
+ */
+void UTPSWeaponMagazineComponent::CreateGunMagazine()
+{
+	const ATPSWeapon*		Weapon	   = GetWeapon();
+	USkeletalMeshComponent* WeaponMesh = Weapon ? Weapon->GetMesh() : nullptr;
+	const USkeletalMesh*	MeshAsset  = WeaponMesh ? WeaponMesh->GetSkeletalMeshAsset() : nullptr;
+
+	if (!MagazineMesh || !MeshAsset || WeaponMesh->GetBoneIndex(MagazineBoneName) == INDEX_NONE) return;
+
+	const FQuat BoneRotation = MeshAsset->GetComposedRefPoseMatrix(MagazineBoneName).ToQuat();
+
+	GunMagazine = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("GunMagazine"));
+
+	GunMagazine->SetStaticMesh(MagazineMesh);
+	GunMagazine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	GunMagazine->SetGenerateOverlapEvents(false);
+	GunMagazine->SetReceivesDecals(false);
+	GunMagazine->SetupAttachment(WeaponMesh, MagazineBoneName);
+	GunMagazine->SetRelativeRotation(BoneRotation.Inverse());
+	GunMagazine->RegisterComponent();
+
+	WeaponMesh->HideBoneByName(MagazineBoneName, PBO_None);
 }
 
 /**
@@ -66,45 +107,26 @@ void UTPSWeaponMagazineComponent::HandleReloadEvent(ETPSReloadEvent Event)
 	if (Event == ETPSReloadEvent::MagDrop) DropMagazine();
 }
 
-/**
- * 총에 끼워진 탄창 메시 자리 (탄창 메시 규칙: 기준점 = 탄창 뼈 위치, 축 = 무기 메시 축)
- *	- 위치 = 탄창 뼈 위치, 방향 = 무기 메시 방향 (뼈의 방향은 무기 리그의 Root 회전이 섞여 메시 축과 다르므로 쓰지 않음)
- */
+// 총에 끼워진 탄창 메시 자리 (총 탄창 메시의 월드 자리 = 탄창 뼈 위치 + 무기 메시 방향, 총 탄창 메시가 없으면 false)
 bool UTPSWeaponMagazineComponent::GetGunMagazineTransform(FTransform& OutTransform) const
 {
-	const ATPSWeapon*			  Weapon	 = GetWeapon();
-	const USkeletalMeshComponent* WeaponMesh = Weapon ? Weapon->GetMesh() : nullptr;
+	if (!GunMagazine) return false;
 
-	if (!WeaponMesh || WeaponMesh->GetBoneIndex(MagazineBoneName) == INDEX_NONE) return false;
-
-	OutTransform = FTransform(WeaponMesh->GetComponentQuat(), WeaponMesh->GetSocketLocation(MagazineBoneName));
+	OutTransform = GunMagazine->GetComponentTransform();
 
 	return true;
 }
 
-/**
- * 총의 탄창 (무기 메시의 탄창 뼈)
- *	- 'HideBoneByName'	: 그 뼈(와 자식 뼈)에 붙은 정점을 화면에서 접음 (뼈·소켓 위치는 그대로, LOD가 바뀌어도 유지)
- *	- 'PBO_None'		: 뼈에 붙은 물리 바디는 건드리지 않음 (무기 메시는 충돌 없음)
- */
+// 총의 탄창 (총 탄창 메시를 보이거나 숨김, 같은 값이면 엔진이 아무것도 하지 않음, 총 탄창 메시가 없으면 무기 메시의 탄창이 항상 보임)
 void UTPSWeaponMagazineComponent::SetGunMagazineVisible(bool bVisible)
 {
-	if (bVisible == bGunMagazineVisible) return;
-
-	const ATPSWeapon*		Weapon	   = GetWeapon();
-	USkeletalMeshComponent* WeaponMesh = Weapon ? Weapon->GetMesh() : nullptr;
-
-	if (!WeaponMesh || WeaponMesh->GetBoneIndex(MagazineBoneName) == INDEX_NONE) return;
-
-	bGunMagazineVisible = bVisible;
-
-	if (bVisible) WeaponMesh->UnHideBoneByName(MagazineBoneName);
-	else		  WeaponMesh->HideBoneByName(MagazineBoneName, PBO_None);
+	if (GunMagazine) GunMagazine->SetVisibility(bVisible);
 }
 
 /**
  * 손의 탄창 (캐릭터 메시의 손 탄창 소켓에 붙인 탄창 메시)
  *	- 처음 보일 때 생성: 무기가 소유 (무기가 사라지면 함께), 충돌·데칼 없음, 맨 위 탄도 함께 (탄창에 붙음)
+ *	  붙일 곳(손 소켓)을 먼저 정하고 등록 -> 처음부터 손에 있음 (등록한 뒤 붙이면 첫 프레임에 다른 자리에서 옮겨진 것으로 기록돼 모션 블러가 생김)
  *	- 보일 때마다 지금 주인 캐릭터 메시의 소켓에 붙어 있는지 확인 ('SnapToTargetNotIncludingScale': 소켓 위치·회전에 맞춤)
  *	- 탄창 메시·주인 캐릭터·소켓 중 하나라도 없으면 보이지 않음
  */
@@ -137,6 +159,7 @@ void UTPSWeaponMagazineComponent::SetHandMagazineVisible(bool bVisible)
 		HandMagazine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		HandMagazine->SetGenerateOverlapEvents(false);
 		HandMagazine->SetReceivesDecals(false);
+		HandMagazine->SetupAttachment(HandMesh, SocketName);
 		HandMagazine->RegisterComponent();
 
 		CreateRounds(GetOwner(), HandMagazine, HandRounds);
@@ -154,6 +177,7 @@ void UTPSWeaponMagazineComponent::SetHandMagazineVisible(bool bVisible)
  * 맨 위 탄 만들기 (MaxVisibleRounds개)
  *	- 탄 메시: 무기가 장전하는 탄약 조각의 RoundMesh (없으면 만들지 않음 -> 맨 위 탄 없음)
  *	- 탄창(Magazine) 자체에 붙임 (자리는 ShowRounds가 탄 수에 따라 소켓 기준으로 정함: 같은 탄이 홀짝에 따라 좌우를 오가므로 소켓에 고정하지 않음)
+ *	  붙일 곳을 먼저 정하고 등록 (손 탄창과 같은 이유)
  *	- Owner 소유 (손 탄창 = 무기, 버린 탄창 = 버린 액터 -> 함께 사라짐), 충돌·데칼 없음, 처음엔 숨김
  */
 void UTPSWeaponMagazineComponent::CreateRounds(AActor* Owner, UStaticMeshComponent* Magazine, TArray<TObjectPtr<UStaticMeshComponent>>& OutRounds) const
@@ -174,8 +198,8 @@ void UTPSWeaponMagazineComponent::CreateRounds(AActor* Owner, UStaticMeshCompone
 		Round->SetGenerateOverlapEvents(false);
 		Round->SetReceivesDecals(false);
 		Round->SetVisibility(false);
+		Round->SetupAttachment(Magazine);
 		Round->RegisterComponent();
-		Round->AttachToComponent(Magazine, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 
 		OutRounds.Add(Round);
 	}

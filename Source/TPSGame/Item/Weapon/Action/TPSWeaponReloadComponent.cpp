@@ -94,7 +94,7 @@ void UTPSWeaponReloadComponent::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 
 	DOREPLIFETIME(UTPSWeaponReloadComponent, bReloading);								// 재장전 중은 모두에게 (캐릭터의 상체 동작 상태)
 	DOREPLIFETIME(UTPSWeaponReloadComponent, ReloadPlay);								// 시작 정보도 모두에게 (몽타주·소리)
-	DOREPLIFETIME_CONDITION(UTPSWeaponReloadComponent, SavedPosition, COND_OwnerOnly);	// 끊긴 재장전은 본인에게만 (재장전 가능·자동 재개 판단)
+	DOREPLIFETIME_CONDITION(UTPSWeaponReloadComponent, SavedPosition, COND_OwnerOnly);	// 끊긴 재장전은 본인에게만 (재장전 가능·끊긴 재장전 판단: 재개될 때까지 조준·사격 막음)
 }
 
 ATPSWeapon* UTPSWeaponReloadComponent::GetWeapon() const
@@ -132,12 +132,12 @@ bool UTPSWeaponReloadComponent::CanReload() const
 	return Ammo->GetMagazineAmmo() < Ammo->GetMagazineSize() && Weapon->HasReserveAmmo();
 }
 
-// 자동 재장전: 끊긴 재장전은 총 상태와 무관하게 이어서, 없으면 쏠 탄이 없을 때만
+// 자동 재장전 (플레이어 캐릭터가 요청): 쏠 탄이 없을 때만 (끊긴 재장전은 서버가 착지할 때 직접 재개하므로 요청하지 않음)
 bool UTPSWeaponReloadComponent::WantsAutoReload() const
 {
 	const UTPSWeaponAmmoComponent* Ammo = GetAmmoComponent();
 
-	return Ammo && CanReload() && (SavedPosition >= 0.f || !Ammo->CanFireRound());
+	return Ammo && CanReload() && !HasInterruptedReload() && !Ammo->CanFireRound();
 }
 
 /**
@@ -220,14 +220,6 @@ void UTPSWeaponReloadComponent::GetMagazineDisplay(bool& bOutInGun, int32& OutHa
 	}
 }
 
-// 끊긴 재장전을 버림 (서버, 재장전 중에는 무시: 재장전 중 사격은 불가하므로 재장전 밖의 변경만 해당)
-void UTPSWeaponReloadComponent::ClearSavedPosition()
-{
-	if (GetOwnerRole() != ROLE_Authority || bReloading) return;
-
-	SavedPosition = -1.f;
-}
-
 void UTPSWeaponReloadComponent::RequestReload()
 {
 	ATPSWeapon* Weapon = GetWeapon();
@@ -242,7 +234,7 @@ void UTPSWeaponReloadComponent::RequestReload()
 }
 
 /**
- * 재장전 시작·재개 (서버 전용, 캐릭터의 ServerReloadWeapon이 호출)
+ * 재장전 시작·재개 (서버 전용, 캐릭터의 ServerReloadWeapon이 호출, 끊긴 재장전은 착지할 때 캐릭터의 ResumeAction이 호출)
  *	- 서버 값으로 다시 확인 (쏜 사람의 예측과 어긋난 경우, 클라이언트와 공중 판정이 어긋나는 경우 대비)
  *	- 몽타주: 재개면 끊긴 재장전의 몽타주, 처음이면 약실에 탄이 있으면 전술 / 없으면 빈 탄창
  *	- 진행 속도: 몽타주 길이 / 재장전 시간 (0이면 1), 몽타주가 없으면 재장전 시간 뒤 한 번에 (Output Log 경고)
