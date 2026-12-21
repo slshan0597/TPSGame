@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
 #include "UObject/ObjectKey.h"
-#include "Core/TPSTypes.h"
+#include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSCharacterVoiceComponent.generated.h"
 
 class USoundBase;

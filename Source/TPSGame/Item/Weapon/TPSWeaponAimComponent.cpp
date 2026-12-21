@@ -2,6 +2,7 @@
 
 
 #include "Item/Weapon/TPSWeaponAimComponent.h"
+#include "Core/TPSTypes.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Character/TPSCharacterBase.h"
 #include "Camera/CameraComponent.h"

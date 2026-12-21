@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Core/TPSTypes.h"
+#include "Item/Weapon/TPSWeaponTypes.h"
 #include "Item/Weapon/TPSWeaponRecoil.h"
 #include "TPSWeapon.generated.h"
 

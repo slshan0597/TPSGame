@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "Core/TPSTypes.h"
+#include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponChamberComponent.generated.h"
 
 class ATPSWeapon;

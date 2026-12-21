@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/HUD.h"
-#include "Core/TPSTypes.h"
+#include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSHUD.generated.h"
 
 class UFont;

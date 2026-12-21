@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Animation/AnimInstance.h"
-#include "Core/TPSTypes.h"
+#include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponAnimInstance.generated.h"
 
 class ATPSWeapon;
