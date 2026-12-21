@@ -5,6 +5,7 @@
 #include "Character/TPSCharacterBase.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
@@ -72,7 +73,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 
 	if (!GetSourceSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimComponent()->GetAimPoint();
 
-	AimPointWorld = Weapon->GetBarrelAimPoint(AimPointWorld);
+	AimPointWorld = Weapon->GetFireComponent()->GetBarrelAimPoint(AimPointWorld);
 
 	// 3. 노드 입력
 	const FTransform& CompTM = MeshComp->GetComponentTransform();

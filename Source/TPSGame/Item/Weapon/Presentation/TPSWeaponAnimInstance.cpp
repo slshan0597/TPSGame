@@ -4,6 +4,7 @@
 #include "Item/Weapon/Presentation/TPSWeaponAnimInstance.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 
 /**
  * 무기 애니메이션 (무기 메시의 애님 블루프린트 부모)
@@ -48,13 +49,15 @@ void UTPSWeaponAnimInstance::NotifyDryFire()
 // 노리쇠가 끝까지 후퇴하는 시간 (노리쇠 위치 계산과 무기 FX 컴포넌트의 노리쇠 소리·탄피 시점이 같은 값을 씀)
 float UTPSWeaponAnimInstance::GetBoltRearwardTime() const
 {
-	return Weapon ? FMath::Max(Weapon->GetTimeBetweenShots() * BoltRearwardRatio, KINDA_SMALL_NUMBER) : 0.f;
+	return Weapon ? FMath::Max(Weapon->GetFireComponent()->GetTimeBetweenShots() * BoltRearwardRatio, KINDA_SMALL_NUMBER) : 0.f;
 }
 
 // 레버 회전 = 메시 X축(Roll)으로 현재 모드 각도 (무기 리그 규칙, + = 내림)
 void UTPSWeaponAnimInstance::UpdateSelector()
 {
-	SelectorRotation = FRotator(0.f, 0.f, Weapon->GetFireModeAngle(Weapon->GetFireMode()));
+	const UTPSWeaponFireComponent* FireComponent = Weapon->GetFireComponent();
+
+	SelectorRotation = FRotator(0.f, 0.f, FireComponent->GetFireModeAngle(FireComponent->GetFireMode()));
 }
 
 /**
@@ -82,7 +85,7 @@ void UTPSWeaponAnimInstance::UpdateBolt(float DeltaSeconds)
 	{
 		BoltCycleTime += DeltaSeconds;
 
-		const float Interval	 = Weapon->GetTimeBetweenShots();
+		const float Interval	 = Weapon->GetFireComponent()->GetTimeBetweenShots();
 		const float RearwardTime = GetBoltRearwardTime();
 		const float ReturnTime   = FMath::Max(Interval * BoltReturnRatio, KINDA_SMALL_NUMBER);
 
@@ -141,7 +144,7 @@ void UTPSWeaponAnimInstance::UpdateTrigger(float DeltaSeconds)
 {
 	TriggerTimeSinceShot += DeltaSeconds;
 
-	const float Interval	= Weapon->GetTimeBetweenShots();
+	const float Interval	= Weapon->GetFireComponent()->GetTimeBetweenShots();
 	const float PullTime	= FMath::Max(Interval * TriggerPullRatio,    KINDA_SMALL_NUMBER);
 	const float ReleaseTime = FMath::Max(Interval * TriggerReleaseRatio, KINDA_SMALL_NUMBER);
 

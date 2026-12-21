@@ -3,6 +3,7 @@
 
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Character/TPSCharacterBase.h"
 #include "Character/TPSCharacterWeaponAnimSet.h"
@@ -222,7 +223,7 @@ void UTPSWeaponReloadComponent::RequestReload()
 	if (!Weapon || !CanReload()) return;
 
 	// 보장한 발·사격 자세 유지 취소 (방아쇠를 누르고 있으면 재장전이 끝난 뒤 이어서 사격)
-	Weapon->CancelFire();
+	Weapon->GetFireComponent()->CancelFire();
 
 	// 재장전 요청은 캐릭터를 통해 (발사 요청과 같은 채널, 서버에서 호출하면 바로 실행됨)
 	if (ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter()) OwnerCharacter->ServerReloadWeapon(Weapon);

@@ -16,7 +16,7 @@ class UStaticMesh;
 
 /**
  * 무기 사격 연출 (무기가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
- *	- 무기가 한 발마다 PlayFireEffects 호출: 쏜 사람 화면은 PerformLocalFire에서 즉시, 다른 화면은 MulticastFireEffects에서
+ *	- 사격 컴포넌트가 한 발마다 PlayFireEffects 호출: 쏜 사람 화면은 PerformLocalFire에서 즉시, 다른 화면은 MulticastFireEffects에서
  *	- 연출: 사격음, 총구 화염, 노리쇠 알림 (모든 화면) -> 노리쇠가 끝까지 후퇴한 시점에 탄피 배출 (모든 화면)·노리쇠 소리 (쏜 사람 화면만)
  *	  카메라 흔들림 (쏜 사람 화면만, PlayFireCameraShake)
  *	- 무기 흔들림 소리: 캐릭터가 몸이 크게 움직일 때·매 걸음 알림 (PlaySway, 같은 큐, 겹침은 큐의 Concurrency), 쏜 사람 화면만

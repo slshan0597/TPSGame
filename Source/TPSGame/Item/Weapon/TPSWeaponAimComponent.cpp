@@ -4,6 +4,7 @@
 #include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Core/TPSTypes.h"
 #include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Character/TPSCharacterBase.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/Pawn.h"
@@ -270,7 +271,7 @@ ETPSMuzzleBlockState UTPSWeaponAimComponent::GetMuzzleBlockState(FVector& OutBlo
 	const FVector ToImpact		 = (Hit.ImpactPoint - ViewLocation).GetSafeNormal();
 	const FVector ToAim		     = (AimPoint - ViewLocation).GetSafeNormal();
 	const float	  ImpactAngle	 = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(ToImpact, ToAim), -1.f, 1.f)));
-	const float	  AngleTolerance = MuzzleBlockAngleTolerance + Weapon->GetRecoilDeviation();
+	const float	  AngleTolerance = MuzzleBlockAngleTolerance + Weapon->GetFireComponent()->GetRecoilDeviation();
 
 	return ImpactAngle > AngleTolerance ? ETPSMuzzleBlockState::Blocked : ETPSMuzzleBlockState::Clear;
 }

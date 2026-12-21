@@ -7,14 +7,14 @@
 
 /**
  * 사격 모드 (조정간)
- *	- 무기마다 가진 모드와 레버 순서는 무기의 FireModes 배열로 정함
+ *	- 무기마다 가진 모드와 레버 순서는 사격 컴포넌트의 FireModes 배열로 정함
  */
 UENUM(BlueprintType)
 enum class ETPSFireMode : uint8
 {
 	Safe,	// 안전
 	Semi,	// 단발
-	Burst,	// 점사 (발 수는 무기의 BurstCount)
+	Burst,	// 점사 (발 수는 사격 컴포넌트의 BurstCount)
 	Auto	// 연사
 };
 

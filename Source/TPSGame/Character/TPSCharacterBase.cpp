@@ -16,6 +16,7 @@
 #include "Character/TPSCharacterVoiceComponent.h"
 #include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Animation/AnimMontage.h"
 
 ATPSCharacterBase::ATPSCharacterBase()
@@ -129,12 +130,12 @@ void ATPSCharacterBase::Destroyed()
 
 void ATPSCharacterBase::StartFire()
 {
-	if (!IsDead() && CurrentWeapon) CurrentWeapon->StartFire();
+	if (!IsDead() && CurrentWeapon) CurrentWeapon->GetFireComponent()->StartFire();
 }
 
 void ATPSCharacterBase::StopFire()
 {
-	if (CurrentWeapon) CurrentWeapon->StopFire();
+	if (CurrentWeapon) CurrentWeapon->GetFireComponent()->StopFire();
 }
 
 void ATPSCharacterBase::Reload()
@@ -153,7 +154,7 @@ void ATPSCharacterBase::Reload()
  */
 void ATPSCharacterBase::CycleFireMode()
 {
-	if (!CurrentWeapon || !CanFireNow() || CurrentWeapon->IsTriggerActive()) return;
+	if (!CurrentWeapon || !CanFireNow() || CurrentWeapon->GetFireComponent()->IsTriggerActive()) return;
 
 	ServerCycleFireMode(CurrentWeapon);
 }
@@ -183,7 +184,7 @@ ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> Weapo
 
 		CurrentWeapon = Weapon;
 
-		Weapon->OnEquipped();	// 사격 모드가 안전이면 기본 모드로
+		Weapon->GetFireComponent()->OnEquipped();	// 사격 모드가 안전이면 기본 모드로
 	}
 
 	return Weapon;
@@ -195,7 +196,7 @@ ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> Weapo
  */
 void ATPSCharacterBase::ServerFireWeapon_Implementation(ATPSWeapon* Weapon, FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex, float ClientTime)
 {
-	if (Weapon && Weapon == CurrentWeapon) Weapon->HandleShot(ShotOrigin, ShotDirection, ShotIndex, ClientTime);
+	if (Weapon && Weapon == CurrentWeapon) Weapon->GetFireComponent()->HandleShot(ShotOrigin, ShotDirection, ShotIndex, ClientTime);
 }
 
 void ATPSCharacterBase::ServerReloadWeapon_Implementation(ATPSWeapon* Weapon)
@@ -205,7 +206,7 @@ void ATPSCharacterBase::ServerReloadWeapon_Implementation(ATPSWeapon* Weapon)
 
 void ATPSCharacterBase::ServerCycleFireMode_Implementation(ATPSWeapon* Weapon)
 {
-	if (Weapon && Weapon == CurrentWeapon && !IsDead()) Weapon->CycleFireModeOnServer();
+	if (Weapon && Weapon == CurrentWeapon && !IsDead()) Weapon->GetFireComponent()->CycleFireModeOnServer();
 }
 
 /**
@@ -250,7 +251,7 @@ bool ATPSCharacterBase::IsWeaponReady() const
  */
 void ATPSCharacterBase::UpdateWeaponReady(float DeltaSeconds)
 {
-	if (!CanFireNow()) WeaponReadyRemaining = CurrentWeapon ? CurrentWeapon->GetReadyTime() : 0.f;
+	if (!CanFireNow()) WeaponReadyRemaining = CurrentWeapon ? CurrentWeapon->GetFireComponent()->GetReadyTime() : 0.f;
 	else			   WeaponReadyRemaining = FMath::Max(WeaponReadyRemaining - DeltaSeconds, 0.f);
 }
 
@@ -505,7 +506,7 @@ void ATPSCharacterBase::PlayMotionFX()
  */
 void ATPSCharacterBase::OnFireStanceEnded()
 {
-	const int32 StanceShots = CurrentWeapon ? CurrentWeapon->ConsumeStanceShots() : 0;
+	const int32 StanceShots = CurrentWeapon ? CurrentWeapon->GetFireComponent()->ConsumeStanceShots() : 0;
 
 	if (VoiceComponent && StanceShots >= FireReleaseMinShots) VoiceComponent->PlayFireRelease();
 }

@@ -13,7 +13,7 @@ class ATPSWeapon;
  *	- 총 상태	: 탄창 장착 여부·탄창 탄 수·약실 탄 여부 (탄종은 무기의 탄약 아이템, 예비 탄약은 주인의 인벤토리)
  *	- 사격		: 무기가 쏠 수 있는지 묻고(탄창 있음 + 약실 장전), 서버가 발사를 받아들이면 한 발 소비
  *	- 재장전	: 재장전 컴포넌트가 분리·결합·장전을 호출 (이 컴포넌트는 재장전 과정을 모름)
- *	- 예측		: 쏜 사람 클라이언트는 서버가 아직 처리하지 않은 내 발(무기의 GetPendingShots)까지 반영
+ *	- 예측		: 쏜 사람 클라이언트는 서버가 아직 처리하지 않은 내 발(사격 컴포넌트의 GetPendingShots)까지 반영
  *	- 복제		: 탄창 장착 여부는 모두에게(탄창 표시: 재장전이 아닐 때 총의 탄창), 탄창 탄 수·약실은 본인에게만
  *	- 설정		: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(AmmoComponent)를 선택해 지정
  */
@@ -66,7 +66,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ammo", meta = (ClampMin = "1")) int32 MagazineSize = 30;
 
 private:
-	// 서버가 아직 처리하지 않은 내 발 수 (무기의 값, 서버는 0)
+	// 서버가 아직 처리하지 않은 내 발 수 (사격 컴포넌트의 값, 서버는 0)
 	int32 GetPendingShots() const;
 
 	UPROPERTY(Replicated) bool	bHasMagazine = true;

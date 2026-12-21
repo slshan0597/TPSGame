@@ -8,6 +8,7 @@
 #include "Inventory/TPSInventoryComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/TPSItemData.h"
 #include "GameFramework/PlayerController.h"
@@ -73,7 +74,7 @@ void ATPSHUD::DrawHUD()
 	//							: 화면 좌표는 왼쪽 위가 (0,0), 아래로 갈 수록 Y가 증가
 	const ATPSWeapon* Weapon = Player->GetWeapon();
 
-	DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetRecoilDeviation() : 0.f);
+	DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetFireComponent()->GetRecoilDeviation() : 0.f);
 	DrawPlayerStatus(Player, Font);
 }
 
@@ -244,7 +245,7 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 		// 사격 모드 (탄약 바로 위)
 		const TCHAR* FireModeText = TEXT("SAFE");
 
-		switch (Weapon->GetFireMode())
+		switch (Weapon->GetFireComponent()->GetFireMode())
 		{
 		case ETPSFireMode::Semi:  FireModeText = TEXT("SEMI");  break;
 		case ETPSFireMode::Burst: FireModeText = TEXT("BURST"); break;

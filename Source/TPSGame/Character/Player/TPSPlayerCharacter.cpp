@@ -20,6 +20,7 @@
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Character/TPSCharacterFXComponent.h"
 #include "Character/TPSCharacterVoiceComponent.h"
 
@@ -374,10 +375,10 @@ void ATPSPlayerCharacter::RefreshCombatState()
 {
 	ATPSWeapon* Weapon = GetWeapon();
 
-	if (Weapon && !CanFireNow()) Weapon->CancelFire();
+	if (Weapon && !CanFireNow()) Weapon->GetFireComponent()->CancelFire();
 
 	const ETPSAimStage WantStage = (bADSHeld && CanADSNow()) ? ETPSAimStage::ADS : ETPSAimStage::Hipfire;
-	const bool		   bWantFire = Weapon && Weapon->WantsFireStance() && CanFireNow();
+	const bool		   bWantFire = Weapon && Weapon->GetFireComponent()->WantsFireStance() && CanFireNow();
 
 	if (WantStage == AimStage && bWantFire == bIsFiring) return;
 

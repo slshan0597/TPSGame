@@ -3,6 +3,7 @@
 
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
 #include "Net/UnrealNetwork.h"
 
@@ -39,7 +40,7 @@ int32 UTPSWeaponAmmoComponent::GetPendingShots() const
 {
 	const ATPSWeapon* Weapon = GetWeapon();
 
-	return Weapon ? Weapon->GetPendingShots() : 0;
+	return Weapon ? Weapon->GetFireComponent()->GetPendingShots() : 0;
 }
 
 /**
