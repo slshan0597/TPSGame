@@ -7,7 +7,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
-#include "Item/Weapon/TPSWeaponFXComponent.h"
+#include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "Item/Ammo/TPSBulletBallisticsSubsystem.h"
 #include "Engine/World.h"
@@ -16,10 +16,10 @@
 #include "GameFramework/PlayerController.h"
 #include "Item/Ammo/TPSAmmoFragment.h"
 #include "Item/TPSItemData.h"
-#include "Item/Weapon/TPSWeaponAmmoComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
-#include "Item/Weapon/TPSWeaponMagazineComponent.h"
-#include "Item/Weapon/TPSWeaponChamberComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponChamberComponent.h"
 #include "Engine/SkeletalMeshSocket.h"
 
 ATPSWeapon::ATPSWeapon()

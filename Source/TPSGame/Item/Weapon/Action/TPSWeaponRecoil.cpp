@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Item/Weapon/TPSWeaponRecoil.h"
+#include "Item/Weapon/Action/TPSWeaponRecoil.h"
 
 /**
  * 반동 무작위 값 (-1 ~ 1)

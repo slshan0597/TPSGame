@@ -1,8 +1,8 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Item/Weapon/TPSWeaponFXComponent.h"
-#include "Item/Weapon/TPSWeaponAnimInstance.h"
+#include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
+#include "Item/Weapon/Presentation/TPSWeaponAnimInstance.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"

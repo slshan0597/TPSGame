@@ -6,7 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "Core/TPSTypes.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
-#include "Item/Weapon/TPSWeaponRecoil.h"
+#include "Item/Weapon/Action/TPSWeaponRecoil.h"
 #include "TPSWeapon.generated.h"
 
 class  USkeletalMeshComponent;
@@ -176,7 +176,7 @@ protected:
 	TObjectPtr<USkeletalMeshComponent> Mesh;
 
 	// 사격 연출 (사격음, 총구 화염 등, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Presentation")
 	TObjectPtr<UTPSWeaponFXComponent> FXComponent;
 
 	// 조준 (조준 시점·조준점·총구 가림, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
@@ -184,19 +184,19 @@ protected:
 	TObjectPtr<UTPSWeaponAimComponent> AimComponent;
 
 	// 총에 든 탄 (탄창·약실, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Feed")
 	TObjectPtr<UTPSWeaponAmmoComponent> AmmoComponent;
 
 	// 재장전 (설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Action")
 	TObjectPtr<UTPSWeaponReloadComponent> ReloadComponent;
 
 	// 탄창 표시 (총·손 탄창, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Feed")
 	TObjectPtr<UTPSWeaponMagazineComponent> MagazineComponent;
 
 	// 약실 표시 (노리쇠에 실린 탄피·새 탄, 설정은 무기 BP에서 이 컴포넌트를 선택해 지정)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weapon|Feed")
 	TObjectPtr<UTPSWeaponChamberComponent> ChamberComponent;
 
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)

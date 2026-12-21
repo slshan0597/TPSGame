@@ -14,7 +14,7 @@
 #include "Character/TPSCharacterAnimInstance.h"
 #include "Character/TPSCharacterFXComponent.h"
 #include "Character/TPSCharacterVoiceComponent.h"
-#include "Item/Weapon/TPSWeaponFXComponent.h"
+#include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Animation/AnimMontage.h"
 

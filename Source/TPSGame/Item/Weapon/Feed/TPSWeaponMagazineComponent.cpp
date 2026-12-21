@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Item/Weapon/TPSWeaponMagazineComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Character/TPSCharacterBase.h"

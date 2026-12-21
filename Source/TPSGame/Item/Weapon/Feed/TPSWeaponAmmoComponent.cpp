@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Item/Weapon/TPSWeaponAmmoComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Inventory/TPSInventoryComponent.h"
 #include "Net/UnrealNetwork.h"

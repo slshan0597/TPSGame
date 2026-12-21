@@ -16,7 +16,7 @@
 #include "Core/TPSTypes.h"
 #include "Character/TPSCharacterBase.h"
 #include "Item/Weapon/TPSWeapon.h"
-#include "Item/Weapon/TPSWeaponFXComponent.h"
+#include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 
 UTPSCharacterFXComponent::UTPSCharacterFXComponent()
 {

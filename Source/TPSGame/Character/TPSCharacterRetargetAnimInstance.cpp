@@ -10,7 +10,7 @@
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Character/TPSCharacterAnimInstance.h"
-#include "Item/Weapon/TPSWeaponMagazineComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
 #include "Engine/SkeletalMeshSocket.h"
 
 // 재장전 왼손 IK 켜기/끄기 (비교용, 콘솔: TPS.LeftHandIK.Reload 0 = 탄창을 쥐는 자리·노리쇠 손잡이 목표 끔 -> 애니메이션 그대로, 1 = 켬)

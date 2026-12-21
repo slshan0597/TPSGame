@@ -8,7 +8,7 @@
 #include "Inventory/TPSInventoryComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
-#include "Item/Weapon/TPSWeaponAmmoComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/TPSItemData.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/Canvas.h"
