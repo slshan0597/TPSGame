@@ -34,11 +34,6 @@ void UTPSWeaponMagazineComponent::BeginPlay()
 	CreateGunMagazine();
 }
 
-ATPSWeapon* UTPSWeaponMagazineComponent::GetWeapon() const
-{
-	return Cast<ATPSWeapon>(GetOwner());
-}
-
 /**
  * 총의 탄창 만들기 (시작할 때 한 번)
  *	- 탄창 메시를 무기 메시의 탄창 뼈에 붙임 (뼈를 따라 움직임, 무기 소유 -> 무기와 함께 사라짐, 충돌·데칼 없음)
@@ -139,8 +134,7 @@ void UTPSWeaponMagazineComponent::SetHandMagazineVisible(bool bVisible)
 		return;
 	}
 
-	const ATPSWeapon*		 Weapon			= GetWeapon();
-	const ATPSCharacterBase* OwnerCharacter = Weapon ? Cast<ATPSCharacterBase>(Weapon->GetOwner()) : nullptr;
+	const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
 	USkeletalMeshComponent*  HandMesh		= OwnerCharacter ? OwnerCharacter->GetMesh() : nullptr;
 	const FName				 SocketName		= OwnerCharacter ? OwnerCharacter->GetMagazineSocketName() : NAME_None;
 

@@ -19,11 +19,6 @@ UTPSWeaponAimComponent::UTPSWeaponAimComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-ATPSWeapon* UTPSWeaponAimComponent::GetWeapon() const
-{
-	return Cast<ATPSWeapon>(GetOwner());
-}
-
 // 조준점 계산 (블루프린트용)
 FVector UTPSWeaponAimComponent::GetAimPoint() const
 {

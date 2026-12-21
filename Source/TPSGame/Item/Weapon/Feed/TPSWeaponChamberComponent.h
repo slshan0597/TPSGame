@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Item/Weapon/TPSWeaponComponent.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponChamberComponent.generated.h"
 
@@ -21,7 +21,7 @@ class UStaticMeshComponent;
  *	- 설정: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(ChamberComponent)를 선택해 지정
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
-class TPSGAME_API UTPSWeaponChamberComponent : public UActorComponent
+class TPSGAME_API UTPSWeaponChamberComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 
@@ -39,8 +39,6 @@ protected:
 	FName ChamberSocketName = TEXT("Chamber");
 
 private:
-	ATPSWeapon* GetWeapon() const;
-
 	// 처음 노리쇠에 무언가 실릴 때 탄피·새 탄 메시 컴포넌트를 만듦 (한 번)
 	void CreateMeshes();
 

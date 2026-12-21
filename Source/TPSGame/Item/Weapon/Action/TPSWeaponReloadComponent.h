@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Item/Weapon/TPSWeaponComponent.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponReloadComponent.generated.h"
 
@@ -67,7 +67,7 @@ struct FTPSReloadPlay
  *	- 설정	: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(ReloadComponent)를 선택해 지정, 몽타주는 애님 세트, 키워드는 ETPSReloadEvent
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
-class TPSGAME_API UTPSWeaponReloadComponent : public UActorComponent
+class TPSGAME_API UTPSWeaponReloadComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 
@@ -137,9 +137,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Reload|Debug") bool bLogReload = false;
 
 private:
-	ATPSWeapon*				 GetWeapon()		 const;
-	ATPSCharacterBase*		 GetOwnerCharacter() const;
-	UTPSWeaponAmmoComponent* GetAmmoComponent()	 const;
+	UTPSWeaponAmmoComponent* GetAmmoComponent() const;
 
 	// 재장전 몽타주 (무기의 애님 세트, 없으면 nullptr)
 	UAnimMontage* GetReloadMontage(bool bTactical) const;

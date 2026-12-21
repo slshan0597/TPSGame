@@ -35,11 +35,6 @@ void UTPSWeaponAmmoComponent::BeginPlay()
 	bChambered   = true;
 }
 
-ATPSWeapon* UTPSWeaponAmmoComponent::GetWeapon() const
-{
-	return Cast<ATPSWeapon>(GetOwner());
-}
-
 int32 UTPSWeaponAmmoComponent::GetPendingShots() const
 {
 	const ATPSWeapon* Weapon = GetWeapon();

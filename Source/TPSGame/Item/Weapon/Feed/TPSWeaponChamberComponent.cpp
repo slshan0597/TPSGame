@@ -22,11 +22,6 @@ void UTPSWeaponChamberComponent::BeginPlay()
 	if (GetNetMode() == NM_DedicatedServer) SetComponentTickEnabled(false);
 }
 
-ATPSWeapon* UTPSWeaponChamberComponent::GetWeapon() const
-{
-	return Cast<ATPSWeapon>(GetOwner());
-}
-
 void UTPSWeaponChamberComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);

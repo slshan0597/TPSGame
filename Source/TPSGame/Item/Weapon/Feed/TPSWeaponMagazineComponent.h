@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Item/Weapon/TPSWeaponComponent.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponMagazineComponent.generated.h"
 
@@ -27,7 +27,7 @@ class UStaticMeshComponent;
  *	  물리 모양·마찰·반발은 탄창 메시 에셋의 Simple Collision과 Simple Collision Physical Material
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
-class TPSGAME_API UTPSWeaponMagazineComponent : public UActorComponent
+class TPSGAME_API UTPSWeaponMagazineComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 
@@ -76,8 +76,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Drop", meta = (ClampMin = "0"))	float DroppedVelocityScale = 0.5f;
 
 private:
-	ATPSWeapon* GetWeapon() const;
-
 	// 총의 탄창 메시를 만들어 무기 메시의 탄창 뼈에 붙임 (시작할 때 한 번, 화면이 있는 곳만)
 	void CreateGunMagazine();
 

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Item/Weapon/TPSWeaponComponent.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponFXComponent.generated.h"
 
@@ -24,7 +24,7 @@ class UStaticMesh;
  *	- 총의 효과만 가짐 (총알의 효과인 예광탄·지나가는 소리·피탄은 탄약 조각, 탄도 서브시스템이 처리)
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
-class TPSGAME_API UTPSWeaponFXComponent : public UActorComponent
+class TPSGAME_API UTPSWeaponFXComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 

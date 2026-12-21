@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Item/Weapon/TPSWeaponComponent.h"
 #include "TPSWeaponAmmoComponent.generated.h"
 
 class ATPSWeapon;
@@ -18,7 +18,7 @@ class ATPSWeapon;
  *	- 설정		: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(AmmoComponent)를 선택해 지정
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
-class TPSGAME_API UTPSWeaponAmmoComponent : public UActorComponent
+class TPSGAME_API UTPSWeaponAmmoComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 
@@ -66,8 +66,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Ammo", meta = (ClampMin = "1")) int32 MagazineSize = 30;
 
 private:
-	ATPSWeapon* GetWeapon() const;
-
 	// 서버가 아직 처리하지 않은 내 발 수 (무기의 값, 서버는 0)
 	int32 GetPendingShots() const;
 

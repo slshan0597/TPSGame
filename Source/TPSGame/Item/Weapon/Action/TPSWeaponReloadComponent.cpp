@@ -97,11 +97,6 @@ void UTPSWeaponReloadComponent::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 	DOREPLIFETIME_CONDITION(UTPSWeaponReloadComponent, SavedPosition, COND_OwnerOnly);	// 끊긴 재장전은 본인에게만 (재장전 가능·끊긴 재장전 판단: 재개될 때까지 조준·사격 막음)
 }
 
-ATPSWeapon* UTPSWeaponReloadComponent::GetWeapon() const
-{
-	return Cast<ATPSWeapon>(GetOwner());
-}
-
 UTPSWeaponAmmoComponent* UTPSWeaponReloadComponent::GetAmmoComponent() const
 {
 	const ATPSWeapon* Weapon = GetWeapon();
@@ -230,7 +225,7 @@ void UTPSWeaponReloadComponent::RequestReload()
 	Weapon->CancelFire();
 
 	// 재장전 요청은 캐릭터를 통해 (발사 요청과 같은 채널, 서버에서 호출하면 바로 실행됨)
-	if (ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(Weapon->GetOwner())) OwnerCharacter->ServerReloadWeapon(Weapon);
+	if (ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter()) OwnerCharacter->ServerReloadWeapon(Weapon);
 }
 
 /**
@@ -523,13 +518,6 @@ void UTPSWeaponReloadComponent::UpdatePlayback()
 
 void UTPSWeaponReloadComponent::OnRep_Reloading()  { UpdatePlayback(); }
 void UTPSWeaponReloadComponent::OnRep_ReloadPlay() { UpdatePlayback(); }
-
-ATPSCharacterBase* UTPSWeaponReloadComponent::GetOwnerCharacter() const
-{
-	const ATPSWeapon* Weapon = GetWeapon();
-
-	return Weapon ? Cast<ATPSCharacterBase>(Weapon->GetOwner()) : nullptr;
-}
 
 float UTPSWeaponReloadComponent::GetServerTime() const
 {

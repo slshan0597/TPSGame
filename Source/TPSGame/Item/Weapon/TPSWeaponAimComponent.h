@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Item/Weapon/TPSWeaponComponent.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponAimComponent.generated.h"
 
@@ -32,7 +32,7 @@ struct FTPSAimTraceResult
  *	- 설정			: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(AimComponent)를 선택해 지정
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
-class TPSGAME_API UTPSWeaponAimComponent : public UActorComponent
+class TPSGAME_API UTPSWeaponAimComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 
@@ -83,9 +83,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Aim|Debug") bool bDrawAimPointDebug = false;
 
 private:
-	// 이 컴포넌트를 가진 무기 (없으면 nullptr)
-	ATPSWeapon* GetWeapon() const;
-
 	// 시점 위치/방향에서 조준점·법선·조준 대상을 찾는 트레이스 (몸 -> 캡슐 -> 외부)
 	FTPSAimTraceResult TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const;
 };
