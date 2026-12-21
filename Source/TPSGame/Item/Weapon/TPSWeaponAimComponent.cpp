@@ -6,6 +6,7 @@
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Character/TPSCharacterBase.h"
+#include "Character/TPSCharacterAimSyncComponent.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
@@ -104,7 +105,7 @@ void UTPSWeaponAimComponent::GetAimView(FVector& OutLocation, FVector& OutDirect
 	{
 		const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(OwnerPawn);
 
-		if (!OwnerCharacter || !OwnerCharacter->GetProxyAimView(OutLocation, ViewRotation))
+		if (!OwnerCharacter || !OwnerCharacter->GetAimSyncComponent()->GetProxyAimView(OutLocation, ViewRotation))
 		{
 			OutLocation  = OwnerPawn->GetPawnViewLocation();
 			ViewRotation = OwnerPawn->GetBaseAimRotation();

@@ -21,6 +21,7 @@
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
+#include "Character/TPSCharacterAimSyncComponent.h"
 #include "Character/Presentation/TPSCharacterFXComponent.h"
 #include "Character/Presentation/TPSCharacterVoiceComponent.h"
 
@@ -200,11 +201,11 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	UpdateMoveSpeed();
 
 	// 서버: 사격 검증 상태 (원격 플레이어의 발사 요청이 사격 가능 상태·준비 시간을 지켰는지 판단할 기록)
-	if (HasAuthority()) UpdateServerFireState(DeltaSeconds);
+	if (HasAuthority()) AimSyncComponent->UpdateServerFireState(DeltaSeconds);
 
 	// 다른 화면 자세 동기화 (서버: 조준 시점을 보냄, 클라이언트 화면의 다른 플레이어: 받은 조준 시점을 따라감)
-	if		(HasAuthority())		 UpdateReplicatedAimView();
-	else if (!IsLocallyControlled()) UpdateProxyAimView(DeltaSeconds);
+	if		(HasAuthority())		 AimSyncComponent->UpdateReplicatedAimView();
+	else if (!IsLocallyControlled()) AimSyncComponent->UpdateProxyAimView(DeltaSeconds);
 
 	if (!IsLocallyControlled()) return;
 

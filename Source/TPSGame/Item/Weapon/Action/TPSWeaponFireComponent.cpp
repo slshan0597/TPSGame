@@ -10,6 +10,7 @@
 #include "Item/Ammo/TPSAmmoFragment.h"
 #include "Bullet/TPSBulletBallisticsSubsystem.h"
 #include "Character/TPSCharacterBase.h"
+#include "Character/TPSCharacterAimSyncComponent.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Core/TPSTypes.h"
 #include "GameFramework/Pawn.h"
@@ -482,7 +483,7 @@ void UTPSWeaponFireComponent::HandleShot(const FVector& ShotOrigin, const FVecto
 		ServerClientTimeOffset = FMath::Min(ServerClientTimeOffset, Now - ClientTime);
 		FireTime			   = ClientTime + ServerClientTimeOffset;
 
-		if (Now - FireTime > OwnerCharacter->GetServerStateHistoryTime())
+		if (Now - FireTime > OwnerCharacter->GetAimSyncComponent()->GetServerStateHistoryTime())
 		{
 			Reject(FString::Printf(TEXT("FireTime (%.0fms)"), (Now - FireTime) * 1000.f));
 
@@ -553,9 +554,11 @@ void UTPSWeaponFireComponent::HandleShot(const FVector& ShotOrigin, const FVecto
 
 		TArray<FTPSServerStateSample> States;
 
-		States.Reserve(OwnerCharacter->GetServerStateHistory().Num() + 1);
+		const UTPSCharacterAimSyncComponent* AimSync = OwnerCharacter->GetAimSyncComponent();
 
-		for (const FTPSServerStateSample& Sample : OwnerCharacter->GetServerStateHistory())
+		States.Reserve(AimSync->GetServerStateHistory().Num() + 1);
+
+		for (const FTPSServerStateSample& Sample : AimSync->GetServerStateHistory())
 		{
 			if (Sample.Time >= RewindStart) States.Add(Sample);
 		}
@@ -564,8 +567,8 @@ void UTPSWeaponFireComponent::HandleShot(const FVector& ShotOrigin, const FVecto
 
 		CurrentState.Time		   = Now;
 		CurrentState.ActorLocation = OwnerPawn->GetActorLocation();
-		CurrentState.ReadyElapsed  = OwnerCharacter->GetServerReadyElapsed();
-		CurrentState.AimTurnSpeed  = OwnerCharacter->GetServerAimTurnSpeed();
+		CurrentState.ReadyElapsed  = AimSync->GetServerReadyElapsed();
+		CurrentState.AimTurnSpeed  = AimSync->GetServerAimTurnSpeed();
 
 		Weapon->GetAimComponent()->GetAimView(CurrentState.ViewLocation, CurrentState.ViewDirection);
 
