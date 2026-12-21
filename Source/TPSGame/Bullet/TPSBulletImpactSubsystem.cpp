@@ -1,8 +1,8 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Item/Ammo/TPSBulletImpactSubsystem.h"
-#include "Item/Ammo/TPSBulletImpactSet.h"
+#include "Bullet/TPSBulletImpactSubsystem.h"
+#include "Bullet/TPSBulletImpactSet.h"
 #include "Engine/HitResult.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/DecalComponent.h"

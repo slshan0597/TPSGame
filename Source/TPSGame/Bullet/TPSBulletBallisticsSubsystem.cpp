@@ -1,10 +1,10 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Item/Ammo/TPSBulletBallisticsSubsystem.h"
+#include "Bullet/TPSBulletBallisticsSubsystem.h"
 #include "Item/Ammo/TPSAmmoFragment.h"
-#include "Item/Ammo/TPSBulletImpactSet.h"
-#include "Item/Ammo/TPSBulletImpactSubsystem.h"
+#include "Bullet/TPSBulletImpactSet.h"
+#include "Bullet/TPSBulletImpactSubsystem.h"
 #include "Core/TPSTypes.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"

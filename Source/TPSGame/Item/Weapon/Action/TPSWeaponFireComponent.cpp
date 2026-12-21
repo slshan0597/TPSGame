@@ -8,7 +8,7 @@
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Item/Ammo/TPSAmmoFragment.h"
-#include "Item/Ammo/TPSBulletBallisticsSubsystem.h"
+#include "Bullet/TPSBulletBallisticsSubsystem.h"
 #include "Character/TPSCharacterBase.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Core/TPSTypes.h"
