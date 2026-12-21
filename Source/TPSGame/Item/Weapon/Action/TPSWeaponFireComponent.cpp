@@ -300,7 +300,7 @@ int32 UTPSWeaponFireComponent::GetMaxShotsPerPress() const
 /**
  * 방아쇠 처리 (Tick, 이번 프레임 애니메이션이 끝난 뒤)
  *	- 쏠 이유: 방아쇠를 누르고 있거나 보장한 발이 남음
- *	- 막는 것: 탄약 설정 없음(BeginPlay에서 경고)·재장전 중·쏠 탄 없음(약실 빔·탄창 없음), 이번 누름의 발 수 제한(모드), 연사 간격, 무기 준비(사격 가능 + 준비 시간)
+ *	- 막는 것: 탄약 설정 없음(무기 BeginPlay에서 경고)·재장전 중·쏠 탄 없음(약실 빔·탄창 없음), 이번 누름의 발 수 제한(모드), 연사 간격, 무기 준비(사격 가능 + 준비 시간)
  *	- 쏠 탄이 없거나 발 수 제한에 닿으면 보장한 발을 지움 (빈 격발은 누를 때만, 재장전은 캐릭터가 사격 자세가 끝난 뒤 자동으로)
  *	- 무기 준비는 매 프레임 확인 -> 준비가 끝난 프레임에 바로 발사
  *	- 연사 간격: 예정 시각보다 한 프레임 안으로 늦었으면 간격을 이어 붙이고(다음 = 예정 시각 + 간격, 프레임 단위 지연이 쌓이지 않음),
@@ -779,7 +779,7 @@ FVector UTPSWeaponFireComponent::GetZeroedAimPoint(const FVector& Origin, const 
 
 	if (!Ammo || Distance <= KINDA_SMALL_NUMBER || Velocity <= 0.f || ZeroDistance <= 0.f) return AimPoint;
 
-	// 비행 시간은 탄약이 계산 (공기저항은 탄의 성질, 시작 속도는 무기가 넘김)
+	// 비행 시간은 탄약이 계산 (공기저항은 탄의 성질, 시작 속도는 사격 컴포넌트가 넘김)
 	const float   FlightTime = Ammo->GetFlightTime(Velocity, ZeroDistance);
 	const float   Gravity    = FMath::Abs(GetWorld()->GetGravityZ());
 	const float   TanZero    = 0.5f * Gravity * FlightTime * FlightTime / ZeroDistance;
@@ -989,9 +989,9 @@ APlayerController* UTPSWeaponFireComponent::GetLocalPlayerController() const
 
 /**
  * 총알 발사 (탄도 서브시스템에 넘김)
- *	- 무기가 정하는 것: 출발점, 초기 속도(방향 x 실제 총구 속도), 쏜 사람, 발 번호, 판정용 여부, 이 화면이 쏜 사람의 화면인지
- *	- 탄약 조각이 정하는 것: 피해량, 공기저항, 예광탄·지나가는 소리·피탄 (탄도 서브시스템이 이 화면에 맞게 고름)
- *	- bAuthoritative: 서버 판정용(데미지) / 화면용(데미지 없음)
+ *	- 사격 컴포넌트가 정하는 것	: 출발점, 초기 속도(방향 x 실제 총구 속도), 쏜 사람, 발 번호, 판정용 여부, 이 화면이 쏜 사람의 화면인지
+ *	- 탄약 조각이 정하는 것		: 피해량, 공기저항, 예광탄·지나가는 소리·피탄 (탄도 서브시스템이 이 화면에 맞게 고름)
+ *	- bAuthoritative			: 서버 판정용(데미지) / 화면용(데미지 없음)
  */
 void UTPSWeaponFireComponent::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex)
 {

@@ -6,7 +6,7 @@
 #include "TPSWeaponRecoil.generated.h"
 
 /**
- * 무기 반동 설정 (무기 BP의 Class Defaults -> Weapon|Recoil)
+ * 무기 반동 설정 (무기 BP의 사격 컴포넌트(FireComponent) -> Weapon|Recoil)
  *	- 실제 총처럼 발마다 툭 튀고, 몸이 받아내 되돌리는 방식 (총구 튐 = 통통 튀는 스프링, 조준 이동 = 툭 밀리고 천천히 돌아옴)
  *	- 총구 튐 (빠른 스프링)	 : 총이 손 안에서 튀었다 자리 잡음, 크로스헤어보다 총구·탄도가 잠깐 벗어남, 모든 화면
  *	- 조준 이동 (툭 밀리고 천천히 돌아옴) : 사수의 조준(크로스헤어·카메라)이 밀렸다 돌아옴, 쏜 사람 화면만
@@ -15,7 +15,7 @@
  *	  연사 긴장: 첫 발은 툭 튀고, 연사가 이어지면 사수가 버티듯 튀는 빠르기가 느려져 카메라가 발마다 덜컥이지 않음 (멀미 방지, 오르는 높이는 같음)
  *	- 총구 튐 충격 단위: 도/초 (발마다 그만큼의 속도를 더함), 강도(Stiffness): 클수록 빨리 돌아옴, 감쇠(Damping): 1 미만이면 살짝 지나쳤다 자리 잡음
  *	- 자세 배율: 조준은 견착해서 통제가 좋아 둘 다 작게, 비조준은 총구 튐이 큼 (확대 화면에서 크게 보이는 것은 FOV가 처리)
- *	- 수직(위쪽)·수평(좌우) 배율은 무기가 넘김 (이동 중 배율 x 추후 손잡이 등 부착물)
+ *	- 수직(위쪽)·수평(좌우) 배율은 사격 컴포넌트가 넘김 (이동 중 배율 x 추후 손잡이 등 부착물)
  */
 USTRUCT(BlueprintType)
 struct TPSGAME_API FTPSWeaponRecoilSettings
@@ -47,17 +47,17 @@ struct TPSGAME_API FTPSWeaponRecoilSettings
 	UPROPERTY(EditAnywhere, Category = "Recoil") float ADSBarrelMultiplier = 0.6f;	// 조준 총구 튐 (어깨·뺨 고정)
 	UPROPERTY(EditAnywhere, Category = "Recoil") float ADSAimMultiplier    = 0.8f;	// 조준 조준 이동
 
-	// 이동 중 (몸이 고정되지 않아 반동이 커짐, 무기가 캐릭터 속도로 계산해 수직·수평 배율에 곱함)
+	// 이동 중 (몸이 고정되지 않아 반동이 커짐, 사격 컴포넌트가 캐릭터 속도로 계산해 수직·수평 배율에 곱함)
 	UPROPERTY(EditAnywhere, Category = "Recoil") float MovingMultiplier = 1.2f;		// 이동 중 반동 배율 (총구 튐·조준 이동 모두)
 	UPROPERTY(EditAnywhere, Category = "Recoil") float MovingFullSpeed	= 400.f;	// 이 속도(cm/s) 이상이면 이동 배율 전부 (정지 0 ~ 이 속도 사이는 비례, 느린 조준 걷기는 덜 커짐)
 };
 
 /**
- * 무기 반동 상태와 계산 (무기가 하나 가짐)
+ * 무기 반동 상태와 계산 (사격 컴포넌트가 화면용·서버 검증용으로 하나씩 가짐)
  *	- 무작위 값은 (시드, 발 번호, 축)으로 만듦 -> 서버·다른 화면도 같은 값
  *	  (축: 0 = 총구 좌우, 1 = 조준 좌우, 2 = 총구 위쪽 세기, 3 = 조준 위쪽 세기)
- *	- AxisScale: X = 수직(위쪽), Y = 수평(좌우) 배율 (무기가 계산: 이동 중 배율 x 부착물)
- *	- 반동이 모두 멈추면 IsAtRest() = true (무기가 Tick을 끔)
+ *	- AxisScale: X = 수직(위쪽), Y = 수평(좌우) 배율 (사격 컴포넌트가 계산: 이동 중 배율 x 부착물)
+ *	- 반동이 모두 멈추면 IsAtRest() = true (사격 컴포넌트가 Tick을 끔)
  *	- 각도·속도는 FVector2D (X = 위아래, Y = 좌우, 도·도/초, + 위 / + 오른쪽, UE5의 FVector2D는 double)
  */
 struct TPSGAME_API FTPSWeaponRecoil

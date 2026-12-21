@@ -98,7 +98,7 @@ public:
 	// 조준이 카메라를 따라오는 빠르기 (마네킹 ABP의 부드러운 조준, 무기 반동의 "비조준 상체가 못 따라온 양" 공용)
 	float GetAimFollowSpeed() const { return AimFollowSpeed; }
 
-	// 점사 방아쇠 방식 (무기가 방아쇠를 당길 때 읽음)
+	// 점사 방아쇠 방식 (무기의 사격 컴포넌트가 방아쇠를 당길 때 읽음)
 	ETPSBurstTriggerMode GetBurstTriggerMode() const { return BurstTriggerMode; }
 
 	/**
@@ -114,7 +114,7 @@ public:
 
 	const TArray<FTPSServerStateSample>& GetServerStateHistory() const { return ServerStateHistory; }
 
-	// 사격 애니메이션 재생 (무기가 한 발마다 호출, 마네킹 ABP에 전달, bDryFire: 빈 격발이면 방아쇠 검지만)
+	// 사격 애니메이션 재생 (무기의 사격 컴포넌트가 한 발마다 호출, 마네킹 ABP에 전달, bDryFire: 빈 격발이면 방아쇠 검지만)
 	void PlayFireAnimation(bool bDryFire = false);
 
 	/**
@@ -242,7 +242,7 @@ protected:
 	ETPSBurstTriggerMode BurstTriggerMode = ETPSBurstTriggerMode::FullBurst;
 
 	// 사격 종료 보이스를 낼 최소 발 수 (이어진 사격 = 사격 자세가 유지되는 동안 쏜 발, 모드·누름과 무관)
-	//	- 마지막 발(또는 놓은 때) 뒤 무기의 FireStanceHoldTime 안에 다시 쏘면 이어서 셈
+	//	- 마지막 발(또는 놓은 때) 뒤 사격 컴포넌트의 FireStanceHoldTime 안에 다시 쏘면 이어서 셈
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1"))
 	int32 FireReleaseMinShots = 5;
 

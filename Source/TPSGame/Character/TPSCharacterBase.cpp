@@ -167,8 +167,8 @@ ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> Weapo
 	//	- 액터를 생성할 때 함꼐 넘길 설정 묶음
 	FActorSpawnParameters Params;
 
-	Params.Owner						  = this;		// 무기의 'Server RPC'가 이 캐릭터(플레이어 컨트롤러)를 통해 전달됨
-	Params.Instigator					  = this;		// 무기를 사용한 캐릭터, "이 무기가 일으킨 일은 이 캐릭터의 책임"이라는 표시
+	Params.Owner						  = this;	// 무기의 주인 = 이 캐릭터 (본인에게만 복제하는 무기 상태(탄창·약실·처리한 발 번호)를 이 캐릭터의 플레이어가 받음)
+	Params.Instigator					  = this;	// 무기를 사용한 캐릭터, "이 무기가 일으킨 일은 이 캐릭터의 책임"이라는 표시
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;	// 생성 위치에 다른 물체가 겹처 있어도 "무조건 생성"
 
 	// 무기 생성
@@ -501,7 +501,7 @@ void ATPSCharacterBase::PlayMotionFX()
 /**
  * 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출)
  *	- 끝나는 경우: 마지막 발(또는 놓은 때) 뒤 사격 자세 유지 시간이 지남 / 점프·재장전 등으로 사격 자세가 취소됨
- *	- 이어진 사격의 발 수를 무기에서 꺼내(0으로) FireReleaseMinShots발 이상이면 사격 종료 보이스 (오래 쏜 뒤 숨을 내쉼)
+ *	- 이어진 사격의 발 수를 무기의 사격 컴포넌트에서 꺼내(0으로) FireReleaseMinShots발 이상이면 사격 종료 보이스 (오래 쏜 뒤 숨을 내쉼)
  *	- 보이스는 내 화면 전용
  */
 void ATPSCharacterBase::OnFireStanceEnded()

@@ -18,7 +18,7 @@
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 {
-	// 매 프레임 할 일이 없음 (무기가 한 발마다 호출)
+	// 매 프레임 할 일이 없음 (사격 컴포넌트가 한 발마다 호출)
 	PrimaryComponentTick.bCanEverTick = false;
 }
 

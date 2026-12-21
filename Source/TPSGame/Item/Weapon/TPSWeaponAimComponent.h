@@ -7,8 +7,6 @@
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponAimComponent.generated.h"
 
-class ATPSWeapon;
-
 /**
  * 조준점 트레이스 결과 (조준 컴포넌트 내부, 호출한 프레임 안에서만 사용)
  *	- Point		: 조준점 (총신이 겨눌 곳, 총구 가림 비교 기준), 아무것도 안 맞으면 사거리 끝
@@ -25,11 +23,11 @@ struct FTPSAimTraceResult
 
 /**
  * 무기 조준 (무기가 기본 컴포넌트로 가짐, 계산만 하고 복제하지 않음)
- *	- 조준선		: 조준 시점(카메라·컨트롤러, 다른 화면은 복제된 조준 시점) + 조준점 트레이스
- *						-> 캐릭터 AO·상체 보정(조준점), 조준 시점 복제·서버 상태 기록, 서버 검증(조준선·사거리)이 사용
- *	- 총구 가림		: 조준점과 총신이 실제로 맞힐 곳을 비교 -> HUD 표시, 사격 제한(TooClose)
- *	- 무기가 맡는 것: 총구 위치·사격 방향, 총신이 겨눌 점(영점·총구 튐), 반동, 탄도, 서버 검증
- *	- 설정			: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(AimComponent)를 선택해 지정
+ *	- 조준선			: 조준 시점(카메라·컨트롤러, 다른 화면은 복제된 조준 시점) + 조준점 트레이스
+ *							-> 캐릭터 AO·상체 보정(조준점), 조준 시점 복제·서버 상태 기록, 서버 검증(조준선·사거리)이 사용
+ *	- 총구 가림			: 조준점과 총신이 실제로 맞힐 곳을 비교 -> HUD 표시, 사격 제한(TooClose)
+ *	- 다른 곳이 맡는 것	: 무기 = 총구 위치·사격 방향, 사격 컴포넌트 = 총신이 겨눌 점(영점·총구 튐)·반동·탄도·서버 검증
+ *	- 설정				: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(AimComponent)를 선택해 지정
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
 class TPSGAME_API UTPSWeaponAimComponent : public UTPSWeaponComponent

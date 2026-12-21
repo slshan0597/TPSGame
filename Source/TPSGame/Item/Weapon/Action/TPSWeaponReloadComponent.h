@@ -7,8 +7,6 @@
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponReloadComponent.generated.h"
 
-class ATPSWeapon;
-class ATPSCharacterBase;
 class UTPSWeaponAmmoComponent;
 class UAnimMontage;
 

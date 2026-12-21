@@ -7,7 +7,6 @@
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeaponMagazineComponent.generated.h"
 
-class ATPSWeapon;
 class AActor;
 class UStaticMesh;
 class UStaticMeshComponent;

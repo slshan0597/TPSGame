@@ -41,15 +41,15 @@ public:
 	 */
 	void PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh, bool bChambered) const;
 
-	// 사격 카메라 흔들림 (쏜 사람 화면만, 무기가 쏜 사람의 발사 처리에서 호출, bADS: 조준 중이면 조준 배율)
+	// 사격 카메라 흔들림 (쏜 사람 화면만, 사격 컴포넌트가 쏜 사람의 발사 처리에서 호출, bADS: 조준 중이면 조준 배율)
 	void PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const;
 
-	// 빈 격발 (탄창이 빈 채 방아쇠를 당김, 쏜 사람 화면만 = 무기가 방아쇠를 당길 때 호출)
+	// 빈 격발 (탄창이 빈 채 방아쇠를 당김, 쏜 사람 화면만 = 사격 컴포넌트가 방아쇠를 당길 때 호출)
 	//	- WeaponMesh	: 무기 애님 인스턴스가 있는 무기 메시 (방아쇠만 당김, 노리쇠는 그대로)
 	//	- Location		: 무기 위치
 	void PlayDryFire(USkeletalMeshComponent* WeaponMesh, const FVector& Location) const;
 
-	// 조정간 소리 (사격 모드끼리 바뀔 때, 무기의 OnRep_FireMode가 호출, 쏜 사람 화면 전용, Location: 무기 위치)
+	// 조정간 소리 (사격 모드끼리 바뀔 때, 사격 컴포넌트의 OnRep_FireMode가 호출, 쏜 사람 화면 전용, Location: 무기 위치)
 	void PlayFireModeSwitch(const FVector& Location) const;
 
 	// 무기 흔들림 소리 (캐릭터가 몸이 크게 움직일 때·매 걸음 호출, 쏜 사람 화면 전용, Location: 무기 위치)

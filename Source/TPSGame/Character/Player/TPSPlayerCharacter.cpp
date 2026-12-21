@@ -365,10 +365,10 @@ void ATPSPlayerCharacter::UpdateMoveSpeed()
 /**
  * 조준/사격 상태 갱신
  *	- 조준 = 조준 키 누름 && 현재 상태 규칙상 가능
- *	- 사격 = 무기가 사격 자세를 원함(방아쇠 누름 + 탄 있음 / 보장한 발 / 사격 자세 유지) && 현재 상태 규칙상 가능
+ *	- 사격 = 무기의 사격 컴포넌트가 사격 자세를 원함(방아쇠 누름 + 탄 있음 / 보장한 발 / 사격 자세 유지) && 현재 상태 규칙상 가능
  *	- 사격이 불가능해지면(공중·상체 동작 등 높은 우선순위) 보장한 발과 사격 자세 유지를 취소
  *	  (방아쇠를 계속 누르고 있으면 착지 등으로 다시 가능해질 때 자동 복귀)
- *	- 방아쇠 당김·놓음은 입력(OnFirePressed·OnFireReleased)이 무기에 직접 전달
+ *	- 방아쇠 당김·놓음은 입력(OnFirePressed·OnFireReleased)이 StartFire·StopFire로 무기의 사격 컴포넌트에 직접 전달
  *	- 바뀐게 없으면 아무것도 하지 않음 (서버 전송 절약)
  */
 void ATPSPlayerCharacter::RefreshCombatState()
