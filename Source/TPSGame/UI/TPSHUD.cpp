@@ -4,7 +4,7 @@
 #include "UI/TPSHUD.h"
 #include "Character/TPSCharacterTypes.h"
 #include "Character/Player/TPSPlayerCharacter.h"
-#include "Character/TPSCharacterHealthComponent.h"
+#include "Character/Status/TPSCharacterHealthComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"

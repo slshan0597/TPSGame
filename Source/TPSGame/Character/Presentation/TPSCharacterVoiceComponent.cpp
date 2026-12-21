@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Character/TPSCharacterVoiceComponent.h"
+#include "Character/Presentation/TPSCharacterVoiceComponent.h"
 #include "Sound/SoundBase.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"

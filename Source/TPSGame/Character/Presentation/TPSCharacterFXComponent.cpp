@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Character/TPSCharacterFXComponent.h"
+#include "Character/Presentation/TPSCharacterFXComponent.h"
 #include "Sound/SoundBase.h"
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"

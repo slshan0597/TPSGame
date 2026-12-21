@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Character/TPSCharacterHealthComponent.h"
+#include "Character/Status/TPSCharacterHealthComponent.h"
 #include "Net/UnrealNetwork.h"
 
 UTPSCharacterHealthComponent::UTPSCharacterHealthComponent()

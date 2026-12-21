@@ -18,10 +18,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTPSOnDeath, AActor*, Victim, ACont
 
 /**
  * 체력/피격/사망 처리 (복제 지원), 데미지 계산은 서버에서만 실행
- *  - 'ClassGroup = (Custom)'					: 블루프린트에서 컴포넌트를 추가할 때 'Custom' 분류 아래에 표시
+ *  - 'ClassGroup = (TPS)'						: 블루프린트에서 컴포넌트를 추가할 때 'TPS' 분류 아래에 표시 (다른 TPS 컴포넌트와 같은 분류)
  *  - 'meta = (BlueprintSpawnableComponent)'	: 블루프린트의 'Add' 버튼으로 이 컴포넌트에 직접 추가할 수 있게 함
  */
-UCLASS(ClassGroup = (Custom), meta = (BlueprintSpawnableComponent))
+UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
 class TPSGAME_API UTPSCharacterHealthComponent : public UActorComponent
 {
 	GENERATED_BODY()

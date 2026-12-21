@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AnimGraphNode_SkeletalControlBase.h"
-#include "Character/AnimNode_TPSCharacterSpine.h"
+#include "Character/Animation/AnimNode_TPSCharacterSpine.h"
 #include "AnimGraphNode_TPSCharacterSpine.generated.h"
 
 /**

@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Character/TPSCharacterAnimInstance.h"
+#include "Character/Animation/TPSCharacterAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Item/Weapon/TPSWeapon.h"
@@ -12,7 +12,7 @@
 #include "KismetAnimationLibrary.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
-#include "Character/TPSCharacterWeaponAnimSet.h"
+#include "Character/Animation/TPSCharacterWeaponAnimSet.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Animation/AnimSequence.h"
 

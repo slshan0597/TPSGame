@@ -1,7 +1,7 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include "Character/TPSCharacterRetargetAnimInstance.h"
+#include "Character/Animation/TPSCharacterRetargetAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
@@ -10,7 +10,7 @@
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
-#include "Character/TPSCharacterAnimInstance.h"
+#include "Character/Animation/TPSCharacterAnimInstance.h"
 #include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
 #include "Engine/SkeletalMeshSocket.h"
 

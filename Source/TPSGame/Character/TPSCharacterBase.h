@@ -182,15 +182,15 @@ protected:
 	UFUNCTION()
 	virtual void HandleDeath(AActor* Victim, AController* KillerController);
 
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Status")
 	TObjectPtr<UTPSCharacterHealthComponent> HealthComponent;
 
 	// 캐릭터 연출 (옷·장비 소리·발소리, 이후 파티클, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Presentation")
 	TObjectPtr<UTPSCharacterFXComponent> FXComponent;
 
 	// 캐릭터 보이스 (우선순위·최소 간격, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Presentation")
 	TObjectPtr<UTPSCharacterVoiceComponent> VoiceComponent;
 
 	// 착지 판단 (떨어지던 속도 cm/s, 캐릭터가 판단)

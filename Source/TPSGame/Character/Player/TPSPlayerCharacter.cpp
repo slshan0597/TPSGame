@@ -21,8 +21,8 @@
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
-#include "Character/TPSCharacterFXComponent.h"
-#include "Character/TPSCharacterVoiceComponent.h"
+#include "Character/Presentation/TPSCharacterFXComponent.h"
+#include "Character/Presentation/TPSCharacterVoiceComponent.h"
 
 ATPSPlayerCharacter::ATPSPlayerCharacter()
 {
