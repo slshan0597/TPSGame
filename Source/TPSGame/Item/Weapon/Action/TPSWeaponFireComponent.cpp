@@ -675,7 +675,7 @@ void UTPSWeaponFireComponent::HandleShot(const FVector& ShotOrigin, const FVecto
 		}
 
 		// 기대 방향과의 오차 (크로스헤어가 아닌 곳을 겨눈 사격)
-		//	- 받은 방향 바로 앞이 장애물이면 거부하지 않음 (벽에 붙어 쏘면 상체 보정이 줄어 총신이 크게 벗어나지만, 탄은 바로 앞 장애물에 맞으므로 이득이 없음)
+		//	- 받은 방향 바로 앞이 장애물이면 거부하지 않음 (탄은 바로 앞 장애물에 맞으므로 방향을 속여도 이득이 없음, 근접 조준은 MinAimDepth를 클라이언트와 공유해 오차가 없고 이 예외는 안전장치)
 		const bool bNearObstacle = IsShotNearObstacle(ShotOrigin, BulletDirection);
 
 		if (bLogShotValidation)
@@ -825,7 +825,7 @@ FVector UTPSWeaponFireComponent::GetBarrelAimPointFrom(const FVector& Origin, co
  * 기대 사격 방향 (서버 검증, 주어진 조준선 기준)
  *	- 클라이언트의 총신은 "조준선(카메라 -> 크로스헤어) 위의 어떤 점"을 겨눔, 그 깊이는 서버가 정확히 알 수 없음
  *	  (움직이는 다른 캐릭터의 위치가 화면마다 조금 다르고, 깊이 전환을 부드럽게 함)
- *	- 후보 1: 조준선 위에서 받은 사격선과 가장 가까운 점 (총구보다 50cm 앞 ~ 사거리로 제한)
+ *	- 후보 1: 조준선 위에서 받은 사격선과 가장 가까운 점 (총구보다 MinAimDepth 앞 ~ 사거리로 제한, 클라이언트 상체 보정과 같은 값)
  *	  두 직선 V + s·D(조준선), O + t·R(사격선)이 가장 가까운 s = (b·e - d) / (1 - b^2), b = D·R, d = D·(V - O), e = R·(V - O)
  *	- 후보 2: 사거리 끝 (사격선이 조준선과 앞에서 만나지 않고 벌어지면 가장 가까운 점이 계산상 뒤쪽이 됨 -> 이때는 먼 쪽이 가장 가까운 방향)
  *	- 두 후보를 겨눈 총신 방향(영점·총구 튐 포함) 중 받은 방향에 더 가까운 쪽 = 기대 방향
@@ -839,9 +839,10 @@ FVector UTPSWeaponFireComponent::GetExpectedShotDirection(const FVector& ShotOri
 	const double  E		= FVector::DotProduct(ShotDirection, W);
 	const double  Denom = 1.0 - B * B;
 
-	// 깊이 범위: 총구보다 50cm 앞 ~ 사거리
-	const double	  MinDepth = FMath::Max((ShotOrigin - ViewLocation) | ViewDirection, 0.0) + 50.0;
+	// 깊이 범위: 총구보다 MinAimDepth 앞 ~ 사거리 (조준 컴포넌트 값, 클라이언트 상체 보정과 같음)
 	const ATPSWeapon* Weapon   = GetWeapon();
+	const double	  MinAim   = Weapon ? static_cast<double>(Weapon->GetAimComponent()->GetMinAimDepth()) : 0.0;
+	const double	  MinDepth = FMath::Max((ShotOrigin - ViewLocation) | ViewDirection, 0.0) + MinAim;
 	const double	  AimRange = Weapon ? static_cast<double>(Weapon->GetAimComponent()->GetAimRange()) : 0.0;
 	const double	  MaxDepth = FMath::Max(AimRange, MinDepth);
 	const double	  Closest  = Denom > KINDA_SMALL_NUMBER ? (B * E - D) / Denom : MaxDepth;

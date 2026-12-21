@@ -63,9 +63,17 @@ public:
 	// 조준점을 찾는 최대 거리 (서버 검증의 기대 방향 깊이 범위도 사용)
 	float GetAimRange() const { return AimRange; }
 
+	// 총구 앞 최소 조준 깊이 (캐릭터 상체 보정이 겨누는 점, 서버 검증의 기대 방향 깊이 범위가 같은 값을 사용)
+	float GetMinAimDepth() const { return MinAimDepth; }
+
 protected:
 	// 조준점을 찾는 최대 거리 (먼 목표도 실제 지점을 찾아야 총신이 정확히 향함, 총알 사거리는 탄도로 결정)
 	UPROPERTY(EditDefaultsOnly, Category = "Aim") float AimRange = 100000.f;
+
+	// 총구 앞 최소 조준 깊이 (cm)
+	//	- 조준점이 총구 앞으로 이보다 가까우면(벽·캐릭터에 붙음) 이 깊이의 점을 겨눔 -> 근접에서 총신이 과하게 꺾이지 않음
+	//	- 서버 검증도 같은 값으로 기대 방향을 계산 (값이 다르면 원격 플레이어의 근접 사격이 방향 오차로 거부됨)
+	UPROPERTY(EditDefaultsOnly, Category = "Aim", meta = (ClampMin = "1")) float MinAimDepth = 50.f;
 
 	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
 	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)

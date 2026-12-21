@@ -139,7 +139,7 @@ protected:
 	//	- ServerFireGraceTime		: 준비 시간 유예 (사격 가능이 된 뒤 ReadyTime - 이 값 이상 지났으면 준비됨)
 	//	- ShotAngleTolerance		: 기대 방향과의 허용 오차 = 기본(조준 / 비조준) + 쏜 순간의 총구 튐(검증 전용 반동) + (비조준만) 조준 회전 속도 x ShotAngleTurnLagTimeHip
 	//									(비조준 상체가 카메라를 늦게 따라오는 시간, 상태 기록마다 그 순간의 회전 속도로 따로 계산해 하나라도 허용치 안이면 통과)
-	//	- ShotNearObstacleDistance	: 받은 사격 방향 바로 앞 이 거리 안이 장애물이면 방향 검사 생략 (벽에 붙어 쏘면 총신이 크게 벗어나지만 탄은 바로 앞 벽에 맞음)
+	//	- ShotNearObstacleDistance	: 받은 사격 방향 바로 앞 이 거리 안이 장애물이면 방향 검사 생략 (탄은 바로 앞 장애물에 맞아 방향 이득이 없음, 안전장치)
 	//	- bEnforceShotDirection		: 방향 오차로 실제 거부할지 (허용치 측정 중에는 끄고 로그만)
 	//	- bLogShotValidation		: 원격 플레이어의 발마다 검사 값과 거부 원인을 Output Log에 출력 (측정·디버깅용)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotOriginDistance    = 300.f;	// 총구가 캐릭터에서 이 거리보다 멀면 거부
