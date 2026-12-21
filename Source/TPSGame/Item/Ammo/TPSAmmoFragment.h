@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Core/TPSTypes.h"
+#include "Item/Ammo/TPSAmmoTypes.h"
 #include "Item/TPSItemFragment.h"
 #include "TPSAmmoFragment.generated.h"
 

@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "Core/TPSTypes.h"
+#include "Item/Ammo/TPSAmmoTypes.h"
 #include "TPSWeapon.generated.h"
 
 class  USkeletalMeshComponent;

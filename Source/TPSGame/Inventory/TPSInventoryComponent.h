@@ -4,14 +4,29 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "Core/TPSTypes.h"
+#include "Item/Ammo/TPSAmmoTypes.h"
 #include "TPSInventoryComponent.generated.h"
+
+/**
+ * 구경 하나의 탄약 수량 (인벤토리의 예비 탄약 한 줄, 시작 탄약 설정에도 사용)
+ */
+USTRUCT(BlueprintType)
+struct FTPSAmmoStack
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo")
+	ETPSAmmoType AmmoType = ETPSAmmoType::Ammo545x39;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Ammo", meta = (ClampMin = "0"))
+	int32 Count = 0;
+};
 
 /**
  * 플레이어 인벤토리 - 현재는 탄약 종류별 수량만 관리 (칸 단위 아이템은 인벤토리 단계에서 추가, 보류표 참고)
  *	- 수정은 서버에서만 이루어짐, 내용은 소유자(본인)에게만 복제됨
  */
-UCLASS( ClassGroup=(Custom), meta=(BlueprintSpawnableComponent) )
+UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
 class TPSGAME_API UTPSInventoryComponent : public UActorComponent
 {
 	GENERATED_BODY()
