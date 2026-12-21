@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Character.h"
-#include "Core/TPSTypes.h"
+#include "Character/TPSCharacterTypes.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSCharacterBase.generated.h"
 

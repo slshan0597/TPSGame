@@ -2,7 +2,7 @@
 
 
 #include "UI/TPSHUD.h"
-#include "Core/TPSTypes.h"
+#include "Character/TPSCharacterTypes.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Character/TPSCharacterHealthComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
