@@ -18,7 +18,6 @@
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 #include "Item/Weapon/TPSWeapon.h"
-#include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Character/TPSCharacterAimSyncComponent.h"
