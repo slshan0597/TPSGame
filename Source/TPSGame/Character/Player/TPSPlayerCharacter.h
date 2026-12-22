@@ -69,7 +69,7 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 400.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float ADSWalkSpeed	  = 200.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed	  = 900.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed	  = 800.f;
 
 	// 달리기가 허용되는 이동 각도 (정면 기준)
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintMaxAngle = 60.f;

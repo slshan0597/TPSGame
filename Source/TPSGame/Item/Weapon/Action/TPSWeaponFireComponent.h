@@ -6,6 +6,7 @@
 #include "Item/Weapon/TPSWeaponComponent.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "Item/Weapon/Action/TPSWeaponRecoil.h"
+#include "Item/Weapon/Action/TPSWeaponShotValidator.h"
 #include "Engine/NetSerialization.h"
 #include "TPSWeaponFireComponent.generated.h"
 
@@ -16,7 +17,7 @@ class APlayerController;
  * 사격 (무기가 기본 컴포넌트로 가짐, 서버 권한 방식)
  *	- 연사 타이밍과 사격 방향(총구 위치 + 총신 방향)은 발사하는 쪽(로컬 플레이어 / 서버 AI)에서 계산
  *	- 사격 방향은 이번 프레임 애니메이션이 끝난 뒤 측정 (Tick, TG_PostUpdateWork)
- *	- 서버는 받은 위치·방향을 검증한 뒤 판정용 총알 발사, 탄약 차감 (비행·명중·데미지는 UTPSBulletBallisticsSubsystem)
+ *	- 서버는 받은 위치·방향을 검증한 뒤(FTPSWeaponShotValidator) 판정용 총알 발사, 탄약 차감 (비행·명중·데미지는 UTPSBulletBallisticsSubsystem)
  *	- 화면용 총알: 쏜 사람은 즉시, 다른 사람은 Multicast로 받아서 발사 (데미지 없음)
  *	- 복제: 사격 모드(모두)·처리한 발 번호(본인)·사격 시드(처음 한 번), 무기 액터의 일부라 탄약 컴포넌트의 총 상태와 같은 갱신에 도착
  *	- 설정: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(FireComponent)를 선택해 지정
@@ -128,32 +129,9 @@ protected:
 	// 총알 경로 디버그 표시
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|FX") bool bDrawDebugTrace = false;
 
-	// 서버 검증 (원격 플레이어의 발은 쏜 시각의 서버 상태 기록으로 검사 = 되감기, 기록은 캐릭터의 조준 동기화 컴포넌트)
-	//	- 모든 발: 발 번호, 연사 속도(쏜 시각 기준 발사 예산), 출발점 거리, 큰 각도(최후 안전장치)
-	//	- 원격 플레이어만 (서버가 직접 조종하는 호스트·AI는 쏘는 쪽 검사를 그대로 믿음): 쏜 시각, 사격 가능 상태·준비 시간, 사격 경로, 기대 방향과의 오차
-	//	- 쏜 시각		: 쏘는 쪽 시계 + 서버가 관찰한 가장 작은 시간 차(= 가장 짧은 지연) -> 서버 시계 기준, 상태 기록 시간(조준 동기화 컴포넌트의 ServerStateHistoryTime)보다 오래되면 거부
-	//	- 되감기 구간	: 쏜 시각 - ServerRewindMargin ~ 지금 (서버는 클라이언트의 상태를 도착한 뒤 반영하므로, 쏜 순간의 상태는 쏜 시각 이후 기록에 있음)
-	//	- ServerFireBurstShots		: 발사 예산 최대치 (쏜 시각 간격 / 발사 간격만큼 채워지고 한 발에 1 소모, 쏘는 쪽 프레임 단위 오차와 지연 변화를 흡수)
-	//	- ServerRewindMargin		: 되감기 구간 앞쪽 여유 (이동 정보와 발사 요청의 도착 시간 차이, 프레임 오차)
-	//	- ServerRewindInterpStep	: 이웃한 상태 기록의 조준이 이 각도(도)보다 벌어지면 그 사이를 나눠서 평가 (네트워크에서 합쳐져 서버에 도착하지 않은 중간 조준 보완)
-	//	- ServerFireGraceTime		: 준비 시간 유예 (사격 가능이 된 뒤 ReadyTime - 이 값 이상 지났으면 준비됨)
-	//	- ShotAngleTolerance		: 기대 방향과의 허용 오차 = 기본(조준 / 비조준) + 쏜 순간의 총구 튐(검증 전용 반동) + (비조준만) 조준 회전 속도 x ShotAngleTurnLagTimeHip
-	//									(비조준 상체가 카메라를 늦게 따라오는 시간, 상태 기록마다 그 순간의 회전 속도로 따로 계산해 하나라도 허용치 안이면 통과)
-	//	- ShotNearObstacleDistance	: 받은 사격 방향 바로 앞 이 거리 안이 장애물이면 방향 검사 생략 (탄은 바로 앞 장애물에 맞아 방향 이득이 없음, 안전장치)
-	//	- bEnforceShotDirection		: 방향 오차로 실제 거부할지 (허용치 측정 중에는 끄고 로그만)
-	//	- bLogShotValidation		: 원격 플레이어의 발마다 검사 값과 거부 원인을 Output Log에 출력 (측정·디버깅용)
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotOriginDistance    = 300.f;	// 총구가 캐릭터에서 이 거리보다 멀면 거부
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float MaxShotAngleError		   = 60.f;	// 사격 방향이 조준 방향과 이 각도보다 다르면 거부
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ServerFireBurstShots	   = 2.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ServerRewindMargin	   = 0.05f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ServerRewindInterpStep   = 1.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ServerFireGraceTime	   = 0.15f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ShotAngleToleranceADS    = 3.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ShotAngleToleranceHip    = 6.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ShotAngleTurnLagTimeHip  = 0.12f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") float ShotNearObstacleDistance = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") bool  bEnforceShotDirection    = true;
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation") bool  bLogShotValidation	   = false;
+	// 서버 검증 (설정 설명은 FTPSWeaponShotValidationSettings, 'ShowOnlyInnerProperties': 구조체 안 항목을 바로 펼쳐 표시)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Validation", meta = (ShowOnlyInnerProperties))
+	FTPSWeaponShotValidationSettings ValidationSettings;
 
 private:
 	// 방아쇠 처리 (Tick에서 호출, 이번 프레임 애니메이션이 끝난 뒤): 쏠 이유·발 수 제한·연사 간격·준비 상태를 확인해 발사
@@ -178,16 +156,6 @@ private:
 
 	// 출발점에서 총신이 겨눌 점 (영점 + 총구 튐 BarrelKick, GetBarrelAimPoint는 출발점 = 지금 총구, 튐 = 지금 반동)
 	FVector GetBarrelAimPointFrom(const FVector& Origin, const FVector& AimPoint, const FVector2D& BarrelKick) const;
-
-	// 서버 검증
-	//	- GetExpectedShotDirection	: 받은 출발점에서 기대되는 사격 방향 (조준선 위에서 받은 방향과 가장 가까운 점을 겨눈 총신, 조준선은 되감기 구간의 상태 기록 중 하나, BarrelKick: 쏜 순간의 총구 튐)
-	//	- GetShotAngleTolerance		: 기대 방향과의 허용 각도 (AimTurnSpeed: 그 상태의 조준 회전 속도, RecoilDeviation: 쏜 순간의 총구 튐 크기)
-	//	- IsShotPathBlocked			: 몸 -> 손 -> 총구 경로가 막혔는지 (총구를 벽 너머로 내민 사격, BodyLocation: 쏜 순간의 캐릭터 위치)
-	//	- IsShotNearObstacle		: 받은 사격 방향 바로 앞(ShotNearObstacleDistance 안)이 장애물(캐릭터 제외)인지
-	FVector GetExpectedShotDirection(const FVector& ShotOrigin, const FVector& ShotDirection, const FVector& ViewLocation, const FVector& ViewDirection, const FVector2D& BarrelKick) const;
-	float	GetShotAngleTolerance(float AimTurnSpeed, float RecoilDeviation)																										  const;
-	bool	IsShotPathBlocked(const FVector& BodyLocation, const FVector& ShotOrigin, const FVector& ShotDirection)																	  const;
-	bool	IsShotNearObstacle(const FVector& ShotOrigin, const FVector& ShotDirection)																								  const;
 
 	// 정밀도
 	//	- GetAccuracyMOA	: 최종 정밀도 (무기 x 추후 탄약·부착물 배율)
@@ -229,19 +197,18 @@ private:
 	UFUNCTION()
 	void OnRep_FireMode(ETPSFireMode OldMode);
 
-	int32 LocalShotIndex	  = 0;		// 쏜 발 수 (다음 발 번호, 쏜 사람 쪽)
-	int32 LastServerShotIndex = -1;		// 서버가 마지막으로 받은 발 번호 (같은 요청 반복·조작 차단)
-	float BarrelLength		  = 0.f;	// 손잡이(무기 위치) -> 총구 거리 (서버의 사격 경로 검사, 무기 고유값)
+	int32 LocalShotIndex = 0;		// 쏜 발 수 (다음 발 번호, 쏜 사람 쪽)
+	float BarrelLength	 = 0.f;	// 손잡이(무기 위치) -> 총구 거리 (서버의 사격 경로 검사, 무기 고유값)
 
-	FTPSWeaponRecoil Recoil;							// 반동 상태와 계산 (총구 튐·조준 이동)
-	FTPSWeaponRecoil ValidationRecoil;					// 서버 검증 전용 반동 (원격 플레이어의 쏜 시각 간격으로 진행 -> 쏜 순간의 총구 튐 재현, 화면용 Recoil은 받아들인 시각 기준)
-	float			 ValidationRecoilTime = -1000.f;	// 검증 전용 반동을 마지막으로 진행한 쏜 시각
+	FTPSWeaponRecoil Recoil;	// 반동 상태와 계산 (총구 튐·조준 이동)
 
-	float TimeBetweenShots		 = 0.1f;
-	float LastLocalFireTime		 = -1000.f;
-	float ServerFireBudget		 = 0.f;								// 서버 발사 예산 (쏜 시각 간격만큼 채워지고 한 발에 1 소모, 최대 ServerFireBurstShots)
-	float LastServerFireTime	 = -1000.f;							// 서버가 마지막으로 받아들인 발의 쏜 시각 (서버 시계)
-	float ServerClientTimeOffset = TNumericLimits<float>::Max();	// 서버 시계 - 쏘는 쪽 시계의 가장 작은 값 (= 가장 짧은 지연, 쏜 시각을 서버 시계로 바꿀 때 더함)
+	// 서버 사격 검증 (서버 기록과 판정, 쏘는 쪽 계산을 다시 하므로 이 컴포넌트의 설정·계산 함수를 직접 읽게 friend로 허용)
+	FTPSWeaponShotValidator ShotValidator;
+
+	friend struct FTPSWeaponShotValidator;
+
+	float TimeBetweenShots  = 0.1f;
+	float LastLocalFireTime = -1000.f;
 
 	// 방아쇠 상태 (쏘는 쪽 전용, 복제 안 함)
 	//	- bTriggerHeld		: 방아쇠를 누르고 있음
