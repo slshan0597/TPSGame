@@ -133,7 +133,7 @@ protected:
 	virtual void Landed(const FHitResult& Hit) override;
 
 	// 몸이 크게 움직임 (옷·장비 소리 + 들고 있는 무기의 흔들림 소리, 겹침은 각 사운드 큐의 Concurrency)
-	//	- 점프·착지(여기), 달리기 자세 시작·끝(플레이어 캐릭터)
+	//	- 점프·착지(여기), 달리기 자세 시작·끝, 앉기·일어서기(플레이어 캐릭터)
 	void PlayMotionFX();
 
 	// 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출): 이어진 사격이 FireReleaseMinShots발 이상이면 사격 종료 보이스

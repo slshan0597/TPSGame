@@ -21,6 +21,7 @@ enum class ETPSAimStage : uint8
  * 캐릭터 이동 상태 (조준/사격 규칙을 정하는 기준)
  *	- 여러 상태가 겹치면 GetMoveState의 우선순위로 하나만 고름
  *	- 새 상태는 여기에 값을 추가하고, GetMoveState 판정 + MoveStateRules 규칙을 한 줄씩 추가
+ *	- 앉기는 여기에 없음: 할 수 있는 것이 서 있을 때와 같은 자세라서 엔진의 IsCrouched로 확인 (규칙이 달라지면 그때 추가)
  */
 UENUM(BlueprintType)
 enum class ETPSMoveState : uint8

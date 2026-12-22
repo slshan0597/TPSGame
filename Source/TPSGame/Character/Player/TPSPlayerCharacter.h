@@ -31,13 +31,17 @@ public:
 	virtual void PawnClientRestart()													 override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	// 앉기 시작·끝 (캡슐 높이가 바뀐 직후 엔진이 호출, 모든 화면): 숨은 마네킹과 카메라 높이를 캡슐에 맞춤
+	virtual void OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust) override;
+	virtual void OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)	 override;
+
 	UFUNCTION(BlueprintPure, Category = "Aim") ETPSAimStage GetAimStage() const { return AimStage; }
 	UFUNCTION(BlueprintPure, Category = "Aim") bool		    IsADS()		  const { return AimStage == ETPSAimStage::ADS; }
 	UFUNCTION(BlueprintPure, Category = "Aim") bool		    IsFiring()	  const { return bIsFiring; }
 
 	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprinting() const { return bIsSprinting;  }
 
-	// 실제로 달리는 중인지 (달리기 키 + 조준/사격 키·상태 아님 + 앞으로 이동)
+	// 실제로 달리는 중인지 (달리기 키 + 앉지 않음 + 조준/사격 키·상태 아님 + 앞으로 이동)
 	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprintActive() const;
 
 	// 걷기 최고 속도 (HUD 임시 처리용: 달리기 판정인데 실제 속도가 이보다 느린지 확인)
@@ -59,7 +63,11 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultFOV		= 90.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSFOV			= 65.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSInterpSpeed	= 12.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax   = 80.f;		// 카메라(위)의 최대 각도
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax	= 80.f;		// 카메라(위)의 최대 각도
+
+	// 앉기 카메라 (서 있을 때 높이에서 CrouchCameraDrop만큼 부드럽게 내려감, 캡슐이 줄어드는 양과 무관한 최종 높이 차이)
+	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0")) float CrouchCameraDrop		= 40.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0")) float CrouchCameraInterpSpeed = 10.f;
 
 	// 애니메이션 원본 메시 (숨은 마네킹, 메시 에셋·ABP는 블루프린트에서 지정)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components") TObjectPtr<USkeletalMeshComponent> AnimSourceMesh;
@@ -70,6 +78,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 400.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float ADSWalkSpeed	  = 200.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed	  = 800.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float CrouchWalkSpeed  = 200.f;	// 앉아 걷기 (조준 중에는 ADSWalkSpeed와 비교해 느린 쪽)
 
 	// 달리기가 허용되는 이동 각도 (정면 기준)
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintMaxAngle = 60.f;
@@ -91,6 +100,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 ReloadAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 SprintAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireModeAction;	// 사격 모드 변경 (B)
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 CrouchAction;
+
+	// 앉기 키 방식 (켬: 누를 때마다 앉기/일어서기, 끔: 누르고 있는 동안만 앉기, 추후 게임 옵션에서 플레이어가 고른 값으로)
+	UPROPERTY(EditDefaultsOnly, Category = "Input") bool bToggleCrouch = true;
 
 private:
 	void Move(const FInputActionValue& Value);
@@ -103,6 +116,15 @@ private:
 	void OnSprintPressed();
 	void OnSprintReleased();
 	void OnFireModePressed();
+	void OnJumpPressed();
+	void OnCrouchPressed();
+	void OnCrouchReleased();
+
+	// 앉기/일어서기 요청 (이동 컴포넌트가 다음 이동에서 처리, 서버 전달·다른 화면 복제는 엔진이 맡음)
+	void SetCrouching(bool bCrouching);
+
+	// 앉기 카메라 높이 갱신 (Tick: 부드럽게 이동, 앉기 시작·끝: DeltaSeconds 0으로 캡슐이 바뀐 만큼만 되돌림)
+	void UpdateCrouchCamera(float DeltaSeconds);
 
 	// 동기화 (상태를 로컬에 적용하고 서버로 전송)
 	void SetCombatState(ETPSAimStage NewAimStage, bool bFiring);
@@ -120,7 +142,7 @@ private:
 	// 자동 재장전 (동작 시작 가능 + 사격 상태 아님 + 쏠 탄 없음 + 재장전할 것이 있음이 충족되는 순간 시도)
 	void TryAutoReload();
 
-	// 몸 움직임 연출 감지 (본인 화면, Tick: 달리기 자세 시작·끝)
+	// 몸 움직임 연출 감지 (본인 화면, Tick: 달리기 자세 시작·끝, 앉기·일어서기)
 	void UpdateMotionFX();
 
 	// 걸음마다 (캐릭터 FX의 걸음 알림에 연결, 달리기 숨소리)
@@ -145,6 +167,12 @@ private:
 
 	// 직전 프레임에 달리기 자세였는지 (몸 움직임 연출 감지, 본인 컴퓨터 전용)
 	bool bWasSprintPose = false;
+
+	// 직전 프레임에 앉아 있었는지 (몸 움직임 연출 감지, 본인 컴퓨터 전용)
+	bool bWasCrouchPose = false;
+
+	// 지금 카메라가 내려간 양 (0 = 서 있을 때 높이 ~ CrouchCameraDrop, 서버도 같은 값으로 계산 -> 사격 검증의 조준 시점이 맞음)
+	float CurrentCrouchCameraDrop = 0.f;
 
 	// 달린 걸음 수 (숨 간격·숨 번호, 달리는 걸음에서만 늘고 초기화하지 않음 -> 다시 달리면 박자·순서가 이어짐, 본인 컴퓨터 전용)
 	int32 SprintStepCount = 0;

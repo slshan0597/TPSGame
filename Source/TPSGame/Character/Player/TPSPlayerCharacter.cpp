@@ -33,7 +33,8 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	// 캐릭터 메시 배치: 캡슐 바닥에 발이 닿게 절반 높이만큼 내리고, 메시 정면(+Y)을 캐릭터 정면(+X)으로 돌림
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -84.f), FRotator(0.f, -90.f, 0.f));
 
-	BaseEyeHeight = 68.f;	// 눈 높이 (캡슐 중심 기준, 카메라가 없을 때의 시점·복제 조준 시점을 받기 전 기준)
+	BaseEyeHeight	  = 68.f;	// 눈 높이 (캡슐 중심 기준, 카메라가 없을 때의 시점·복제 조준 시점을 받기 전 기준)
+	CrouchedEyeHeight = 48.f;	// 앉았을 때 눈 높이 (줄어든 캡슐 중심 기준)
 
 	// 캐릭터(캡슐)는 카메라 좌우 방향으로 즉시 회전 (사격·판정 기준)
 	//	- 화면의 하체는 애님 인스턴스가 부드럽게 따라 돌림 (RootYawOffset), 상체는 부드러운 조준을 따라감 (AO)
@@ -46,6 +47,11 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	MoveComp->bOrientRotationToMovement		= false;	// 이동 방향으로 자동 회전 안 함
 	MoveComp->bUseControllerDesiredRotation = false;	// 회전은 위의 컨트롤러 Yaw가 맡음
 	MoveComp->MaxWalkSpeed					= DefaultWalkSpeed;
+
+	// 앉기 (엔진 내장 기능: 캡슐 높이 변경, 이동 예측, 머리 위가 막히면 앉은 채 유지, 다른 화면 복제)
+	MoveComp->GetNavAgentPropertiesRef().bCanCrouch = true;		// 앉기 허용 (엔진 기본값은 꺼짐)
+	MoveComp->bCanWalkOffLedgesWhenCrouching		= true;		// 앉은 채 턱에서 내려갈 수 있음 (엔진 기본값은 턱 끝에서 멈춤)
+	MoveComp->SetCrouchedHalfHeight(60.f);						// 앉았을 때 캡슐 절반 높이 (전체 1.2m, 서 있을 때 84 = 1.68m)
 
 	// CreateDefaultSubobject	: 생성자에서 컴포넌트를 만들 때 쓰는 언리얼 전용 함수
 	// TEXT("CameraBoom")		: 블루프린트의 Component 패널에 표시될 이름
@@ -180,7 +186,7 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 
 	EIC->BindAction(MoveAction,     ETriggerEvent::Triggered, this, &ATPSPlayerCharacter::Move);
 	EIC->BindAction(LookAction,     ETriggerEvent::Triggered, this, &ATPSPlayerCharacter::Look);
-	EIC->BindAction(JumpAction,     ETriggerEvent::Started,   this, &ACharacter::Jump);
+	EIC->BindAction(JumpAction,		ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnJumpPressed);
 	EIC->BindAction(JumpAction,     ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 	EIC->BindAction(ADSAction,	    ETriggerEvent::Started,	  this, &ATPSPlayerCharacter::OnADSPressed);
 	EIC->BindAction(ADSAction,	    ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnADSReleased);
@@ -190,6 +196,8 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	EIC->BindAction(SprintAction,   ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnSprintPressed);
 	EIC->BindAction(SprintAction,   ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnSprintReleased);
 	EIC->BindAction(FireModeAction, ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnFireModePressed);
+	EIC->BindAction(CrouchAction,	ETriggerEvent::Started,   this, &ATPSPlayerCharacter::OnCrouchPressed);
+	EIC->BindAction(CrouchAction,	ETriggerEvent::Completed, this, &ATPSPlayerCharacter::OnCrouchReleased);
 }
 
 void ATPSPlayerCharacter::Tick(float DeltaSeconds)
@@ -198,6 +206,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 
 	// 상태와 이동 방향에 따른 최고 속도(서버/클라이언트 모두 계산)
 	UpdateMoveSpeed();
+
+	// 앉기 카메라 높이 (서버도 계산: 원격 플레이어의 사격 검증이 서버의 카메라 위치를 씀)
+	UpdateCrouchCamera(DeltaSeconds);
 
 	// 서버: 사격 검증 상태 (원격 플레이어의 발사 요청이 사격 가능 상태·준비 시간을 지켰는지 판단할 기록)
 	if (HasAuthority()) AimSyncComponent->UpdateServerFireState(DeltaSeconds);
@@ -217,12 +228,12 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 자동 재장전 조건이 충족되는 순간 재장전
 	TryAutoReload();
 
-	// 몸이 크게 움직이는 순간 (달리기 자세 시작·끝) -> 옷·장비·무기 흔들림 소리
+	// 몸이 크게 움직이는 순간 (달리기 자세 시작·끝, 앉기·일어서기) -> 옷·장비·무기 흔들림 소리
 	UpdateMotionFX();
 
 	// 조준 시 카메라 줌 보간 (본인 화면에서만)
 	const float TargetArm = IsADS() ? ADSArmLength : DefaultArmLength;
-	const float TargetFOV = IsADS() ? ADSFOV : DefaultFOV;
+	const float TargetFOV = IsADS() ? ADSFOV	   : DefaultFOV;
 
 	// 현재 스프링암 길이 보간
 	// 'FMath::FInterpTo(현재값, 목표값, 지난 시간, 속도)	: 보간 함수
@@ -334,7 +345,12 @@ void ATPSPlayerCharacter::OnFireModePressed() { CycleFireMode(); }
  * 달리기 입력
  *	- 조준과 같은 방식으로 로컬 적용 + 서버 전달
  */
-void ATPSPlayerCharacter::OnSprintPressed()  { SetSprinting(true); }
+void ATPSPlayerCharacter::OnSprintPressed()
+{
+	SetCrouching(false);	// 앉아 있으면 일어나서 달림
+	SetSprinting(true);
+}
+
 void ATPSPlayerCharacter::OnSprintReleased() { SetSprinting(false); }
 
 void ATPSPlayerCharacter::SetSprinting(bool bSprinting)
@@ -350,7 +366,94 @@ void ATPSPlayerCharacter::ServerSetSprinting_Implementation(bool bSprinting)
 }
 
 /**
+ * 앉기 입력
+ *	- 토글(bToggleCrouch 켬): 누를 때마다 반대로 / 홀드(끔): 누르고 있는 동안만
+ *	- 기준은 실제 자세(IsCrouched)가 아니라 요청(bWantsToCrouch)
+ *	  -> 낮은 천장 아래에서 일어서기를 눌러 두면 앉은 채 있다가 빠져나오는 순간 일어서고, 그 전에 다시 누르면 요청이 취소됨
+ */
+void ATPSPlayerCharacter::OnCrouchPressed()
+{
+	SetCrouching(bToggleCrouch ? !GetCharacterMovement()->bWantsToCrouch : true);
+}
+
+void ATPSPlayerCharacter::OnCrouchReleased()
+{
+	if (!bToggleCrouch) SetCrouching(false);
+}
+
+/**
+ * 점프 입력: 앉아 있으면 일어서기만 함 (한 번 더 누르면 점프)
+ */
+void ATPSPlayerCharacter::OnJumpPressed()
+{
+	if (IsCrouched() || GetCharacterMovement()->bWantsToCrouch) SetCrouching(false);
+	else														Jump();
+}
+
+/**
+ * 앉기/일어서기 요청
+ *	- 'bWantsToCrouch'	: 이동 컴포넌트가 다음 이동에서 보고 실제로 앉거나 일어섬
+ *	  이동 정보에 실려 서버로 가고, 서버의 결과(bIsCrouched)가 다른 화면에 복제됨 -> 달리기처럼 따로 RPC를 보내지 않음
+ *	- 공중에서는 새로 앉지 않음 (앉은 채 턱에서 떨어지는 것은 앉은 자세 유지)
+ */
+void ATPSPlayerCharacter::SetCrouching(bool bCrouching)
+{
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+
+	if (bCrouching && MoveComp->IsFalling()) return;
+
+	MoveComp->bWantsToCrouch = bCrouching;
+}
+
+/**
+ * 앉기 시작·끝 (캡슐 높이가 바뀐 직후 엔진이 호출, 본인·서버·다른 화면 모두)
+ *	- 엔진은 캡슐 중심이 내려간 만큼 캐릭터의 기본 메시(Mesh)만 올려 발을 바닥에 둠 -> 숨은 마네킹(AnimSource)도 같은 높이로
+ *	- 'GetBaseTranslationOffset'		: 엔진이 방금 정한 메시 기준 위치 (다른 화면의 네트워크 보간이 섞이지 않은 값)
+ *	- 'SetRelativeLocation_Direct'		: 상대 위치 값만 바로 저장 (엔진이 Mesh에 하는 방식과 같음)
+ *	  이동 계산 중에는 자식의 실제 위치 갱신이 미뤄져 있어, 'SetRelativeLocation'은 이미 그 자리에 있는 것으로 보고 값을 저장하지 않음
+ *	  -> 숨은 마네킹이 바닥에 묻히고 발 IK가 발을 끌어올려, 보이는 캐릭터의 발이 공중에 뜸
+ *	- 'UpdateComponentToWorld'			: 저장한 값으로 실제 위치를 바로 다시 계산 (이동 없이 앉기 복제만 도착한 다른 화면에서도 맞게)
+ *	- 카메라는 캡슐 중심을 따라 한 번에 내려가므로 그만큼 되돌림 (이후 Tick에서 부드럽게 내려감)
+ */
+void ATPSPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+
+	AnimSourceMesh->SetRelativeLocation_Direct(GetBaseTranslationOffset());
+	AnimSourceMesh->UpdateComponentToWorld();
+
+	UpdateCrouchCamera(0.f);
+}
+
+void ATPSPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
+{
+	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
+
+	AnimSourceMesh->SetRelativeLocation_Direct(GetBaseTranslationOffset());
+	AnimSourceMesh->UpdateComponentToWorld();
+
+	UpdateCrouchCamera(0.f);
+}
+
+/**
+ * 앉기 카메라 높이
+ *	- 내려간 양(CurrentCrouchCameraDrop)을 목표(앉음 = CrouchCameraDrop, 서 있음 = 0)로 부드럽게 옮김
+ *	- 'TargetOffset'	: 스프링암 시작점을 옮기는 값 (월드 기준), 캡슐 중심이 내려간 양은 되돌리고 위에서 구한 양만 내림
+ *	  -> 캡슐 높이가 한 번에 바뀌어도 카메라는 튀지 않음
+ */
+void ATPSPlayerCharacter::UpdateCrouchCamera(float DeltaSeconds)
+{
+	CurrentCrouchCameraDrop = FMath::FInterpTo(CurrentCrouchCameraDrop, IsCrouched() ? CrouchCameraDrop : 0.f, DeltaSeconds, CrouchCameraInterpSpeed);
+
+	const float StandHalfHeight = GetDefault<ACharacter>(GetClass())->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	const float CapsuleDrop		= StandHalfHeight - GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+
+	CameraBoom->TargetOffset.Z = CapsuleDrop - CurrentCrouchCameraDrop;
+}
+
+/**
  * 최고 속도 결정
+ *	- 앉아 있는 동안 엔진은 MaxWalkSpeed 대신 MaxWalkSpeedCrouched를 씀
  */
 void ATPSPlayerCharacter::UpdateMoveSpeed()
 {
@@ -359,7 +462,8 @@ void ATPSPlayerCharacter::UpdateMoveSpeed()
 	if		(IsADS())		   Speed = ADSWalkSpeed;
 	else if (IsSprintActive()) Speed = SprintSpeed;
 
-	GetCharacterMovement()->MaxWalkSpeed = Speed;
+	GetCharacterMovement()->MaxWalkSpeed		 = Speed;
+	GetCharacterMovement()->MaxWalkSpeedCrouched = IsADS() ? FMath::Min(ADSWalkSpeed, CrouchWalkSpeed) : CrouchWalkSpeed;
 }
 
 /**
@@ -413,15 +517,18 @@ void ATPSPlayerCharacter::TryAutoReload()
 /**
  * 몸 움직임 연출 감지 (본인 화면, Tick)
  *	- 달리기 자세 시작·끝: 달리기 키가 아니라 실제 달리기 자세(이동 상태 Sprinting) 기준 (총을 내리고 드는 순간)
+ *	- 앉기·일어서기: 실제로 자세가 바뀐 순간 (천장에 막혀 못 일어서면 소리 없음)
  *	- 점프·착지는 캐릭터 베이스, 걸음은 캐릭터 FX (조준 진입·해제, 시점 회전은 행동이 아니라 소리 없음)
  */
 void ATPSPlayerCharacter::UpdateMotionFX()
 {
 	const bool bSprintPose = GetMoveState() == ETPSMoveState::Sprinting;
+	const bool bCrouchPose = IsCrouched();
 
-	if (bSprintPose != bWasSprintPose) PlayMotionFX();
+	if (bSprintPose != bWasSprintPose || bCrouchPose != bWasCrouchPose) PlayMotionFX();
 
 	bWasSprintPose = bSprintPose;
+	bWasCrouchPose = bCrouchPose;
 }
 
 /**
@@ -461,13 +568,14 @@ bool ATPSPlayerCharacter::IsMovingForward() const
  *	- 조준/사격 키를 누르고 있으면 달리기가 양보 -> 키를 누르는 순간 Default 상태가 되어 규칙상 조준/사격 가능
  *	- 누름 상태는 본인 컴퓨터만 알고, 서버/다른 플레이어는 복제된 실제 상태(AimStage, bIsFiring)로 판정
  *	- 상체 동작(재장전 등) 중에는 달리지 않음 (동작이 달리기보다 우선)
+ *	- 앉아 있으면 달리지 않음 (달리기 키를 누르면 먼저 일어섬, 천장에 막혀 있으면 빠져나와 일어선 뒤부터 달림)
  */
 bool ATPSPlayerCharacter::IsSprintActive() const
 {
 	const bool bCombatInput = bADSHeld || bFireHeld || IsADS() || bIsFiring;
 	const bool bInAction    = GetActionState() != ETPSActionState::None;
 
-	return bIsSprinting && !bCombatInput && !bInAction && IsMovingForward();
+	return bIsSprinting && !IsCrouched() && !bCombatInput && !bInAction && IsMovingForward();
 }
 
 // 이동 상태 (우선순위: 공통 상태(공중) > 달리기 > 기본)
