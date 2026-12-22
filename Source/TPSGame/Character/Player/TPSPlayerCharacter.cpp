@@ -219,6 +219,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 
 	if (!IsLocallyControlled()) return;
 
+	// 토글 달리기를 끝낼지 확인 (앉기보다 먼저)
+	RefreshSprint(DeltaSeconds);
+
 	// 앉기 의사와 현재 상태로 앉기 요청을 맞춤 (착지·달리기 시작과 끝 포함)
 	RefreshCrouch();
 
@@ -346,20 +349,56 @@ void ATPSPlayerCharacter::OnFireModePressed() { CycleFireMode(); }
 
 /**
  * 달리기 입력
- *	- 조준과 같은 방식으로 로컬 적용 + 서버 전달
+ *	- 달리기 의사(bIsSprinting)를 조준과 같은 방식으로 로컬 적용 + 서버 전달, 실제로 달리는지는 IsSprintActive
+ *	- 홀드(bToggleSprint 끔): 누르고 있는 동안
+ *	- 토글(켬): 누르면 켜지고 떼어도 유지, 다시 누르거나 앉거나 달릴 조건이 깨지면 끝 (RefreshSprint)
  */
 void ATPSPlayerCharacter::OnSprintPressed()
 {
+	bSprintHeld = true;
+
+	// 토글로 달리는 중에 다시 누름
+	if (bToggleSprint && bIsSprinting)
+	{
+		StopSprint();
+
+		return;
+	}
+
 	bSprintOverCrouch = true;	// 앉아 있으면, 실제로 달리기 시작할 때 일어섬 (RefreshCrouch)
+	SprintBrokenTime  = 0.f;
 
 	SetSprinting(true);
 }
 
 void ATPSPlayerCharacter::OnSprintReleased()
 {
+	bSprintHeld = false;
+
+	if (!bToggleSprint) StopSprint();
+}
+
+void ATPSPlayerCharacter::StopSprint()
+{
 	bSprintOverCrouch = false;
 
-	SetSprinting(false);
+	if (bIsSprinting) SetSprinting(false);
+}
+
+/**
+ * 토글 달리기 끝내기 (본인 화면, Tick)
+ *	- 키를 뗀 상태에서 달릴 조건(앞으로 이동, 조준/사격·동작 아님)이 SprintToggleGraceTime 동안 깨져 있으면 끝
+ *	  -> 멈추거나 조준·사격·재장전을 하고 나면 저절로 다시 달리지 않음 (다시 달리려면 다시 누름)
+ *	- 키를 누르고 있는 동안은 홀드처럼 끝내지 않음 (앞으로 이동 키보다 먼저 눌러도 무시되지 않게)
+ *	- 점프: 앞으로 이동 중이면 공중에서도 조건이 유지되므로 착지 뒤 계속 달림
+ */
+void ATPSPlayerCharacter::RefreshSprint(float DeltaSeconds)
+{
+	if (!bToggleSprint || !bIsSprinting) return;
+
+	SprintBrokenTime = (bSprintHeld || WantsSprint()) ? 0.f : SprintBrokenTime + DeltaSeconds;
+
+	if (SprintBrokenTime > SprintToggleGraceTime) StopSprint();
 }
 
 void ATPSPlayerCharacter::SetSprinting(bool bSprinting)
@@ -384,6 +423,8 @@ void ATPSPlayerCharacter::OnCrouchPressed()
 	if (bToggleCrouch && GetCharacterMovement()->IsFalling()) return;
 
 	bSprintOverCrouch = false;	// 달리는 중이면 앉기가 우선 (나중에 누른 쪽)
+
+	if (bToggleSprint) StopSprint();	// 토글 달리기는 앉으면 끝 (일어서도 저절로 달리지 않음)
 
 	if		(!bToggleCrouch || !bCrouchWanted) bCrouchWanted = true;
 	else if (TryStandUp())					   bCrouchWanted = false;
@@ -447,6 +488,8 @@ void ATPSPlayerCharacter::RefreshCrouch()
 	{
 		bSprintOverCrouch = false;
 		bSprintWins		  = false;
+
+		if (bToggleSprint) StopSprint();
 	}
 
 	if (bSprintWins && bToggleCrouch) bCrouchWanted = false;

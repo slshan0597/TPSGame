@@ -111,6 +111,12 @@ protected:
 	// 앉기 키 방식 (켬: 누를 때마다 앉기/일어서기, 끔: 누르고 있는 동안만 앉기, 추후 게임 옵션에서 플레이어가 고른 값으로)
 	UPROPERTY(EditDefaultsOnly, Category = "Input") bool bToggleCrouch = true;
 
+	// 달리기 키 방식 (켬: 한 번 누르면 떼어도 계속 달림, 끔: 누르고 있는 동안만 달리기, 추후 게임 옵션에서 플레이어가 고른 값으로)
+	UPROPERTY(EditDefaultsOnly, Category = "Input") bool bToggleSprint = false;
+
+	// 토글 달리기가 끝나기까지 (달릴 조건이 이 시간(초) 동안 깨져 있으면 끝, 빠르게 돌거나 방향 키를 바꾸는 순간에 끊기지 않게)
+	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0")) float SprintToggleGraceTime = 0.15f;
+
 private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -141,6 +147,12 @@ private:
 	// 동기화 (상태를 로컬에 적용하고 서버로 전송)
 	void SetCombatState(ETPSAimStage NewAimStage, bool bFiring);
 	void SetSprinting(bool bSprinting);
+
+	// 달리기 의사를 끝냄 (홀드: 키를 뗌, 토글: 다시 누름·앉기·달릴 조건이 깨짐)
+	void StopSprint();
+
+	// 토글 달리기를 끝낼지 확인 (본인 화면, Tick)
+	void RefreshSprint(float DeltaSeconds);
 
 	// 누름 상태 + 현재 규칙으로 실제 조준/사격 상태를 갱신 (바뀔 때만 적용)
 	void RefreshCombatState();
@@ -182,6 +194,10 @@ private:
 
 	// 달리기 키를 앉기 키보다 나중에 눌렀는지 (앉기와 달리기는 나중에 누른 쪽이 우선, 본인 컴퓨터 전용)
 	bool bSprintOverCrouch = false;
+
+	// 달리기 키 누름 상태와, 토글로 달리는 중 달릴 조건이 깨져 있던 시간 (본인 컴퓨터 전용)
+	bool  bSprintHeld	   = false;
+	float SprintBrokenTime = 0.f;
 
 	// 마지막으로 천장에 막혀 일어서지 못한 시각 (HUD 표시용, 본인 컴퓨터 전용)
 	float StandBlockedTime = -1000.f;
