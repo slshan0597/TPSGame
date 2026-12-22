@@ -97,7 +97,7 @@ public:
 	// 캐릭터 보이스 (무기의 재장전 컴포넌트가 재장전 보이스에 사용)
 	UTPSCharacterVoiceComponent* GetVoiceComponent() const { return VoiceComponent; }
 
-	// 조준 동기화 (무기의 사격 컴포넌트가 서버 검증 기록, 조준 컴포넌트가 다른 화면 조준 시점에 사용)
+	// 조준 동기화 (무기의 사격 검증이 서버 검증 기록, 조준 컴포넌트가 다른 화면 조준 시점에 사용)
 	UTPSCharacterAimSyncComponent* GetAimSyncComponent() const { return AimSyncComponent; }
 
 	// 무기를 생성해서 손에 장착 (서버 전용)
