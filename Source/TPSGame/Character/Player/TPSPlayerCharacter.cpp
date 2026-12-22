@@ -219,6 +219,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 
 	if (!IsLocallyControlled()) return;
 
+	// 앉기 의사와 현재 상태로 앉기 요청을 맞춤 (착지·달리기 시작과 끝 포함)
+	RefreshCrouch();
+
 	// 무기 준비 시간 (사격 상태보다 먼저)
 	UpdateWeaponReady(DeltaSeconds);
 
@@ -347,11 +350,17 @@ void ATPSPlayerCharacter::OnFireModePressed() { CycleFireMode(); }
  */
 void ATPSPlayerCharacter::OnSprintPressed()
 {
-	SetCrouching(false);	// 앉아 있으면 일어나서 달림
+	bSprintOverCrouch = true;	// 앉아 있으면, 실제로 달리기 시작할 때 일어섬 (RefreshCrouch)
+
 	SetSprinting(true);
 }
 
-void ATPSPlayerCharacter::OnSprintReleased() { SetSprinting(false); }
+void ATPSPlayerCharacter::OnSprintReleased()
+{
+	bSprintOverCrouch = false;
+
+	SetSprinting(false);
+}
 
 void ATPSPlayerCharacter::SetSprinting(bool bSprinting)
 {
@@ -366,43 +375,119 @@ void ATPSPlayerCharacter::ServerSetSprinting_Implementation(bool bSprinting)
 }
 
 /**
- * 앉기 입력
- *	- 토글(bToggleCrouch 켬): 누를 때마다 반대로 / 홀드(끔): 누르고 있는 동안만
- *	- 기준은 실제 자세(IsCrouched)가 아니라 요청(bWantsToCrouch)
- *	  -> 낮은 천장 아래에서 일어서기를 눌러 두면 앉은 채 있다가 빠져나오는 순간 일어서고, 그 전에 다시 누르면 요청이 취소됨
+ * 앉기 입력 (앉기 의사만 바꾸고, 실제 앉기 요청은 RefreshCrouch가 정함)
+ *	- 토글(bToggleCrouch 켬): 누를 때마다 반대로, 공중에서는 무시, 천장에 막혀 있으면 일어서지 않고 앉은 채 유지
+ *	- 홀드(끔): 누르고 있는 동안 앉음, 천장 아래에서 떼면 표시하고 빠져나올 때 일어섬 (키를 놓은 상태이므로 계속 앉아 있지 않게)
  */
 void ATPSPlayerCharacter::OnCrouchPressed()
 {
-	SetCrouching(bToggleCrouch ? !GetCharacterMovement()->bWantsToCrouch : true);
+	if (bToggleCrouch && GetCharacterMovement()->IsFalling()) return;
+
+	bSprintOverCrouch = false;	// 달리는 중이면 앉기가 우선 (나중에 누른 쪽)
+
+	if		(!bToggleCrouch || !bCrouchWanted) bCrouchWanted = true;
+	else if (TryStandUp())					   bCrouchWanted = false;
 }
 
 void ATPSPlayerCharacter::OnCrouchReleased()
 {
-	if (!bToggleCrouch) SetCrouching(false);
+	if (bToggleCrouch) return;
+
+	bCrouchWanted = false;
+
+	TryStandUp();	// 막혀 있으면 표시
 }
 
 /**
- * 점프 입력: 앉아 있으면 일어서기만 함 (한 번 더 누르면 점프)
+ * 점프 입력: 앉아 있으면 일어서면서 바로 점프 (천장에 막혀 있으면 표시만)
+ *	- 토글: 앉기를 끝냄 (착지해도 서 있음) / 홀드: 앉기 키를 아직 누르고 있으면 착지 뒤 다시 앉음 (RefreshCrouch)
+ *	- 엔진은 점프를 먼저 판정하고 그다음 일어서므로, 요청을 여기서 바로 바꿔야 같은 프레임에 점프함
  */
 void ATPSPlayerCharacter::OnJumpPressed()
 {
-	if (IsCrouched() || GetCharacterMovement()->bWantsToCrouch) SetCrouching(false);
-	else														Jump();
+	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
+
+	if (MoveComp->IsFalling() || !TryStandUp()) return;
+
+	if (bToggleCrouch) bCrouchWanted = false;
+
+	MoveComp->bWantsToCrouch = false;
+
+	Jump();
 }
 
 /**
- * 앉기/일어서기 요청
+ * 점프 가능 조건 (엔진이 점프할 때 호출, 본인·서버)
+ *	- 엔진 기본값 = 앉아 있지 않음 + 점프 가능 -> 앉아 있어도 일어설 자리가 있으면 가능
+ */
+bool ATPSPlayerCharacter::CanJumpInternal_Implementation() const
+{
+	return JumpIsAllowedInternal() && CanStandUp();
+}
+
+/**
+ * 앉기 요청 갱신 (본인 화면, Tick)
+ *	- 우선순위: 공중 > 앉기·달리기 (나중에 누른 쪽) > 서기, 조준·사격·재장전 중에는 달릴 수 없으므로 앉기가 유지됨
+ *	- 공중: 자세를 바꾸지 않음, 착지하면 그때의 의사대로 (점프를 막 누른 프레임도 같음: 다시 앉으면 점프가 취소됨)
+ *	- 달리기: 달리기 키를 나중에 눌렀고 실제로 달릴 조건이 갖춰지면 일어섬
+ *	  토글은 앉기를 끝냄 / 홀드는 달리는 동안만 일어서고 끝나면 다시 앉음
+ *	  천장에 막혀 있으면 표시하고 이번 달리기 키는 앉기를 이기지 못함 (빠져나온 뒤 갑자기 일어서지 않게, 다시 누르면 됨)
  *	- 'bWantsToCrouch'	: 이동 컴포넌트가 다음 이동에서 보고 실제로 앉거나 일어섬
  *	  이동 정보에 실려 서버로 가고, 서버의 결과(bIsCrouched)가 다른 화면에 복제됨 -> 달리기처럼 따로 RPC를 보내지 않음
- *	- 공중에서는 새로 앉지 않음 (앉은 채 턱에서 떨어지는 것은 앉은 자세 유지)
  */
-void ATPSPlayerCharacter::SetCrouching(bool bCrouching)
+void ATPSPlayerCharacter::RefreshCrouch()
 {
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 
-	if (bCrouching && MoveComp->IsFalling()) return;
+	if (MoveComp->IsFalling() || bPressedJump) return;
 
-	MoveComp->bWantsToCrouch = bCrouching;
+	bool bSprintWins = bSprintOverCrouch && WantsSprint();
+
+	if (bSprintWins && !TryStandUp())
+	{
+		bSprintOverCrouch = false;
+		bSprintWins		  = false;
+	}
+
+	if (bSprintWins && bToggleCrouch) bCrouchWanted = false;
+
+	MoveComp->bWantsToCrouch = bCrouchWanted && !bSprintWins;
+}
+
+/**
+ * 일어설 자리 검사
+ *	- 발 위치를 그대로 두고 선 높이의 캡슐이 들어가는지 (위쪽 여유 2cm), 캡슐의 충돌 채널·응답을 그대로 씀
+ *	- 엔진도 일어설 때 같은 검사를 하지만, 엔진은 막히면 표시 없이 매 프레임 다시 시도함 -> 누르는 순간 먼저 확인
+ */
+bool ATPSPlayerCharacter::CanStandUp() const
+{
+	if (!IsCrouched()) return true;
+
+	const UCapsuleComponent* Capsule		 = GetCapsuleComponent();
+	const float				 StandHalfHeight = GetDefault<ACharacter>(GetClass())->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 1.f;
+	const FVector			 StandLocation	 = GetActorLocation() + FVector(0.f, 0.f, StandHalfHeight - Capsule->GetScaledCapsuleHalfHeight());
+
+	FCollisionQueryParams	 QueryParams(SCENE_QUERY_STAT(TPSStandUp), false, this);
+	FCollisionResponseParams ResponseParams;
+
+	Capsule->InitSweepCollisionParams(QueryParams, ResponseParams);
+
+	return !GetWorld()->OverlapBlockingTestByChannel(StandLocation, FQuat::Identity, Capsule->GetCollisionObjectType(),
+		FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), StandHalfHeight), QueryParams, ResponseParams);
+}
+
+bool ATPSPlayerCharacter::TryStandUp()
+{
+	if (CanStandUp()) return true;
+
+	StandBlockedTime = static_cast<float>(GetWorld()->GetTimeSeconds());
+
+	return false;
+}
+
+float ATPSPlayerCharacter::GetTimeSinceStandBlocked() const
+{
+	return static_cast<float>(GetWorld()->GetTimeSeconds()) - StandBlockedTime;
 }
 
 /**
@@ -564,18 +649,23 @@ bool ATPSPlayerCharacter::IsMovingForward() const
 }
 
 /**
- * 실제로 달리는 중인지 검사 (UpdateMoveSpeed, GetMoveState가 사용)
+ * 달릴 조건이 갖춰졌는지 (IsSprintActive, RefreshCrouch가 사용)
  *	- 조준/사격 키를 누르고 있으면 달리기가 양보 -> 키를 누르는 순간 Default 상태가 되어 규칙상 조준/사격 가능
  *	- 누름 상태는 본인 컴퓨터만 알고, 서버/다른 플레이어는 복제된 실제 상태(AimStage, bIsFiring)로 판정
  *	- 상체 동작(재장전 등) 중에는 달리지 않음 (동작이 달리기보다 우선)
- *	- 앉아 있으면 달리지 않음 (달리기 키를 누르면 먼저 일어섬, 천장에 막혀 있으면 빠져나와 일어선 뒤부터 달림)
  */
-bool ATPSPlayerCharacter::IsSprintActive() const
+bool ATPSPlayerCharacter::WantsSprint() const
 {
 	const bool bCombatInput = bADSHeld || bFireHeld || IsADS() || bIsFiring;
-	const bool bInAction    = GetActionState() != ETPSActionState::None;
+	const bool bInAction	= GetActionState() != ETPSActionState::None;
 
-	return bIsSprinting && !IsCrouched() && !bCombatInput && !bInAction && IsMovingForward();
+	return bIsSprinting && !bCombatInput && !bInAction && IsMovingForward();
+}
+
+// 실제로 달리는 중인지 (UpdateMoveSpeed, GetMoveState가 사용): 달릴 조건 + 앉아 있지 않음
+bool ATPSPlayerCharacter::IsSprintActive() const
+{
+	return WantsSprint() && !IsCrouched();
 }
 
 // 이동 상태 (우선순위: 공통 상태(공중) > 달리기 > 기본)

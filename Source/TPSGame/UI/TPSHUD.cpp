@@ -76,6 +76,12 @@ void ATPSHUD::DrawHUD()
 
 	DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetFireComponent()->GetRecoilDeviation() : 0.f);
 	DrawPlayerStatus(Player, Font);
+
+	// 일어서기 불가 (천장에 막힘, 재장전 표시(세로 60%) 아래)
+	if (Player->GetTimeSinceStandBlocked() < StandBlockedNoticeTime)
+	{
+		DrawCenteredText(TEXT("CAN'T STAND UP"), FLinearColor::Red, Canvas->ClipY * 0.66f, Font, 1.5f);
+	}
 }
 
 /**

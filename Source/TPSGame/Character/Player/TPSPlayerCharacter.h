@@ -47,6 +47,9 @@ public:
 	// 걷기 최고 속도 (HUD 임시 처리용: 달리기 판정인데 실제 속도가 이보다 느린지 확인)
 	float GetDefaultWalkSpeed() const { return DefaultWalkSpeed; }
 
+	// 천장에 막혀 일어서지 못한 뒤 지난 시간 (HUD 표시용, 본인 화면만)
+	float GetTimeSinceStandBlocked() const;
+
 	// 플레이어 전용 상태(달리기)를 덧붙임
 	virtual ETPSMoveState GetMoveState() const override;
 
@@ -54,6 +57,9 @@ public:
 	UTPSInventoryComponent* GetInventory() const { return InventoryComponent; }
 
 protected:
+	// 점프 가능 조건 (엔진 기본값은 앉아 있으면 불가 -> 일어설 자리가 있으면 앉아서도 가능, 서버도 같은 조건으로 판정)
+	virtual bool CanJumpInternal_Implementation() const override;
+
 	// 카메라
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<USpringArmComponent> CameraBoom;
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<UCameraComponent>    FollowCamera;
@@ -120,8 +126,14 @@ private:
 	void OnCrouchPressed();
 	void OnCrouchReleased();
 
-	// 앉기/일어서기 요청 (이동 컴포넌트가 다음 이동에서 처리, 서버 전달·다른 화면 복제는 엔진이 맡음)
-	void SetCrouching(bool bCrouching);
+	// 앉기 의사와 현재 상태(공중, 달리기)로 실제 앉기 요청을 정함 (본인 화면, Tick)
+	void RefreshCrouch();
+
+	// 선 자세의 캡슐이 들어갈 자리가 있는지 (서 있으면 항상 가능)
+	bool CanStandUp() const;
+
+	// 일어설 수 있는지 확인하고, 막혀 있으면 HUD 표시 시각을 기록 (일어서려고 할 때 호출)
+	bool TryStandUp();
 
 	// 앉기 카메라 높이 갱신 (Tick: 부드럽게 이동, 앉기 시작·끝: DeltaSeconds 0으로 캡슐이 바뀐 만큼만 되돌림)
 	void UpdateCrouchCamera(float DeltaSeconds);
@@ -135,6 +147,9 @@ private:
 
 	// 상태와 이동 방향에 맞는 최고 속도 적용 (매 프레임)
 	void UpdateMoveSpeed();
+
+	// 달릴 조건이 갖춰졌는지 (자세 제외: 달리기 키 + 조준/사격·동작 아님 + 앞으로 이동)
+	bool WantsSprint() const;
 
 	// 앞쪽(+/- SprintMaxAngle)으로 이동 입력 중인지 확인
 	bool IsMovingForward() const;
@@ -161,6 +176,15 @@ private:
 	// 버튼 누름 상태 (본인 컴퓨터 전용, 복제 안함)
 	bool bADSHeld  = false;
 	bool bFireHeld = false;
+
+	// 앉기 의사 (토글: 누를 때마다 바뀌고 점프·달리기가 끝냄 / 홀드: 앉기 키를 누르고 있는 동안 켜짐, 본인 컴퓨터 전용)
+	bool bCrouchWanted = false;
+
+	// 달리기 키를 앉기 키보다 나중에 눌렀는지 (앉기와 달리기는 나중에 누른 쪽이 우선, 본인 컴퓨터 전용)
+	bool bSprintOverCrouch = false;
+
+	// 마지막으로 천장에 막혀 일어서지 못한 시각 (HUD 표시용, 본인 컴퓨터 전용)
+	float StandBlockedTime = -1000.f;
 
 	// 직전 프레임의 자동 재장전 조건 충족 여부 (충족되는 순간을 알기 위해, 본인 컴퓨터 전용)
 	bool bCouldAutoReload = false;

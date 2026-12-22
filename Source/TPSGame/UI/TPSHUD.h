@@ -37,6 +37,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Muzzle Marker") FLinearColor BlockedColor		= FLinearColor::White;	// Blocked (O)
 	UPROPERTY(EditDefaultsOnly, Category = "Muzzle Marker") FLinearColor TooCloseColor		= FLinearColor::Red;	// TooClose (X, 사격 불가)
 
+	// 일어서기 불가 표시 시간 (초, 천장 아래에서 일어서려고 한 순간부터)
+	UPROPERTY(EditDefaultsOnly, Category = "Notice", meta = (ClampMin = "0")) float StandBlockedNoticeTime = 1.f;
+
 private:
 	// 총구 가림 표시 배치 (Tick, 애니메이션·카메라 이동 뒤)
 	void UpdateMuzzleMarker();
