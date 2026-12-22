@@ -27,6 +27,12 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UBlendSpace>	  Locomotion;	// 걷기/뛰기 블렌드 스페이스
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UAnimSequence> Idle;			// 대기 (비조준)
 
+	// 앉기 (마네킹 ABP의 Crouch Locomotion이 사용)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UBlendSpace>	  CrouchLocomotion;		// 앉아 걷기 블렌드 스페이스
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchIdle;			// 앉은 대기 (비조준)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchTurnLeft90;		// 앉은 채 하체가 왼쪽으로 90도 따라 돎 (루트 잠금 + 회전 커브)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchTurnRight90;	// 앉은 채 하체가 오른쪽으로 90도 따라 돎
+
 	// 조준
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Aim") TObjectPtr<UAnimSequence>		  ADSPose;			// 조준 상체 자세
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Aim") TObjectPtr<UAimOffsetBlendSpace> HipfireAimOffset;	// 비조준 AO

@@ -35,7 +35,8 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	GroundSpeed = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	Direction	= 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove = false;
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling  = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsCrouched = false;	// 앉아 있는지 (서기·앉기 하체를 섞는 기준)
 
 	// 점프 (공중 상태 전환, 착지 거리 맞추기 입력, 땅에 있으면 0)
 	UPROPERTY(BlueprintReadOnly, Category = "Jump") float TimeToJumpApex	= 0.f;	// 최고점까지 남은 시간 (올라가는 중일 때만)
@@ -93,7 +94,7 @@ protected:
 	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
 
-	// 제자리 회전 애니메이션 선택 (Turn In Place 상태에 들어갈 때 ABP가 호출, 하체가 남아 있는 쪽으로 돎)
+	// 제자리 회전 애니메이션 선택 (Turn In Place 상태에 들어갈 때 ABP가 호출, 하체가 남아 있는 쪽으로 돎, 앉아 있으면 앉기용)
 	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
 	UAnimSequence* SelectTurnInPlaceAnim() const;
 

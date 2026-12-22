@@ -90,6 +90,7 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 	GroundSpeed = Velocity.Size2D();
 	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero();
 	bIsFalling  = MovementComponent->IsFalling();
+	bIsCrouched = Character->IsCrouched();
 	Direction   = UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
 }
 
@@ -181,12 +182,17 @@ void UTPSCharacterAnimInstance::ProcessTurnYawCurve()
  * 제자리 회전 애니메이션 선택
  *	- RootYawOffset > 0	: 몸이 왼쪽으로 돌아 하체가 오른쪽에 남음 -> 왼쪽으로 돎
  *	- RootYawOffset < 0	: 몸이 오른쪽으로 돌아 하체가 왼쪽에 남음 -> 오른쪽으로 돎
+ *	- 앉아 있으면 앉기용 (회전 커브 이름이 같아 하체를 돌리는 계산은 서 있을 때와 공용)
  */
 UAnimSequence* UTPSCharacterAnimInstance::SelectTurnInPlaceAnim() const
 {
 	if (!AnimSet) return nullptr;
 
-	return RootYawOffset > 0.f ? AnimSet->TurnLeft90.Get() : AnimSet->TurnRight90.Get();
+	const bool bTurnLeft = RootYawOffset > 0.f;
+
+	if (bIsCrouched) return bTurnLeft ? AnimSet->CrouchTurnLeft90.Get() : AnimSet->CrouchTurnRight90.Get();
+
+	return bTurnLeft ? AnimSet->TurnLeft90.Get() : AnimSet->TurnRight90.Get();
 }
 
 /**
