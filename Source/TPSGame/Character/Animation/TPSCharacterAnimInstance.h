@@ -20,37 +20,138 @@ UCLASS()
 class TPSGAME_API UTPSCharacterAnimInstance : public UAnimInstance
 {
 	GENERATED_BODY()
-	
+
+
+	//~=====================================================================
+	//~ 초기화와 갱신 (엔진이 부르는 순서)
+	//~=====================================================================
+
 public:
 	virtual void NativeInitializeAnimation()			   override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
 protected:
+	//~ [상태] ABP가 읽는 값
 	// 참조
 	UPROPERTY(BlueprintReadOnly, Category = "Components") TObjectPtr<ATPSCharacterBase>			  Character;
 	UPROPERTY(BlueprintReadOnly, Category = "Components") TObjectPtr<UCharacterMovementComponent> MovementComponent;
 
+private:
+	//~ [동작]
+	// 캐릭터/무브먼트 컴포넌트 참조 가져오기
+	void CacheReferences();
+
+
+	//~=====================================================================
+	//~ 1. 애니메이션 세트
+	//~=====================================================================
+
+protected:
+	//~ [상태] ABP가 읽는 값
+	// 애니메이션 세트 (ABP 노드의 애니메이션 핀이 읽음, 현재 무기의 세트 또는 기본 세트)
+	UPROPERTY(BlueprintReadOnly, Category = "Animation") TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
+
+	//~ [설정]
+	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
+
+private:
+	//~ [동작]
+	void UpdateAnimSet();
+
+
+	//~=====================================================================
+	//~ 2. 이동
+	//~=====================================================================
+
+protected:
+	//~ [상태] ABP가 읽는 값
 	// 이동 (스테이트 머신, 블렌드 스페이스 입력)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") FVector Velocity	= FVector::ZeroVector;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	GroundSpeed = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	Direction	= 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove = false;
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling  = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsCrouched = false;	// 앉아 있는지 (서기·앉기 하체를 섞는 기준)
 
+	//~ [설정]
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold = 0.01f;	// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
+
+private:
+	//~ [동작]
+	void UpdateMovement();
+
+
+	//~=====================================================================
+	//~ 3. 점프
+	//~=====================================================================
+
+protected:
+	//~ [상태] ABP가 읽는 값
 	// 점프 (공중 상태 전환, 착지 거리 맞추기 입력, 땅에 있으면 0)
 	UPROPERTY(BlueprintReadOnly, Category = "Jump") float TimeToJumpApex	= 0.f;	// 최고점까지 남은 시간 (올라가는 중일 때만)
 	UPROPERTY(BlueprintReadOnly, Category = "Jump") float GroundDistance	= 0.f;	// 캡슐 바닥 ~ 땅까지 거리
 	UPROPERTY(BlueprintReadOnly, Category = "Jump") float LandRecoveryAlpha = 0.f;	// 착지 충격 세기 (공중에서 내려가는 속도로 갱신, 땅에서는 착지 순간 값 유지, 0 ~ 1)
 
+	//~ [설정]
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance	  = 1000.f;	// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float LandRecoveryMaxFallSpeed = 1500.f;	// 이 속도 이상으로 떨어지면 착지 충격 100% (평지 점프 약 848)
+
+private:
+	//~ [동작]
+	void UpdateJump();
+
+
+	//~=====================================================================
+	//~ 4. 회전 (발 고정, 제자리 회전)
+	//~=====================================================================
+
+protected:
+	//~ [조회] ABP가 호출
+	// 제자리 회전 애니메이션 선택 (Turn In Place 상태에 들어갈 때 ABP가 호출, 하체가 남아 있는 쪽으로 돎, 앉아 있으면 앉기용)
+	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
+	UAnimSequence* SelectTurnInPlaceAnim() const;
+
+	// 제자리 회전을 (다시) 시작할지 (하체가 시작 각도보다 뒤처졌고, 지금 회전 구간이 아님)
+	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
+	bool ShouldTurnInPlace() const;
+
+	// 제자리 회전 재생 속도 (하체가 많이 뒤처질수록 빠르게)
+	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
+	float GetTurnInPlacePlayRate() const;
+
+	//~ [상태] ABP가 읽는 값
 	// 회전 (캐릭터는 카메라 방향으로 즉시 회전, 화면의 하체는 루트를 반대로 돌려 두고 부드럽게 따라옴)
 	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float RootYawOffset = 0.f;	// 루트 뼈를 캐릭터 회전 반대로 돌린 각도 (하체가 아직 덜 돈 만큼)
-	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float AimYaw		= 0.f;	// AO Yaw 입력 = -RootYawOffset + (부드러운 조준 Yaw - 캐릭터 Yaw)
 
-	// 조준 (AO 입력, 상체 자세 가중치)
-	//	- ADSAlpha는 비조준(Hipfire)이 아닐 때 1 (정조준(Scope)도 ADS 자세 공용)
-	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
-	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;	// 조준(ADS) 단계
+	//~ [설정]
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetLimit			= 90.f;	// 발을 제자리에 둘 수 있는 최대 각도 (AO 좌우 샘플 ±90), 넘으면 발이 끌려감
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetBlendOutSpeed = 10.f;	// 움직이거나 공중에 뜨면 하체가 몸 방향으로 돌아오는 속도
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceStartAngle		= 60.f;	// 서 있을 때 하체가 이만큼 뒤처지면 제자리 회전 시작 (RootYawOffsetLimit보다 작게)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlacePlayRate		= 1.5f;	// 제자리 회전 기본 재생 속도 (시작 각도에서)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceMaxPlayRate		= 2.0f;	// 하체가 한계까지 뒤처졌을 때 재생 속도 (빨리 따라잡기)
+
+private:
+	//~ [동작]
+	void UpdateRootYawOffset(float DeltaSeconds);
+
+	// 제자리 회전 애니메이션이 돈 만큼 하체를 따라 돌림 (UpdateRootYawOffset이 호출)
+	void ProcessTurnYawCurve();
+
+	//~ [상태]
+	float LastActorYaw			   = 0.f;	// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
+	float PreviousRemainingTurnYaw = 0.f;	// 이전 프레임의 남은 회전량 (회전 애니메이션이 이번 프레임에 돈 각도 계산용, 회전 중이 아니면 0)
+	float CurrentTurnYawWeight	   = 0.f;	// 이번 프레임 회전 애니메이션 가중치 (0이면 회전 구간이 아님 -> 제자리 회전 시작·재시작 가능)
+
+
+	//~=====================================================================
+	//~ 5. 상체 자세 (조준 자세, 총 잡는 자세, 걷기 흔들림)
+	//~=====================================================================
+
+protected:
+	//~ [상태] ABP가 읽는 값
+	// 조준(ADS) 단계 (비조준(Hipfire)이 아닐 때 1, 정조준(Scope)도 ADS 자세 공용)
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;
 
 	// 총 잡는 자세 (비조준 Idle <-> 조준 ADSPose를 섞은 자세)를 걷기 상체에 덮는 가중치
 	//	- 달리는 중에는 0 (달리기 클립의 팔 동작 유지), 그 외 1
@@ -62,6 +163,34 @@ protected:
 	// 총 잡는 자세에 더하는 걷기 흔들림 세기 (멈춰 있거나 공중이면 0)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float SwayAlpha = 0.f;
 
+	//~ [설정]
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed = 10.f;	// 상체 자세 가중치가 0-1로 바뀌는 속도
+
+	// 서서 걸을 때 걷기 클립의 몸통(숙임)을 따르는 비율 (0 = 대기 몸통 그대로, 1 = 걷기 클립 몸통 그대로)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0", ClampMax = "1")) float WalkTorsoScale = 0.6f;
+
+	// 걷기 상체 흔들림 세기 (1 = 걷기 클립의 움직임 그대로)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float HipfireSwayScale = 1.f;	// 비조준
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float ADSSwayScale		= 0.5f;	// 조준
+
+private:
+	//~ [동작]
+	// 조준 자세 가중치 갱신
+	void UpdateADSAlpha(float DeltaSeconds);
+
+	// 총 잡는 자세(팔·머리, 허리)와 걷기 흔들림 가중치 갱신
+	void UpdateHoldPose(float DeltaSeconds);
+
+	//~ [상태]
+	float MoveAlpha = 0.f;	// 땅에서 이동 중이면 1 (출발·정지 때 부드럽게, 흔들림 세기 계산용)
+
+
+	//~=====================================================================
+	//~ 6. 몽타주 덮기 (상체 동작, 사격 반동)
+	//~=====================================================================
+
+protected:
+	//~ [상태] ABP가 읽는 값
 	// 상체 동작(재장전 등 UpperBody 슬롯 몽타주)을 덮을지 (몽타주가 섞여 있으면 1, 없으면 0 = 섞기 계산을 건너뜀)
 	//	- 들어가고 빠지는 비율은 슬롯이 이미 섞으므로 0과 1만 씀
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float UpperBodyAlpha = 0.f;
@@ -69,6 +198,27 @@ protected:
 	// 사격 반동(UpperBodyAdditive 슬롯)을 허리 위에 더할지 (사격 몽타주가 섞여 있으면 1, 없으면 0 = 섞기 계산을 건너뜀)
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float FireAlpha = 0.f;
 
+	//~ [설정]
+	// 상체 동작 몽타주 슬롯 (재장전 등, 마네킹 ABP의 상체 덮기 슬롯 이름)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName UpperBodySlotName = TEXT("UpperBody");
+
+private:
+	//~ [동작]
+	// 상체 동작을 덮을지, 사격 반동을 더할지 갱신
+	void UpdateUpperBodyAlpha();
+
+
+	//~=====================================================================
+	//~ 7. 사격 (사격 애니메이션, 튕김 신호, 방아쇠 검지)
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 사격 애니메이션 재생 (한 발마다 호출, 애니메이션 세트에 Fire가 없으면 무시, bDryFire: 빈 격발이면 방아쇠 검지만)
+	void PlayFireAnimation(bool bDryFire = false);
+
+protected:
+	//~ [상태] ABP가 읽는 값
 	// 사격 순간의 튕김 신호 (쏜 순간 1 또는 -1에서 빠르게 0으로, 캐릭터 전용 ABP가 몸의 2차 흔들림에 씀)
 	//	- 발마다 부호를 바꿈: 한 방향으로만 밀면 연사 중 돌아올 시간이 없어 흔들리지 않고 처진 채 머묾
 	UPROPERTY(BlueprintReadOnly, Category = "Fire") float FireKick = 0.f;
@@ -79,26 +229,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Fire") float TriggerFingerAlpha = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Fire") float TriggerFingerCurl  = 0.f;
 
-	// 애니메이션 세트 (ABP 노드의 애니메이션 핀이 읽음, 현재 무기의 세트 또는 기본 세트)
-	UPROPERTY(BlueprintReadOnly, Category = "Animation") TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
-
-	// 조절 값
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold			= 0.01f;			// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimDepthSmoothingSpeed		= 15.f;				// 조준점이 다른 면으로 넘어갈 때(가까운 물체 <-> 먼 배경) 깊이를 따라가는 속도 (같은 면 위에서는 즉시 따라감)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimSurfaceTolerance		= 10.f;				// 조준점이 이전 프레임에 맞은 면에서 이 거리(cm) 안이면 같은 면으로 보고 깊이를 즉시 따라감 (벗어나면 튐으로 보고 부드럽게)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed		= 10.f;				// 상체 자세 가중치가 0-1로 바뀌는 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName				= TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance		= 1000.f;			// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float LandRecoveryMaxFallSpeed	= 1500.f;			// 이 속도 이상으로 떨어지면 착지 충격 100% (평지 점프 약 848)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetLimit			= 90.f;				// 발을 제자리에 둘 수 있는 최대 각도 (AO 좌우 샘플 ±90), 넘으면 발이 끌려감
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetBlendOutSpeed = 10.f;				// 움직이거나 공중에 뜨면 하체가 몸 방향으로 돌아오는 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceStartAngle		= 60.f;				// 서 있을 때 하체가 이만큼 뒤처지면 제자리 회전 시작 (RootYawOffsetLimit보다 작게)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlacePlayRate		= 1.5f;				// 제자리 회전 기본 재생 속도 (시작 각도에서)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceMaxPlayRate		= 2.0f;				// 하체가 한계까지 뒤처졌을 때 재생 속도 (빨리 따라잡기)
-
-	// 상체 동작 몽타주 슬롯 (재장전 등, 마네킹 ABP의 상체 덮기 슬롯 이름)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName UpperBodySlotName = TEXT("UpperBody");
-
+	//~ [설정]
 	// 사격 애니메이션 (애니메이션 세트의 Fire를 이 슬롯에 재생)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") FName FireSlotName	   = TEXT("UpperBodyAdditive");	// 마네킹 ABP의 상체 Additive 슬롯 이름
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendInTime  = 0.f;						// 섞여 들어가는 시간 (연사 중 다시 재생될 때도)
@@ -118,71 +249,48 @@ protected:
 	// 조준 중 쏘지 않을 때 검지를 펴는 비율 (비조준 대기의 편 검지 = 1, 0 = 방아쇠에 건 채)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire", meta = (ClampMin = "0", ClampMax = "1")) float ADSFingerExtend = 0.5f;
 
-	// 서서 걸을 때 걷기 클립의 몸통(숙임)을 따르는 비율 (0 = 대기 몸통 그대로, 1 = 걷기 클립 몸통 그대로)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0", ClampMax = "1")) float WalkTorsoScale = 0.6f;
-
-	// 걷기 상체 흔들림 세기 (1 = 걷기 클립의 움직임 그대로)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float HipfireSwayScale = 1.f;	// 비조준
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float ADSSwayScale		= 0.5f;	// 조준
-
-	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
-
-	// 제자리 회전 애니메이션 선택 (Turn In Place 상태에 들어갈 때 ABP가 호출, 하체가 남아 있는 쪽으로 돎, 앉아 있으면 앉기용)
-	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
-	UAnimSequence* SelectTurnInPlaceAnim() const;
-
-	// 제자리 회전을 (다시) 시작할지 (하체가 시작 각도보다 뒤처졌고, 지금 회전 구간이 아님)
-	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
-	bool ShouldTurnInPlace() const;
-
-	// 제자리 회전 재생 속도 (하체가 많이 뒤처질수록 빠르게)
-	UFUNCTION(BlueprintPure, Category = "Rotation", meta = (BlueprintThreadSafe))
-	float GetTurnInPlacePlayRate() const;
-
-public:
-	// 부드럽게 따라가는 조준점 (월드, AO와 리타겟 ABP 상체 보정이 같이 씀, 무기가 없으면 false)
-	bool GetSmoothedAimPoint(FVector& OutAimPoint) const;
-
-	// 사격 애니메이션 재생 (한 발마다 호출, 애니메이션 세트에 Fire가 없으면 무시, bDryFire: 빈 격발이면 방아쇠 검지만)
-	void PlayFireAnimation(bool bDryFire = false);
-
 private:
-	// 캐릭터/무브먼트 컴포넌트 참조 가져오기
-	void CacheReferences();
-
-	void UpdateAnimSet();
-	void UpdateMovement();
-	void UpdateJump();
-	void UpdateRootYawOffset(float DeltaSeconds);
-	void ProcessTurnYawCurve();
-	void UpdateAim(float DeltaSeconds);
-
-	// 조준 자세 가중치 갱신
-	void UpdateADSAlpha(float DeltaSeconds);
-
-	// 총 잡는 자세(팔·머리, 허리)와 걷기 흔들림 가중치 갱신
-	void UpdateHoldPose(float DeltaSeconds);
-
-	// 상체 동작을 덮을지, 사격 반동을 더할지 갱신
-	void UpdateUpperBodyAlpha();
-
+	//~ [동작]
 	// 사격 튕김 신호 갱신
 	void UpdateFireKick(float DeltaSeconds);
-
-	float MoveAlpha		  = 0.f;	// 땅에서 이동 중이면 1 (출발·정지 때 부드럽게, 흔들림 세기 계산용)
-	float PendingFireKick = 0.f;	// 다음 갱신에서 내보낼 튕김 신호 (PlayFireAnimation에서 1 또는 -1)
-	float FireKickSign	  = 1.f;	// 마지막 발의 방향 (발마다 뒤집음, 첫 발은 아래)
 
 	// 방아쇠 검지 가중치 갱신
 	void UpdateTriggerFinger(float DeltaSeconds);
 
-	float TimeSinceLastFire		   = 1000.f;	// 마지막 사격 애니메이션 뒤 지난 시간 (PlayFireAnimation에서 0, 처음에는 쏘지 않은 상태)
-	float FireFingerAlpha		   = 0.f;		// 사격으로 방아쇠에 거는 정도 (사격 직후 1, 유지 시간 뒤 0)
-	float LastActorYaw			   = 0.f;		// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
-	float PreviousRemainingTurnYaw = 0.f;		// 이전 프레임의 남은 회전량 (회전 애니메이션이 이번 프레임에 돈 각도 계산용, 회전 중이 아니면 0)
-	float CurrentTurnYawWeight	   = 0.f;		// 이번 프레임 회전 애니메이션 가중치 (0이면 회전 구간이 아님 -> 제자리 회전 시작·재시작 가능)
+	//~ [상태]
+	float PendingFireKick	= 0.f;		// 다음 갱신에서 내보낼 튕김 신호 (PlayFireAnimation에서 1 또는 -1)
+	float FireKickSign		= 1.f;		// 마지막 발의 방향 (발마다 뒤집음, 첫 발은 아래)
+	float TimeSinceLastFire = 1000.f;	// 마지막 사격 애니메이션 뒤 지난 시간 (PlayFireAnimation에서 0, 처음에는 쏘지 않은 상태)
+	float FireFingerAlpha	= 0.f;		// 사격으로 방아쇠에 거는 정도 (사격 직후 1, 유지 시간 뒤 0)
 
+
+	//~=====================================================================
+	//~ 8. 조준 (AO 입력, 부드러운 조준점)
+	//~=====================================================================
+
+public:
+	//~ [조회]
+	// 부드럽게 따라가는 조준점 (월드, AO와 리타겟 ABP 상체 보정이 같이 씀, 무기가 없으면 false)
+	bool GetSmoothedAimPoint(FVector& OutAimPoint) const;
+
+protected:
+	//~ [상태] ABP가 읽는 값
+	// AO 상하 입력
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
+
+	// AO 좌우 입력 = -RootYawOffset + (부드러운 조준 Yaw - 캐릭터 Yaw)
+	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float AimYaw = 0.f;
+
+	//~ [설정]
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName ChestBoneName			= TEXT("spine_05");	// 조준 방향을 재는 가슴 뼈 (마네킹)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimDepthSmoothingSpeed = 15.f;				// 조준점이 다른 면으로 넘어갈 때(가까운 물체 <-> 먼 배경) 깊이를 따라가는 속도 (같은 면 위에서는 즉시 따라감)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimSurfaceTolerance	= 10.f;				// 조준점이 이전 프레임에 맞은 면에서 이 거리(cm) 안이면 같은 면으로 보고 깊이를 즉시 따라감 (벗어나면 튐으로 보고 부드럽게)
+
+private:
+	//~ [동작]
+	void UpdateAim(float DeltaSeconds);
+
+	//~ [상태]
 	// 부드러운 조준
 	FRotator SmoothedAimRotation   = FRotator::ZeroRotator;	// 카메라 방향을 부드럽게 따라가는 조준 방향
 	FVector	 SmoothedAimPoint	   = FVector::ZeroVector;	// 시점 + 부드러운 방향 x (총구 깊이 + 부드러운 깊이)

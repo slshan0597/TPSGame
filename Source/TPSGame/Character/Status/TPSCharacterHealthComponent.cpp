@@ -13,18 +13,6 @@ UTPSCharacterHealthComponent::UTPSCharacterHealthComponent()
 	SetIsReplicatedByDefault(true);
 }
 
-/**
- * 복제 변수 등록
- */
-void UTPSCharacterHealthComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
-{
-	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-
-	// 'DOREPLIFETIME'	: 복제 대상으로 등록
-	DOREPLIFETIME(UTPSCharacterHealthComponent, Health);
-	DOREPLIFETIME(UTPSCharacterHealthComponent, bIsDead);
-}
-
 void UTPSCharacterHealthComponent::BeginPlay()
 {
 	Super::BeginPlay();
@@ -44,14 +32,21 @@ void UTPSCharacterHealthComponent::BeginPlay()
 }
 
 /**
- * 체력 회복
+ * 복제 변수 등록
  */
-void UTPSCharacterHealthComponent::Heal(float Amount)
+void UTPSCharacterHealthComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	if (bIsDead || Amount <= 0.f || !GetOwner() || !GetOwner()->HasAuthority()) return;
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
-	Health = FMath::Min(Health + Amount, MaxHealth);
+	// 'DOREPLIFETIME'	: 복제 대상으로 등록
+	DOREPLIFETIME(UTPSCharacterHealthComponent, Health);
+	DOREPLIFETIME(UTPSCharacterHealthComponent, bIsDead);
 }
+
+
+//======================================================================
+// 데미지·사망 (데미지 -> 체력 감소 -> 피격·사망 알림)
+//======================================================================
 
 /**
  * 데미지 처리
@@ -84,4 +79,19 @@ void UTPSCharacterHealthComponent::OnRep_IsDead()
 {
 	// 다른 플레이어(죽인 쪽)의 컨트롤러는 클라이언트에 존재하지 않아서 일 수 없기 때문에 비워둠
 	if (bIsDead) OnDeath.Broadcast(GetOwner(), nullptr);
+}
+
+
+//======================================================================
+// 체력
+//======================================================================
+
+/**
+ * 체력 회복
+ */
+void UTPSCharacterHealthComponent::Heal(float Amount)
+{
+	if (bIsDead || Amount <= 0.f || !GetOwner() || !GetOwner()->HasAuthority()) return;
+
+	Health = FMath::Min(Health + Amount, MaxHealth);
 }

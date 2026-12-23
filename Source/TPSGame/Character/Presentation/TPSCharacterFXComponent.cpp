@@ -37,7 +37,7 @@ void UTPSCharacterFXComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	const ATPSCharacterBase* Character = Cast<ATPSCharacterBase>(GetOwner());
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
 	USkeletalMeshComponent*  Mesh	   = Character ? Character->GetAnimSourceMesh() : nullptr;
 	const USkinnedAsset*	 MeshAsset = Mesh ? Mesh->GetSkinnedAsset() : nullptr;
 
@@ -79,12 +79,12 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	const ACharacter*		Character = Cast<ACharacter>(GetOwner());
-	USkeletalMeshComponent* Mesh	  = StepMesh.Get();
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
+	USkeletalMeshComponent*  Mesh	   = StepMesh.Get();
 
 	if (!Character || !Mesh) return;
 
-	const bool	bOnGround = Character->GetCharacterMovement()->IsMovingOnGround();
+	const bool	bOnGround	 = Character->GetCharacterMovement()->IsMovingOnGround();
 	const FName FootBones[2] = { LeftFootBone, RightFootBone };
 
 	for (int32 Index = 0; Index < 2; ++Index)
@@ -115,20 +115,10 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	}
 }
 
-void UTPSCharacterFXComponent::PlayMovement() const
-{
-	PlaySFX(MovementSound.Get());
-}
 
-// 효과음 재생: 소리를 낸 액터 = 캐릭터 (내 캐릭터면 2D, 아니면 재생 안 함)
-void UTPSCharacterFXComponent::PlaySFX(USoundBase* Sound) const
-{
-	const AActor* Owner = GetOwner();
-
-	if (!Sound || !Owner) return;
-
-	UTPSAudioLibrary::PlaySound(this, Sound, Owner->GetActorLocation(), Owner, false);
-}
+//======================================================================
+// 걸음 감지 (발이 땅에 닿는 순간 -> PlayStep)
+//======================================================================
 
 /**
  * 걸음 한 번 (매 걸음, 모든 화면에서 불림)
@@ -142,7 +132,7 @@ void UTPSCharacterFXComponent::PlayStep(const FVector& FootLocation) const
 
 	PlaySFX(MovementSound.Get());
 
-	const ATPSCharacterBase* Character = Cast<ATPSCharacterBase>(GetOwner());
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
 	const ATPSWeapon*		 Weapon    = Character ? Character->GetWeapon() : nullptr;
 
 	if (Weapon && Weapon->GetFXComponent()) Weapon->GetFXComponent()->PlaySway(Weapon->GetActorLocation());
@@ -150,6 +140,11 @@ void UTPSCharacterFXComponent::PlayStep(const FVector& FootLocation) const
 	// 걸음 알림 (캐릭터의 달리기 숨소리 등)
 	OnStep.Broadcast();
 }
+
+
+//======================================================================
+// 발소리 (바닥 면 종류별)
+//======================================================================
 
 /**
  * 발소리
@@ -187,4 +182,29 @@ void UTPSCharacterFXComponent::PlayFootstep(const FVector& FootLocation) const
 	}
 
 	UTPSAudioLibrary::PlaySound(this, Sound, bHit ? FVector(Hit.ImpactPoint) : FootLocation, Owner);
+}
+
+
+//======================================================================
+// 옷·장비 소리
+//======================================================================
+
+void UTPSCharacterFXComponent::PlayMovement() const
+{
+	PlaySFX(MovementSound.Get());
+}
+
+
+//======================================================================
+// 재생
+//======================================================================
+
+// 효과음 재생: 소리를 낸 액터 = 캐릭터 (내 캐릭터면 2D, 아니면 재생 안 함)
+void UTPSCharacterFXComponent::PlaySFX(USoundBase* Sound) const
+{
+	const AActor* Owner = GetOwner();
+
+	if (!Sound || !Owner) return;
+
+	UTPSAudioLibrary::PlaySound(this, Sound, Owner->GetActorLocation(), Owner, false);
 }

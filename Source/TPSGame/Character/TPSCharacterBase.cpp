@@ -2,22 +2,22 @@
 
 
 #include "Character/TPSCharacterBase.h"
-#include "Core/TPSTypes.h"
 #include "Character/TPSCharacterAimSyncComponent.h"
-#include "Character/Status/TPSCharacterHealthComponent.h"
-#include "Item/Weapon/TPSWeapon.h"
-#include "Components/CapsuleComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "GameFramework/CharacterMovementComponent.h"
-#include "Net/UnrealNetwork.h"
-#include "Engine/World.h"
 #include "Character/Animation/TPSCharacterAnimInstance.h"
 #include "Character/Presentation/TPSCharacterFXComponent.h"
 #include "Character/Presentation/TPSCharacterVoiceComponent.h"
-#include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
-#include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
+#include "Character/Status/TPSCharacterHealthComponent.h"
+#include "Core/TPSTypes.h"
+#include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
+#include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
+#include "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Animation/AnimMontage.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Net/UnrealNetwork.h"
 
 ATPSCharacterBase::ATPSCharacterBase()
 {
@@ -58,7 +58,7 @@ ATPSCharacterBase::ATPSCharacterBase()
 	AirRules.bCanStartAction = false;
 
 	MoveStateRules.Add(ETPSMoveState::Default, FTPSActionRules());
-	MoveStateRules.Add(ETPSMoveState::InAir,   AirRules);
+	MoveStateRules.Add(ETPSMoveState::InAir, AirRules);
 }
 
 void ATPSCharacterBase::BeginPlay()
@@ -78,13 +78,24 @@ void ATPSCharacterBase::BeginPlay()
 	if (HasAuthority() && DefaultWeaponClass) SpawnAndEquipWeapon(DefaultWeaponClass);
 }
 
-/**
- * 사망 여부 확인
- */
-bool ATPSCharacterBase::IsDead() const
+void ATPSCharacterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
-	return HealthComponent && HealthComponent->IsDead();
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME(ATPSCharacterBase, CurrentWeapon);
 }
+
+void ATPSCharacterBase::Destroyed()
+{
+	if (HasAuthority() && CurrentWeapon) CurrentWeapon->Destroy();
+
+	Super::Destroyed();
+}
+
+
+//======================================================================
+// 체력·사망
+//======================================================================
 
 /**
  * 사망 처리
@@ -113,50 +124,94 @@ void ATPSCharacterBase::HandleDeath(AActor* Victim, AController* KillerControlle
 	}
 }
 
-void ATPSCharacterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+/**
+ * 사망 여부 확인
+ */
+bool ATPSCharacterBase::IsDead() const
 {
-	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-
-	DOREPLIFETIME(ATPSCharacterBase, CurrentWeapon);
+	return HealthComponent && HealthComponent->IsDead();
 }
 
-void ATPSCharacterBase::Destroyed()
-{
-	if (HasAuthority() && CurrentWeapon) CurrentWeapon->Destroy();
 
-	Super::Destroyed();
+//======================================================================
+// 상태와 행동 판단 (이동 상태 + 상체 동작 -> 지금 할 수 있는 것)
+//======================================================================
+
+/**
+ * 무기 준비 시간
+ *	- 사격 불가 동안은 준비 시간을 가득 채워 두고, 사격 가능이 되면 그때부터 줄임
+ *	- 사격 불가 -> 가능 전환(달리기 멈춤, 착지, 재장전 끝 등) 직후에는 총이 아직 올라오는 중이라 총신이 조준과 다른 곳을 향함 -> 준비 시간 동안 발사 금지
+ */
+void ATPSCharacterBase::UpdateWeaponReady(float DeltaSeconds)
+{
+	if (!CanFireNow()) WeaponReadyRemaining = CurrentWeapon ? CurrentWeapon->GetFireComponent()->GetReadyTime() : 0.f;
+	else			   WeaponReadyRemaining = FMath::Max(WeaponReadyRemaining - DeltaSeconds, 0.f);
 }
 
-void ATPSCharacterBase::StartFire()
+// 현재 이동 상태 (공통: 공중 > 기본)
+ETPSMoveState ATPSCharacterBase::GetMoveState() const
 {
-	if (!IsDead() && CurrentWeapon) CurrentWeapon->GetFireComponent()->StartFire();
-}
+	if (GetCharacterMovement()->IsFalling()) return ETPSMoveState::InAir;
 
-void ATPSCharacterBase::StopFire()
-{
-	if (CurrentWeapon) CurrentWeapon->GetFireComponent()->StopFire();
-}
-
-void ATPSCharacterBase::Reload()
-{
-	if (CurrentWeapon && CanStartActionNow()) CurrentWeapon->GetReloadComponent()->RequestReload();
+	return ETPSMoveState::Default;
 }
 
 /**
- * 사격 모드 변경 요청 (서버에서 호출하면 바로 실행됨)
- *	- 사격 가능 상태(CanFireNow: 살아 있음·무장·상체 동작 없음 + 이동 상태 규칙)이면서 쏘는 중이 아닐 때만
- *	  -> 서 있음·걷기·조준·사격 자세 유지·총이 올라오는 준비 시간: 가능
- *	  -> 달리기·공중·재장전·쏘는 중(방아쇠 누름 또는 보장한 발 남음): 무시
- *	- 쏘는 중에 막는 이유: 쏘는 도중 발 수 제한이 바뀌지 않게
- *	  (서버가 모드를 정해 핑만큼 늦게 바뀌므로, 쏘는 도중 바뀌면 어느 발부터 새 모드인지가 지연에 따라 달라짐)
- *	- 쏘는 쪽에서만 막음 (방아쇠 상태는 쏘는 쪽만 알고, 이동 상태는 서버와 순간적으로 어긋날 수 있어 서버 검사는 정상 요청을 거부할 수 있음, 막아서 얻는 보안 이득도 없음)
+ * 현재 상체 동작
+ *	- 재장전	: 무기 재장전 컴포넌트의 재장전 상태 (서버에서 정하고 모두에게 복제됨)
  */
-void ATPSCharacterBase::CycleFireMode()
+ETPSActionState ATPSCharacterBase::GetActionState() const
 {
-	if (!CurrentWeapon || !CanFireNow() || CurrentWeapon->GetFireComponent()->IsTriggerActive()) return;
+	if (CurrentWeapon && CurrentWeapon->GetReloadComponent()->IsReloading()) return ETPSActionState::Reloading;
 
-	ServerCycleFireMode(CurrentWeapon);
+	return ETPSActionState::None;
 }
+
+// 끊긴 재장전: 서버가 취소할 때 저장한 멈춘 위치 (서버·본인 화면만 앎, 다른 화면에는 복제하지 않음)
+bool ATPSCharacterBase::HasInterruptedAction() const
+{
+	return CurrentWeapon && CurrentWeapon->GetReloadComponent()->HasInterruptedReload();
+}
+
+const FTPSActionRules& ATPSCharacterBase::GetCurrentRules() const
+{
+	static const FTPSActionRules DefaultRules;		// 현재 표에 없는 상태 = 모두 허용
+
+	const FTPSActionRules* Found = MoveStateRules.Find(GetMoveState());
+
+	return Found ? *Found : DefaultRules;
+}
+
+// 조준·사격 공통 조건: 살아 있음 + 무장 + 상체 동작 없음 + 끊긴 동작 없음 (끊긴 재장전은 재개되어 끝날 때까지 상체가 그 동작 중)
+bool ATPSCharacterBase::IsUpperBodyFree() const
+{
+	return !IsDead() && IsArmed() && GetActionState() == ETPSActionState::None && !HasInterruptedAction();
+}
+
+bool ATPSCharacterBase::CanADSNow() const
+{
+	return IsUpperBodyFree() && GetCurrentRules().bCanADS;
+}
+
+bool ATPSCharacterBase::CanFireNow() const
+{
+	return IsUpperBodyFree() && GetCurrentRules().bCanFire;
+}
+
+bool ATPSCharacterBase::CanStartActionNow() const
+{
+	return !IsDead() && GetActionState() == ETPSActionState::None && GetCurrentRules().bCanStartAction;
+}
+
+bool ATPSCharacterBase::IsWeaponReady() const
+{
+	return CanFireNow() && WeaponReadyRemaining <= 0.f;
+}
+
+
+//======================================================================
+// 무기 장착
+//======================================================================
 
 ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass)
 {
@@ -189,6 +244,47 @@ ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> Weapo
 	return Weapon;
 }
 
+bool ATPSCharacterBase::IsArmed() const
+{
+	return CurrentWeapon != nullptr;
+}
+
+
+//======================================================================
+// 사격·재장전 요청 (조작 -> 서버로 전달 -> 무기 컴포넌트가 실행)
+//======================================================================
+
+void ATPSCharacterBase::StartFire()
+{
+	if (!IsDead() && CurrentWeapon) CurrentWeapon->GetFireComponent()->StartFire();
+}
+
+void ATPSCharacterBase::StopFire()
+{
+	if (CurrentWeapon) CurrentWeapon->GetFireComponent()->StopFire();
+}
+
+void ATPSCharacterBase::Reload()
+{
+	if (CurrentWeapon && CanStartActionNow()) CurrentWeapon->GetReloadComponent()->RequestReload();
+}
+
+/**
+ * 사격 모드 변경 요청 (서버에서 호출하면 바로 실행됨)
+ *	- 사격 가능 상태(CanFireNow: 살아 있음·무장·상체 동작 없음 + 이동 상태 규칙)이면서 쏘는 중이 아닐 때만
+ *	  -> 서 있음·걷기·조준·사격 자세 유지·총이 올라오는 준비 시간: 가능
+ *	  -> 달리기·공중·재장전·쏘는 중(방아쇠 누름 또는 보장한 발 남음): 무시
+ *	- 쏘는 중에 막는 이유: 쏘는 도중 발 수 제한이 바뀌지 않게
+ *	  (서버가 모드를 정해 핑만큼 늦게 바뀌므로, 쏘는 도중 바뀌면 어느 발부터 새 모드인지가 지연에 따라 달라짐)
+ *	- 쏘는 쪽에서만 막음 (방아쇠 상태는 쏘는 쪽만 알고, 이동 상태는 서버와 순간적으로 어긋날 수 있어 서버 검사는 정상 요청을 거부할 수 있음, 막아서 얻는 보안 이득도 없음)
+ */
+void ATPSCharacterBase::CycleFireMode()
+{
+	if (!CurrentWeapon || !CanFireNow() || CurrentWeapon->GetFireComponent()->IsTriggerActive()) return;
+
+	ServerCycleFireMode(CurrentWeapon);
+}
+
 /**
  * 무기 요청 (서버)
  *	- 받은 무기가 지금 든 무기일 때만 무기에 넘김
@@ -208,84 +304,71 @@ void ATPSCharacterBase::ServerCycleFireMode_Implementation(ATPSWeapon* Weapon)
 	if (Weapon && Weapon == CurrentWeapon && !IsDead()) Weapon->GetFireComponent()->CycleFireModeOnServer();
 }
 
+
+//======================================================================
+// 상체 동작 (재장전 등: 중단·재개, 몽타주)
+//======================================================================
+
 /**
- * 이동 상태와 행동 규칙
- *	- 현재 이동 상태 (공통: 공중 > 기본)
+ * 진행 중인 상체 동작 중단 (서버 전용, 공중에 뜰 때·사망)
+ *	- 현재	: 재장전 취소 (총 상태는 그 순간 그대로, 다시 시작할 때 재장전 컴포넌트가 총 상태로 몽타주·시작 위치를 정함)
+ *	- 추후	: 무기 교체 시에도 호출
  */
-ETPSMoveState ATPSCharacterBase::GetMoveState() const
+void ATPSCharacterBase::InterruptAction()
 {
-	if (GetCharacterMovement()->IsFalling()) return ETPSMoveState::InAir;
-
-	return ETPSMoveState::Default;
-}
-
-const FTPSActionRules& ATPSCharacterBase::GetCurrentRules() const
-{
-	static const FTPSActionRules DefaultRules;		// 현재 표에 없는 상태 = 모두 허용
-
-	const FTPSActionRules* Found = MoveStateRules.Find(GetMoveState());
-
-	return Found ? *Found : DefaultRules;
-}
-
-bool ATPSCharacterBase::CanADSNow() const
-{
-	return IsUpperBodyFree() && GetCurrentRules().bCanADS;
-}
-
-bool ATPSCharacterBase::CanFireNow() const
-{
-	return IsUpperBodyFree() && GetCurrentRules().bCanFire;
-}
-
-bool ATPSCharacterBase::IsWeaponReady() const
-{
-	return CanFireNow() && WeaponReadyRemaining <= 0.f;
+	if (CurrentWeapon) CurrentWeapon->GetReloadComponent()->CancelReload();
 }
 
 /**
- * 무기 준비 시간
- *	- 사격 불가 동안은 준비 시간을 가득 채워 두고, 사격 가능이 되면 그때부터 줄임
- *	- 사격 불가 -> 가능 전환(달리기 멈춤, 착지, 재장전 끝 등) 직후에는 총이 아직 올라오는 중이라 총신이 조준과 다른 곳을 향함 -> 준비 시간 동안 발사 금지
+ * 끊긴 상체 동작 재개 (서버 전용, 착지 등)
+ *	- 현재	: 끊긴 재장전이 있으면 멈춘 위치부터 재개 (재장전 컴포넌트의 StartReload가 동작 시작 가능 여부를 다시 확인, 사망이면 무시)
+ *	- 추후	: 무기 교체 등으로 끊긴 경우는 그 기능에서 다시 검토
  */
-void ATPSCharacterBase::UpdateWeaponReady(float DeltaSeconds)
+void ATPSCharacterBase::ResumeAction()
 {
-	if (!CanFireNow()) WeaponReadyRemaining = CurrentWeapon ? CurrentWeapon->GetFireComponent()->GetReadyTime() : 0.f;
-	else			   WeaponReadyRemaining = FMath::Max(WeaponReadyRemaining - DeltaSeconds, 0.f);
+	if (CurrentWeapon && HasInterruptedAction()) CurrentWeapon->GetReloadComponent()->StartReload();
 }
 
 /**
- * 무장 여부와 상체 동작
- *	- 재장전	: 무기 재장전 컴포넌트의 재장전 상태 (서버에서 정하고 모두에게 복제됨)
+ * 상체 동작 몽타주
+ *	- 'Montage_Play'	: 속도, 반환 값 종류, 시작 위치, 다른 몽타주를 모두 멈출지 (false: 같은 그룹의 몽타주만 교체)
  */
-bool ATPSCharacterBase::IsArmed() const
+void ATPSCharacterBase::PlayActionMontage(UAnimMontage* Montage, float PlayRate, float StartPosition)
 {
-	return CurrentWeapon != nullptr;
+	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
+
+	if (Montage && AnimInstance) AnimInstance->Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, StartPosition, false);
 }
 
-ETPSActionState ATPSCharacterBase::GetActionState() const
+void ATPSCharacterBase::StopActionMontage(UAnimMontage* Montage)
 {
-	if (CurrentWeapon && CurrentWeapon->GetReloadComponent()->IsReloading()) return ETPSActionState::Reloading;
+	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
 
-	return ETPSActionState::None;
+	if (Montage && AnimInstance) AnimInstance->Montage_Stop(Montage->BlendOut.GetBlendTime(), Montage);
 }
 
-// 끊긴 재장전: 서버가 취소할 때 저장한 멈춘 위치 (서버·본인 화면만 앎, 다른 화면에는 복제하지 않음)
-bool ATPSCharacterBase::HasInterruptedAction() const
+/**
+ * 동작 몽타주 멈춤·이어서 재생 (재장전 고정이 사용, 그 몽타주가 활성인 메시만)
+ *	- 위치를 Position에 맞춘 뒤 'Montage_Pause' / 'Montage_Resume' (재생 속도를 바꾸지 않음)
+ *	  속도를 0으로 바꿨다가 되돌리면 엔진의 자동 Blend Out 판단(남은 시간 / 재생 속도)이 어긋나, 풀리는 순간 몽타주가 끝난 것으로 처리될 수 있음
+ *	- 'Montage_IsActive': 멈춘 몽타주도 활성으로 봄 ('Montage_IsPlaying'은 멈춘 몽타주를 재생 중이 아닌 것으로 봄)
+ */
+void ATPSCharacterBase::SetActionMontagePaused(UAnimMontage* Montage, bool bPaused, float Position)
 {
-	return CurrentWeapon && CurrentWeapon->GetReloadComponent()->HasInterruptedReload();
+	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
+
+	if (!Montage || !AnimInstance || !AnimInstance->Montage_IsActive(Montage)) return;
+
+	AnimInstance->Montage_SetPosition(Montage, Position);
+
+	if (bPaused) AnimInstance->Montage_Pause(Montage);
+	else		 AnimInstance->Montage_Resume(Montage);
 }
 
-// 조준·사격 공통 조건: 살아 있음 + 무장 + 상체 동작 없음 + 끊긴 동작 없음 (끊긴 재장전은 재개되어 끝날 때까지 상체가 그 동작 중)
-bool ATPSCharacterBase::IsUpperBodyFree() const
-{
-	return !IsDead() && IsArmed() && GetActionState() == ETPSActionState::None && !HasInterruptedAction();
-}
 
-bool ATPSCharacterBase::CanStartActionNow() const
-{
-	return !IsDead() && GetActionState() == ETPSActionState::None && GetCurrentRules().bCanStartAction;
-}
+//======================================================================
+// 이동 이벤트 (공중에 뜸·점프·착지)
+//======================================================================
 
 /**
  * 이동 모드 변경 (엔진이 호출)
@@ -337,51 +420,10 @@ void ATPSCharacterBase::Landed(const FHitResult& Hit)
 	PlayMotionFX();
 }
 
-/**
- * 몸이 크게 움직임
- *	- 캐릭터 FX: 옷·장비 소리 / 들고 있는 무기의 FX: 흔들림 소리 (같은 순간)
- *	- 겹침(같은 순간 여러 사건, 걸음과 겹침): 각 사운드 큐의 Concurrency가 하나만 남김
- *	- 모두 내 화면 전용 (서버·다른 화면에서 불려도 재생 안 됨)
- */
-void ATPSCharacterBase::PlayMotionFX()
-{
-	if (FXComponent) FXComponent->PlayMovement();
 
-	if (CurrentWeapon && CurrentWeapon->GetFXComponent()) CurrentWeapon->GetFXComponent()->PlaySway(CurrentWeapon->GetActorLocation());
-}
-
-/**
- * 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출)
- *	- 끝나는 경우: 마지막 발(또는 놓은 때) 뒤 사격 자세 유지 시간이 지남 / 점프·재장전 등으로 사격 자세가 취소됨
- *	- 이어진 사격의 발 수를 무기의 사격 컴포넌트에서 꺼내(0으로) FireReleaseMinShots발 이상이면 사격 종료 보이스 (오래 쏜 뒤 숨을 내쉼)
- *	- 보이스는 내 화면 전용
- */
-void ATPSCharacterBase::OnFireStanceEnded()
-{
-	const int32 StanceShots = CurrentWeapon ? CurrentWeapon->GetFireComponent()->ConsumeStanceShots() : 0;
-
-	if (VoiceComponent && StanceShots >= FireReleaseMinShots) VoiceComponent->PlayFireRelease();
-}
-
-/**
- * 진행 중인 상체 동작 중단 (서버 전용, 공중에 뜰 때·사망)
- *	- 현재	: 재장전 취소 (총 상태는 그 순간 그대로, 다시 시작할 때 재장전 컴포넌트가 총 상태로 몽타주·시작 위치를 정함)
- *	- 추후	: 무기 교체 시에도 호출
- */
-void ATPSCharacterBase::InterruptAction()
-{
-	if (CurrentWeapon) CurrentWeapon->GetReloadComponent()->CancelReload();
-}
-
-/**
- * 끊긴 상체 동작 재개 (서버 전용, 착지 등)
- *	- 현재	: 끊긴 재장전이 있으면 멈춘 위치부터 재개 (재장전 컴포넌트의 StartReload가 동작 시작 가능 여부를 다시 확인, 사망이면 무시)
- *	- 추후	: 무기 교체 등으로 끊긴 경우는 그 기능에서 다시 검토
- */
-void ATPSCharacterBase::ResumeAction()
-{
-	if (CurrentWeapon && HasInterruptedAction()) CurrentWeapon->GetReloadComponent()->StartReload();
-}
+//======================================================================
+// 애니메이션 원본 (마네킹 ABP)
+//======================================================================
 
 /**
  * 마네킹 ABP의 애님 인스턴스
@@ -401,38 +443,33 @@ void ATPSCharacterBase::PlayFireAnimation(bool bDryFire)
 	if (UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance()) AnimInstance->PlayFireAnimation(bDryFire);
 }
 
-/**
- * 상체 동작 몽타주
- *	- 'Montage_Play'	: 속도, 반환 값 종류, 시작 위치, 다른 몽타주를 모두 멈출지 (false: 같은 그룹의 몽타주만 교체)
- */
-void ATPSCharacterBase::PlayActionMontage(UAnimMontage* Montage, float PlayRate, float StartPosition)
-{
-	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
 
-	if (Montage && AnimInstance) AnimInstance->Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, StartPosition, false);
-}
-
-void ATPSCharacterBase::StopActionMontage(UAnimMontage* Montage)
-{
-	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
-
-	if (Montage && AnimInstance) AnimInstance->Montage_Stop(Montage->BlendOut.GetBlendTime(), Montage);
-}
+//======================================================================
+// 연출 (소리·몸 움직임)
+//======================================================================
 
 /**
- * 동작 몽타주 멈춤·이어서 재생 (재장전 고정이 사용, 그 몽타주가 활성인 메시만)
- *	- 위치를 Position에 맞춘 뒤 'Montage_Pause' / 'Montage_Resume' (재생 속도를 바꾸지 않음)
- *	  속도를 0으로 바꿨다가 되돌리면 엔진의 자동 Blend Out 판단(남은 시간 / 재생 속도)이 어긋나, 풀리는 순간 몽타주가 끝난 것으로 처리될 수 있음
- *	- 'Montage_IsActive': 멈춘 몽타주도 활성으로 봄 ('Montage_IsPlaying'은 멈춘 몽타주를 재생 중이 아닌 것으로 봄)
+ * 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출)
+ *	- 끝나는 경우: 마지막 발(또는 놓은 때) 뒤 사격 자세 유지 시간이 지남 / 점프·재장전 등으로 사격 자세가 취소됨
+ *	- 이어진 사격의 발 수를 무기의 사격 컴포넌트에서 꺼내(0으로) FireReleaseMinShots발 이상이면 사격 종료 보이스 (오래 쏜 뒤 숨을 내쉼)
+ *	- 보이스는 내 화면 전용
  */
-void ATPSCharacterBase::SetActionMontagePaused(UAnimMontage* Montage, bool bPaused, float Position)
+void ATPSCharacterBase::OnFireStanceEnded()
 {
-	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
+	const int32 StanceShots = CurrentWeapon ? CurrentWeapon->GetFireComponent()->ConsumeStanceShots() : 0;
 
-	if (!Montage || !AnimInstance || !AnimInstance->Montage_IsActive(Montage)) return;
+	if (VoiceComponent && StanceShots >= FireReleaseMinShots) VoiceComponent->PlayFireRelease();
+}
 
-	AnimInstance->Montage_SetPosition(Montage, Position);
+/**
+ * 몸이 크게 움직임
+ *	- 캐릭터 FX: 옷·장비 소리 / 들고 있는 무기의 FX: 흔들림 소리 (같은 순간)
+ *	- 겹침(같은 순간 여러 사건, 걸음과 겹침): 각 사운드 큐의 Concurrency가 하나만 남김
+ *	- 모두 내 화면 전용 (서버·다른 화면에서 불려도 재생 안 됨)
+ */
+void ATPSCharacterBase::PlayMotionFX()
+{
+	if (FXComponent) FXComponent->PlayMovement();
 
-	if (bPaused) AnimInstance->Montage_Pause(Montage);
-	else		 AnimInstance->Montage_Resume(Montage);
+	if (CurrentWeapon && CurrentWeapon->GetFXComponent()) CurrentWeapon->GetFXComponent()->PlaySway(CurrentWeapon->GetActorLocation());
 }

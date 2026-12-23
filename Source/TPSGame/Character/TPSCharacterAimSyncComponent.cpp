@@ -17,6 +17,16 @@ UTPSCharacterAimSyncComponent::UTPSCharacterAimSyncComponent()
 	SetIsReplicatedByDefault(true);
 }
 
+void UTPSCharacterAimSyncComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
+
+	// 서버: 클라이언트 이동을 처리할 때마다 상태 기록 (사격 검증 되감기)
+	if (OwnerCharacter && OwnerCharacter->HasAuthority()) OwnerCharacter->OnCharacterMovementUpdated.AddDynamic(this, &UTPSCharacterAimSyncComponent::HandleServerMovementUpdated);
+}
+
 void UTPSCharacterAimSyncComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -24,15 +34,10 @@ void UTPSCharacterAimSyncComponent::GetLifetimeReplicatedProps(TArray<FLifetimeP
 	DOREPLIFETIME_CONDITION(UTPSCharacterAimSyncComponent, RepAimView, COND_SkipOwner);	// 쏜 사람 본인은 자기 카메라를 씀
 }
 
-void UTPSCharacterAimSyncComponent::BeginPlay()
-{
-	Super::BeginPlay();
 
-	OwnerCharacter = Cast<ATPSCharacterBase>(GetOwner());
-
-	// 서버: 클라이언트 이동을 처리할 때마다 상태 기록 (사격 검증 되감기)
-	if (OwnerCharacter && OwnerCharacter->HasAuthority()) OwnerCharacter->OnCharacterMovementUpdated.AddDynamic(this, &UTPSCharacterAimSyncComponent::HandleServerMovementUpdated);
-}
+//======================================================================
+// 서버 사격 검증 기록 (서버)
+//======================================================================
 
 /**
  * 서버 사격 검증 상태 (서버의 Tick에서 매 프레임)
@@ -43,6 +48,8 @@ void UTPSCharacterAimSyncComponent::BeginPlay()
  */
 void UTPSCharacterAimSyncComponent::UpdateServerFireState(float DeltaSeconds)
 {
+	ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
+
 	if (!OwnerCharacter) return;
 
 	const float Now		 = static_cast<float>(GetWorld()->GetTimeSeconds());
@@ -104,9 +111,11 @@ void UTPSCharacterAimSyncComponent::UpdateServerFireState(float DeltaSeconds)
  */
 void UTPSCharacterAimSyncComponent::HandleServerMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity)
 {
+	const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
+
 	if (!OwnerCharacter || OwnerCharacter->IsLocallyControlled() || !OwnerCharacter->GetWeapon() || !bServerFireStateInitialized) return;
 
-	const float	   Now = static_cast<float>(GetWorld()->GetTimeSeconds());
+	const float	   Now			   = static_cast<float>(GetWorld()->GetTimeSeconds());
 	const FRotator ControlRotation = OwnerCharacter->GetControlRotation();
 
 	FTPSServerStateSample& Sample = ServerStateHistory.AddDefaulted_GetRef();
@@ -120,6 +129,24 @@ void UTPSCharacterAimSyncComponent::HandleServerMovementUpdated(float DeltaSecon
 }
 
 /**
+ * 지금 사격 가능이 된 뒤 지난 시간 (서버 검증, -1 = 사격 불가)
+ *	- 지난 Tick에 사격 불가였으면 이번에 막 가능해진 것이므로 아직 준비 안 됨으로 봄 (시작 시각이 다음 Tick에 기록됨)
+ */
+float UTPSCharacterAimSyncComponent::GetServerReadyElapsed() const
+{
+	const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
+
+	if (!OwnerCharacter || !bServerCanFire || !OwnerCharacter->CanFireNow()) return -1.f;
+
+	return static_cast<float>(GetWorld()->GetTimeSeconds()) - ServerFireAllowedSince;
+}
+
+
+//======================================================================
+// 다른 화면 조준 시점 (서버가 보냄 -> 다른 화면이 따라감)
+//======================================================================
+
+/**
  * 다른 화면에 보낼 조준 시점 (서버)
  *	- 서버는 모든 캐릭터의 컨트롤러를 가지므로 GetAimView = 실제 카메라 위치 + 조준 회전 (호스트는 자기 카메라, 원격 플레이어는 서버의 카메라)
  *	- 조준(ADS) 카메라는 쏜 사람 컴퓨터에서만 당겨지지만 스프링암 길이가 바뀌면 카메라가 조준선 위에서만 움직이므로 조준선은 같음
@@ -127,7 +154,8 @@ void UTPSCharacterAimSyncComponent::HandleServerMovementUpdated(float DeltaSecon
  */
 void UTPSCharacterAimSyncComponent::UpdateReplicatedAimView()
 {
-	ATPSWeapon* Weapon = OwnerCharacter ? OwnerCharacter->GetWeapon() : nullptr;
+	ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
+	ATPSWeapon*		   Weapon		  = OwnerCharacter ? OwnerCharacter->GetWeapon() : nullptr;
 
 	if (!Weapon) return;
 
@@ -166,21 +194,12 @@ void UTPSCharacterAimSyncComponent::UpdateProxyAimView(float DeltaSeconds)
 
 bool UTPSCharacterAimSyncComponent::GetProxyAimView(FVector& OutLocation, FRotator& OutRotation) const
 {
+	const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
+
 	if (!bHasProxyAimView || !OwnerCharacter) return false;
 
 	OutRotation = ProxyAimRotation;
 	OutLocation = OwnerCharacter->GetActorLocation() + ProxyAimRotation.RotateVector(ProxyAimViewOffset);
 
 	return true;
-}
-
-/**
- * 지금 사격 가능이 된 뒤 지난 시간 (서버 검증, -1 = 사격 불가)
- *	- 지난 Tick에 사격 불가였으면 이번에 막 가능해진 것이므로 아직 준비 안 됨으로 봄 (시작 시각이 다음 Tick에 기록됨)
- */
-float UTPSCharacterAimSyncComponent::GetServerReadyElapsed() const
-{
-	if (!OwnerCharacter || !bServerCanFire || !OwnerCharacter->CanFireNow()) return -1.f;
-
-	return static_cast<float>(GetWorld()->GetTimeSeconds()) - ServerFireAllowedSince;
 }

@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Character/TPSCharacterComponent.h"
 #include "Chaos/ChaosEngineInterface.h"
 #include "TPSCharacterFXComponent.generated.h"
 
@@ -23,33 +23,41 @@ DECLARE_MULTICAST_DELEGATE(FTPSOnStep);
  *	- 설정		: 캐릭터 BP의 컴포넌트 패널에서 이 컴포넌트(FXComponent)를 선택해 지정
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
-class TPSGAME_API UTPSCharacterFXComponent : public UActorComponent
+class TPSGAME_API UTPSCharacterFXComponent : public UTPSCharacterComponent
 {
 	GENERATED_BODY()
 
+
+	//~=====================================================================
+	//~ 생성과 엔진 이벤트 (엔진이 부르는 순서)
+	//~=====================================================================
+
 public:
 	UTPSCharacterFXComponent();
-
-	// 걸음 감지 (매 프레임, 애니메이션이 끝난 뒤)
-	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
-
-	// 옷·장비 소리 (몸이 크게 움직일 때, 캐릭터의 PlayMotionFX가 호출, 무기 흔들림 소리와 같은 순간)
-	void PlayMovement() const;
-
-	// 걸음 알림 (발이 땅에 닿을 때마다 방송, 듣는 쪽이 필요한 것을 판단: 플레이어 캐릭터의 달리기 숨소리)
-	FTPSOnStep OnStep;
 
 protected:
 	// 걸음 감지 준비 (발 높이를 읽을 메시, 기본 자세의 발 높이)
 	virtual void BeginPlay() override;
 
-	// 옷·장비 소리 (몸이 크게 움직일 때 + 매 걸음, 사운드 큐: 여러 소리 중 무작위, 겹침은 큐의 Concurrency: 캐릭터별 하나)
-	UPROPERTY(EditDefaultsOnly, Category = "FX|Movement")
-	TObjectPtr<USoundBase> MovementSound;
+public:
+	// 걸음 감지 (매 프레임, 애니메이션이 끝난 뒤)
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+
+	//~=====================================================================
+	//~ 걸음 감지 (발이 땅에 닿는 순간 -> PlayStep)
+	//~=====================================================================
+
+public:
+	//~ [이벤트] 다른 클래스가 연결
+	// 걸음 알림 (발이 땅에 닿을 때마다 방송, 듣는 쪽이 필요한 것을 판단: 플레이어 캐릭터의 달리기 숨소리)
+	FTPSOnStep OnStep;
+
+protected:
+	//~ [설정]
 	// 걸음 (발이 땅에 닿는 순간 = 발 뼈가 들렸다가 내려옴, 땅 위에 있을 때만)
 	//	- 소리: 매 걸음 발소리(FX|Footstep) + 옷·장비(MovementSound) + 들고 있는 무기의 흔들림 (큰 움직임과 같은 큐)
-	//	- LeftFootBone / RightFootBone	: 발 뼈 이름 (애니메이션 원본 메시 = 태그 AnimSource, 없으면 캐릭터 메시)
+	//	- LeftFootBone / RightFootBone	: 발 뼈 이름 (캐릭터의 GetAnimSourceMesh 기준, 플레이어 = 숨은 마네킹)
 	//	- FootLiftHeight	: 발이 기본 자세보다 이만큼(cm) 올라가면 "들림"
 	//	- FootPlantHeight	: 들린 발이 이만큼(cm) 아래로 내려오면 "닿음" = 걸음 (두 값의 차이 = 발이 떨려도 반복되지 않는 여유)
 	//	- bDebugStep		: 내 캐릭터의 발 높이를 화면에 표시 (기준값 조정용, 초록 = 닿음, 노랑 = 들림)
@@ -61,6 +69,24 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Step") bool bDebugStep = false;
 
+private:
+	//~ [동작]
+	// 걸음 한 번 (발소리 + 옷·장비 소리 + 무기 흔들림, FootLocation: 닿은 발 뼈의 월드 위치)
+	void PlayStep(const FVector& FootLocation) const;
+
+	//~ [상태]
+	TWeakObjectPtr<USkeletalMeshComponent> StepMesh;	// 발 높이를 읽는 메시
+
+	float FootRestHeight[2] = { 0.f, 0.f };		// 기본 자세의 발 높이 (왼발·오른발, 메시 기준 cm)
+	bool  bFootPlanted[2]   = { true, true };	// 발이 땅에 닿아 있는지 (왼발·오른발)
+
+
+	//~=====================================================================
+	//~ 발소리 (바닥 면 종류별)
+	//~=====================================================================
+
+protected:
+	//~ [설정]
 	// 발소리 (매 걸음, 내 화면은 2D, 다른 화면은 바닥 위치에서 3D, 감쇠·Concurrency는 큐 설정)
 	//	- 바닥 면 종류 = 발 뼈에서 아래로 찾은 바닥의 피지컬 머티리얼 Surface Type (피탄과 같은 채널·판정)
 	//	- FootstepSound			: 표에 없는 면(피지컬 머티리얼이 없는 콘크리트·돌 포함)·바닥을 못 찾았을 때의 발소리
@@ -74,17 +100,33 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Footstep", meta = (ClampMin = "0")) float FootTraceDistance = 50.f;
 
 private:
-	// 효과음 재생 (내 화면 전용 2D)
-	void PlaySFX(USoundBase* Sound) const;
-
-	// 걸음 한 번 (발소리 + 옷·장비 소리 + 무기 흔들림, FootLocation: 닿은 발 뼈의 월드 위치)
-	void PlayStep(const FVector& FootLocation) const;
-
+	//~ [동작]
 	// 발소리 (바닥 면 종류로 고름, 남에게도 3D)
 	void PlayFootstep(const FVector& FootLocation) const;
 
-	TWeakObjectPtr<USkeletalMeshComponent> StepMesh;	// 발 높이를 읽는 메시
 
-	float FootRestHeight[2] = { 0.f, 0.f };		// 기본 자세의 발 높이 (왼발·오른발, 메시 기준 cm)
-	bool  bFootPlanted[2]	= { true, true };	// 발이 땅에 닿아 있는지 (왼발·오른발)
+	//~=====================================================================
+	//~ 옷·장비 소리
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 옷·장비 소리 (몸이 크게 움직일 때, 캐릭터의 PlayMotionFX가 호출, 무기 흔들림 소리와 같은 순간)
+	void PlayMovement() const;
+
+protected:
+	//~ [설정]
+	// 옷·장비 소리 (몸이 크게 움직일 때 + 매 걸음, 사운드 큐: 여러 소리 중 무작위, 겹침은 큐의 Concurrency: 캐릭터별 하나)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Movement")
+	TObjectPtr<USoundBase> MovementSound;
+
+
+	//~=====================================================================
+	//~ 재생
+	//~=====================================================================
+
+private:
+	//~ [동작]
+	// 효과음 재생 (내 화면 전용 2D)
+	void PlaySFX(USoundBase* Sound) const;
 };

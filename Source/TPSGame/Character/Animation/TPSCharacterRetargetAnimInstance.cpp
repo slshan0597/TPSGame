@@ -3,24 +3,16 @@
 
 #include "Character/Animation/TPSCharacterRetargetAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
+#include "Character/Animation/TPSCharacterAnimInstance.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
-#include "HAL/IConsoleManager.h"
-#include "Character/Animation/TPSCharacterAnimInstance.h"
-#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
 #include "Engine/SkeletalMeshSocket.h"
-
-// 재장전 왼손 IK 켜기/끄기 (비교용, 콘솔: TPS.LeftHandIK.Reload 0 = 탄창을 쥐는 자리·노리쇠 손잡이 목표 끔 -> 애니메이션 그대로, 1 = 켬)
-//	- 평소 총열 덮개 IK(상체 동작 몽타주 가중치)는 그대로
-static TAutoConsoleVariable<int32> CVarLeftHandReloadIK(
-	TEXT("TPS.LeftHandIK.Reload"),
-	1,
-	TEXT("Reload left hand IK targets (MagazineGrip, BoltGrip). 0 = off (animation as is), 1 = on"),
-	ECVF_Cheat);
+#include "HAL/IConsoleManager.h"
 
 void UTPSCharacterRetargetAnimInstance::NativeInitializeAnimation()
 {
@@ -41,6 +33,11 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 	UpdateSpineAim(DeltaSeconds, Weapon);
 	UpdateLeftHandIK(Weapon);
 }
+
+
+//======================================================================
+// 1. 상체 조준 보정 (TPS Spine Aim 노드 입력)
+//======================================================================
 
 /**
  * 상체 조준 보정 노드 입력 (계산은 AnimGraph의 TPS Spine Aim 노드가 이번 프레임 자세로)
@@ -87,6 +84,19 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 	SpineBodyRight		 = CompTM.InverseTransformVectorNoScale(Character->GetActorRightVector()).GetSafeNormal();
 }
 
+
+//======================================================================
+// 2. 왼손 IK
+//======================================================================
+
+// 재장전 왼손 IK 켜기/끄기 (비교용, 콘솔: TPS.LeftHandIK.Reload 0 = 탄창을 쥐는 자리·노리쇠 손잡이 목표 끔 -> 애니메이션 그대로, 1 = 켬)
+//	- 평소 총열 덮개 IK(상체 동작 몽타주 가중치)는 그대로
+static TAutoConsoleVariable<int32> CVarLeftHandReloadIK(
+	TEXT("TPS.LeftHandIK.Reload"),
+	1,
+	TEXT("Reload left hand IK targets (MagazineGrip, BoltGrip). 0 = off (animation as is), 1 = on"),
+	ECVF_Cheat);
+
 /**
  * 왼손 IK
  *	- 목표 세 개를 가중치로 섞음
@@ -120,7 +130,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 	FTransform BoltGripTM;
 
 	const bool bHasMagazineGrip = Weapon->GetMagazineGripTransform(MagazineGripTM);
-	const bool bHasBoltGrip	    = Weapon->GetBoltGripTransform(BoltGripTM);
+	const bool bHasBoltGrip		= Weapon->GetBoltGripTransform(BoltGripTM);
 	const bool bReloadTargets	= CVarLeftHandReloadIK.GetValueOnAnyThread() != 0;
 
 	const float MagazineGripCurve = (Source && bHasMagazineGrip) ? FMath::Clamp(Source->GetCurveValue(MagazineGripCurveName), 0.f, 1.f) : 0.f;
@@ -188,6 +198,11 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 		if (BoltGripWeight > 0.f)	  DrawDebugSphere(World, BoltGripTM.GetLocation(), 2.f, 8, FColor::Cyan);		// 노리쇠 손잡이
 	}
 }
+
+
+//======================================================================
+// 확인·측정 표시 (디버깅)
+//======================================================================
 
 /**
  * 소켓 측정 표시 (직전 프레임 최종 자세, 내 캐릭터만, 값만 보여 줌)

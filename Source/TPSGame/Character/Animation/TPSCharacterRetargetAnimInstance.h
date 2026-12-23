@@ -22,11 +22,26 @@ class TPSGAME_API UTPSCharacterRetargetAnimInstance : public UAnimInstance
 {
 	GENERATED_BODY()
 
+
+	//~=====================================================================
+	//~ 초기화와 갱신 (엔진이 부르는 순서)
+	//~=====================================================================
+
 public:
 	virtual void NativeInitializeAnimation()			   override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
+private:
+	//~ [상태]
+	UPROPERTY(Transient) TObjectPtr<ATPSCharacterBase> Character;
+
+
+	//~=====================================================================
+	//~ 1. 상체 조준 보정 (TPS Spine Aim 노드 입력)
+	//~=====================================================================
+
 protected:
+	//~ [상태] ABP가 읽는 값
 	// 상체 조준 보정 노드 입력 (TPS Spine Aim 노드의 핀과 연결)
 	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") FVector SpineAimPoint		  = FVector::ZeroVector;	// 조준점 (컴포넌트 공간, 영점 적용)
 	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") FVector SpineMuzzleLocation  = FVector::ZeroVector;	// 총구 위치 (오른손 뼈 기준)
@@ -34,6 +49,21 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") FVector SpineBodyRight		  = FVector::RightVector;	// 몸의 오른쪽 축 (컴포넌트 공간)
 	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") float	 SpineAlpha			  = 0.f;					// 켜기/끄기 가중치 (사격 가능 여부를 SpineBlendTime 동안 0-1로, 노드의 Alpha)
 
+	//~ [설정]
+	// 조절 값 (뼈 이름·각도·거리는 TPS Spine Aim 노드 디테일에서)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Spine Aim") float SpineBlendTime = 0.2f;	// 켜고 끄는 시간 (상태 전환 블렌드와 같게)
+
+private:
+	//~ [동작]
+	void UpdateSpineAim(float DeltaSeconds, const ATPSWeapon* Weapon);
+
+
+	//~=====================================================================
+	//~ 2. 왼손 IK
+	//~=====================================================================
+
+protected:
+	//~ [상태] ABP가 읽는 값
 	// 왼손 IK
 	//	- LeftHandIKLocation	: 목표 위치 (오른손 뼈 기준, Two Bone IK의 Effector Location Space = Bone Space, 대상 = RightHandBoneName)
 	//	- LeftHandIKAlpha		: IK 세기 (목표 가중치 합, Two Bone IK와 회전 노드 Transform (Modify) Bone의 Alpha 공용)
@@ -42,9 +72,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") float    LeftHandIKAlpha    = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FRotator LeftHandIKRotation = FRotator::ZeroRotator;
 
-	// 조절 값 (뼈 이름·각도·거리는 TPS Spine Aim 노드 디테일에서)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Spine Aim") float SpineBlendTime = 0.2f;	// 켜고 끄는 시간 (상태 전환 블렌드와 같게)
-
+	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName RightHandBoneName	   = TEXT("CC_Base_R_Hand");	// 총이 붙은 손 (왼손 위치·총구 위치의 기준 뼈)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName LeftHandBoneName	   = TEXT("CC_Base_L_Hand");	// 확인용 표시에서 실제 손 위치를 읽을 뼈
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName ActionSlotName		   = TEXT("UpperBody");			// 상체 동작 몽타주 슬롯 (이 슬롯의 몽타주 가중치만큼 손잡이 IK를 끔)
@@ -55,16 +83,22 @@ protected:
 	// FRotator 인자 순서는 (Pitch, Yaw, Roll)이고, 에디터 Details의 X / Y / Z는 Roll / Pitch / Yaw로 표시됨
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FRotator LeftHandGripRotation = FRotator(64.85f, 97.85f, -40.65f);
 
-	// 디버깅
+private:
+	//~ [동작]
+	void UpdateLeftHandIK(const ATPSWeapon* Weapon);
+
+
+	//~=====================================================================
+	//~ 확인·측정 표시 (디버깅)
+	//~=====================================================================
+
+protected:
+	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Debug") bool bDrawLeftHandIKDebug	   = false;	// 확인용 표시 (초록 = 최종 목표, 빨강 = 실제 왼손 뼈, 파랑 = 탄창을 쥐는 자리, 하늘 = 노리쇠 손잡이, 화면 글자 = 가중치)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Debug") bool bShowLeftHandGripCapture = false;	// 측정 표시 (총열 덮개 기준 왼손 회전 = LeftHandGripRotation 측정용, 지금 손을 그대로 재현하는 MagazineGrip·BoltGrip 소켓 값)
 
 private:
-	void UpdateSpineAim(float DeltaSeconds, const ATPSWeapon* Weapon);
-	void UpdateLeftHandIK(const ATPSWeapon* Weapon);
-
+	//~ [동작]
 	// 소켓 측정 표시 (bShowLeftHandGripCapture, 값만 보여 줌, MagazineGripCurve·BoltGripCurve: 재장전 몽타주 커브 값, MagazineGripWeight: 실제로 적용된 탄창 목표 가중치)
 	void ShowLeftHandCapture(const ATPSWeapon* Weapon, float MagazineGripCurve, float BoltGripCurve, float MagazineGripWeight) const;
-
-	UPROPERTY(Transient) TObjectPtr<ATPSCharacterBase> Character;
 };

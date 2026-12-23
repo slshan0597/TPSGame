@@ -1,0 +1,296 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "Character/Movement/TPSCharacterMoveStateComponent.h"
+#include "Character/TPSCharacterBase.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "Net/UnrealNetwork.h"
+
+UTPSCharacterMoveStateComponent::UTPSCharacterMoveStateComponent()
+{
+	// 갱신은 캐릭터의 Tick이 호출 (컴포넌트 Tick 없음)
+	PrimaryComponentTick.bCanEverTick = false;
+
+	// 달리기 의사(bIsSprinting)를 복제하고 서버로 보냄
+	SetIsReplicatedByDefault(true);
+}
+
+void UTPSCharacterMoveStateComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME_CONDITION(UTPSCharacterMoveStateComponent, bIsSprinting, COND_SkipOwner);	// 본인은 이미 로컬에서 적용함
+}
+
+
+//======================================================================
+// 갱신
+//======================================================================
+
+/**
+ * 달리기·앉기 의사를 현재 상태에 맞춤 (본인 화면, Tick)
+ *	- 달리기를 먼저 확인 (토글 달리기가 끝났는지가 앉기 판단에 쓰임)
+ */
+void UTPSCharacterMoveStateComponent::RefreshMoveState(float DeltaSeconds)
+{
+	RefreshSprint(DeltaSeconds);
+	RefreshCrouch();
+}
+
+
+//======================================================================
+// 달리기 (키 입력 -> 의사 -> 서버 전달, 실제로 달리는지는 IsSprintActive)
+//======================================================================
+
+/**
+ * 달리기 입력
+ *	- 달리기 의사(bIsSprinting)를 조준과 같은 방식으로 로컬 적용 + 서버 전달, 실제로 달리는지는 IsSprintActive
+ *	- 홀드(bToggleSprint 끔): 누르고 있는 동안
+ *	- 토글(켬): 누르면 켜지고 떼어도 유지, 다시 누르거나 앉거나 달릴 조건이 깨지면 끝 (RefreshSprint)
+ */
+void UTPSCharacterMoveStateComponent::OnSprintPressed()
+{
+	bSprintHeld = true;
+
+	// 토글로 달리는 중에 다시 누름
+	if (bToggleSprint && bIsSprinting)
+	{
+		StopSprint();
+
+		return;
+	}
+
+	bSprintOverCrouch = true;	// 앉아 있으면, 실제로 달리기 시작할 때 일어섬 (RefreshCrouch)
+	SprintBrokenTime  = 0.f;
+
+	SetSprinting(true);
+}
+
+void UTPSCharacterMoveStateComponent::OnSprintReleased()
+{
+	bSprintHeld = false;
+
+	if (!bToggleSprint) StopSprint();
+}
+
+/**
+ * 토글 달리기 끝내기 (본인 화면, Tick)
+ *	- 키를 뗀 상태에서 달릴 조건(앞으로 이동, 조준/사격·동작 아님)이 SprintToggleGraceTime 동안 깨져 있으면 끝
+ *	  -> 멈추거나 조준·사격·재장전을 하고 나면 저절로 다시 달리지 않음 (다시 달리려면 다시 누름)
+ *	- 키를 누르고 있는 동안은 홀드처럼 끝내지 않음 (앞으로 이동 키보다 먼저 눌러도 무시되지 않게)
+ *	- 점프: 앞으로 이동 중이면 공중에서도 조건이 유지되므로 착지 뒤 계속 달림
+ */
+void UTPSCharacterMoveStateComponent::RefreshSprint(float DeltaSeconds)
+{
+	if (!bToggleSprint || !bIsSprinting) return;
+
+	SprintBrokenTime = (bSprintHeld || WantsSprint()) ? 0.f : SprintBrokenTime + DeltaSeconds;
+
+	if (SprintBrokenTime > SprintToggleGraceTime) StopSprint();
+}
+
+void UTPSCharacterMoveStateComponent::StopSprint()
+{
+	bSprintOverCrouch = false;
+
+	if (bIsSprinting) SetSprinting(false);
+}
+
+void UTPSCharacterMoveStateComponent::SetSprinting(bool bSprinting)
+{
+	bIsSprinting = bSprinting;
+
+	if (!GetOwner()->HasAuthority()) ServerSetSprinting(bSprinting);
+}
+
+void UTPSCharacterMoveStateComponent::ServerSetSprinting_Implementation(bool bSprinting)
+{
+	bIsSprinting = bSprinting;
+}
+
+// 실제로 달리는 중인지 (UpdateMoveSpeed, 플레이어 캐릭터의 GetMoveState가 사용): 달릴 조건 + 앉아 있지 않음
+bool UTPSCharacterMoveStateComponent::IsSprintActive() const
+{
+	return WantsSprint() && !GetOwnerCharacter()->IsCrouched();
+}
+
+/**
+ * 달릴 조건이 갖춰졌는지 (IsSprintActive, RefreshCrouch가 사용)
+ *	- 조준/사격 키를 누르고 있으면 달리기가 양보 -> 키를 누르는 순간 Default 상태가 되어 규칙상 조준/사격 가능 (캐릭터의 HasCombatInput)
+ *	- 상체 동작(재장전 등) 중에는 달리지 않음 (동작이 달리기보다 우선)
+ */
+bool UTPSCharacterMoveStateComponent::WantsSprint() const
+{
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
+
+	return bIsSprinting && !Character->HasCombatInput() && Character->GetActionState() == ETPSActionState::None && IsMovingForward();
+}
+
+/**
+ * 이동 입력 방향이 캐릭터 정면 기준인지 검사
+ *	- 'GetCurrentAcceleration'	: 지금 들어온 이동 입력 방향 (서버도 클라이언트 이동 정보로 알고 있음)
+ *	- 두 방향의 내적(Dot) = cos(사이 각), cos 값이 클 수록 각도가 작음
+ */
+bool UTPSCharacterMoveStateComponent::IsMovingForward() const
+{
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
+	const FVector			 InputDir  = Character->GetCharacterMovement()->GetCurrentAcceleration().GetSafeNormal2D();
+
+	if (InputDir.IsNearlyZero()) return false;
+
+	const float CosAngle = FVector::DotProduct(InputDir, Character->GetActorForwardVector().GetSafeNormal2D());
+
+	return CosAngle >= FMath::Cos(FMath::DegreesToRadians(SprintMaxAngle));
+}
+
+
+//======================================================================
+// 앉기·점프 (키 입력 -> 의사 -> 엔진 이동 컴포넌트에 요청)
+//======================================================================
+
+/**
+ * 앉기 입력 (앉기 의사만 바꾸고, 실제 앉기 요청은 RefreshCrouch가 정함)
+ *	- 토글(bToggleCrouch 켬): 누를 때마다 반대로, 공중에서는 무시, 천장에 막혀 있으면 일어서지 않고 앉은 채 유지
+ *	- 홀드(끔): 누르고 있는 동안 앉음, 천장 아래에서 떼면 표시하고 빠져나올 때 일어섬 (키를 놓은 상태이므로 계속 앉아 있지 않게)
+ */
+void UTPSCharacterMoveStateComponent::OnCrouchPressed()
+{
+	if (bToggleCrouch && GetOwnerCharacter()->GetCharacterMovement()->IsFalling()) return;
+
+	bSprintOverCrouch = false;	// 달리는 중이면 앉기가 우선 (나중에 누른 쪽)
+
+	if (bToggleSprint) StopSprint();	// 토글 달리기는 앉으면 끝 (일어서도 저절로 달리지 않음)
+
+	if		(!bToggleCrouch || !bCrouchWanted) bCrouchWanted = true;
+	else if (TryStandUp())					   bCrouchWanted = false;
+}
+
+void UTPSCharacterMoveStateComponent::OnCrouchReleased()
+{
+	if (bToggleCrouch) return;
+
+	bCrouchWanted = false;
+
+	TryStandUp();	// 막혀 있으면 표시
+}
+
+/**
+ * 점프 입력: 앉아 있으면 일어서면서 바로 점프 (천장에 막혀 있으면 표시만)
+ *	- 토글: 앉기를 끝냄 (착지해도 서 있음) / 홀드: 앉기 키를 아직 누르고 있으면 착지 뒤 다시 앉음 (RefreshCrouch)
+ *	- 엔진은 점프를 먼저 판정하고 그다음 일어서므로, 요청을 여기서 바로 바꿔야 같은 프레임에 점프함
+ */
+void UTPSCharacterMoveStateComponent::OnJumpPressed()
+{
+	ATPSCharacterBase*			 Character = GetOwnerCharacter();
+	UCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement();
+
+	if (MoveComp->IsFalling() || !TryStandUp()) return;
+
+	if (bToggleCrouch) bCrouchWanted = false;
+
+	MoveComp->bWantsToCrouch = false;
+
+	Character->Jump();
+}
+
+/**
+ * 앉기 요청 갱신 (본인 화면, Tick)
+ *	- 우선순위: 공중 > 앉기·달리기 (나중에 누른 쪽) > 서기, 조준·사격·재장전 중에는 달릴 수 없으므로 앉기가 유지됨
+ *	- 공중: 자세를 바꾸지 않음, 착지하면 그때의 의사대로 (점프를 막 누른 프레임도 같음: 다시 앉으면 점프가 취소됨)
+ *	- 달리기: 달리기 키를 나중에 눌렀고 실제로 달릴 조건이 갖춰지면 일어섬
+ *	  토글은 앉기를 끝냄 / 홀드는 달리는 동안만 일어서고 끝나면 다시 앉음
+ *	  천장에 막혀 있으면 표시하고 이번 달리기 키는 앉기를 이기지 못함 (빠져나온 뒤 갑자기 일어서지 않게, 다시 누르면 됨)
+ *	- 'bWantsToCrouch'	: 이동 컴포넌트가 다음 이동에서 보고 실제로 앉거나 일어섬
+ *	  이동 정보에 실려 서버로 가고, 서버의 결과(bIsCrouched)가 다른 화면에 복제됨 -> 달리기처럼 따로 RPC를 보내지 않음
+ */
+void UTPSCharacterMoveStateComponent::RefreshCrouch()
+{
+	const ATPSCharacterBase*	 Character = GetOwnerCharacter();
+	UCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement();
+
+	if (MoveComp->IsFalling() || Character->bPressedJump) return;
+
+	bool bSprintWins = bSprintOverCrouch && WantsSprint();
+
+	if (bSprintWins && !TryStandUp())
+	{
+		bSprintOverCrouch = false;
+		bSprintWins		  = false;
+
+		if (bToggleSprint) StopSprint();
+	}
+
+	if (bSprintWins && bToggleCrouch) bCrouchWanted = false;
+
+	MoveComp->bWantsToCrouch = bCrouchWanted && !bSprintWins;
+}
+
+
+//======================================================================
+// 일어설 자리
+//======================================================================
+
+/**
+ * 일어설 자리 검사
+ *	- 발 위치를 그대로 두고 선 높이의 캡슐이 들어가는지 (위쪽 여유 2cm), 캡슐의 충돌 채널·응답을 그대로 씀
+ *	- 엔진도 일어설 때 같은 검사를 하지만, 엔진은 막히면 표시 없이 매 프레임 다시 시도함 -> 누르는 순간 먼저 확인
+ */
+bool UTPSCharacterMoveStateComponent::CanStandUp() const
+{
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
+
+	if (!Character->IsCrouched()) return true;
+
+	const UCapsuleComponent* Capsule		 = Character->GetCapsuleComponent();
+	const float				 StandHalfHeight = GetDefault<ACharacter>(Character->GetClass())->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 1.f;
+	const FVector			 StandLocation   = Character->GetActorLocation() + FVector(0.f, 0.f, StandHalfHeight - Capsule->GetScaledCapsuleHalfHeight());
+
+	FCollisionQueryParams	 QueryParams(SCENE_QUERY_STAT(TPSStandUp), false, Character);
+	FCollisionResponseParams ResponseParams;
+
+	Capsule->InitSweepCollisionParams(QueryParams, ResponseParams);
+
+	return !GetWorld()->OverlapBlockingTestByChannel(
+		StandLocation,
+		FQuat::Identity,
+		Capsule->GetCollisionObjectType(),
+		FCollisionShape::MakeCapsule(Capsule->GetScaledCapsuleRadius(), StandHalfHeight), QueryParams, ResponseParams);
+}
+
+bool UTPSCharacterMoveStateComponent::TryStandUp()
+{
+	if (CanStandUp()) return true;
+
+	StandBlockedTime = static_cast<float>(GetWorld()->GetTimeSeconds());
+
+	return false;
+}
+
+float UTPSCharacterMoveStateComponent::GetTimeSinceStandBlocked() const
+{
+	return static_cast<float>(GetWorld()->GetTimeSeconds()) - StandBlockedTime;
+}
+
+
+//======================================================================
+// 이동 속도
+//======================================================================
+
+/**
+ * 최고 속도 결정
+ *	- 앉아 있는 동안 엔진은 MaxWalkSpeed 대신 MaxWalkSpeedCrouched를 씀
+ */
+void UTPSCharacterMoveStateComponent::UpdateMoveSpeed(bool bADS)
+{
+	UCharacterMovementComponent* MoveComp = GetOwnerCharacter()->GetCharacterMovement();
+
+	float Speed = DefaultWalkSpeed;
+
+	if (bADS)				   Speed = ADSWalkSpeed;
+	else if (IsSprintActive()) Speed = SprintSpeed;
+
+	MoveComp->MaxWalkSpeed		   = Speed;
+	MoveComp->MaxWalkSpeedCrouched = bADS ? FMath::Min(ADSWalkSpeed, CrouchWalkSpeed) : CrouchWalkSpeed;
+}

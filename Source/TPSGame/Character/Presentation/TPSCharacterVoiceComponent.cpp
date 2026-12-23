@@ -14,6 +14,11 @@ UTPSCharacterVoiceComponent::UTPSCharacterVoiceComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
+
+//======================================================================
+// 점프·착지
+//======================================================================
+
 void UTPSCharacterVoiceComponent::PlayJump()
 {
 	PlayVoice(JumpVoice);
@@ -24,20 +29,20 @@ void UTPSCharacterVoiceComponent::PlayLand()
 	PlayVoice(LandVoice);
 }
 
+
+//======================================================================
+// 사격
+//======================================================================
+
 void UTPSCharacterVoiceComponent::PlayFireRelease()
 {
 	PlayVoice(FireReleaseVoice);
 }
 
-void UTPSCharacterVoiceComponent::PlayReloadStart()
-{
-	PlayVoice(ReloadStartVoice);
-}
 
-void UTPSCharacterVoiceComponent::PlayReloadEvent(ETPSReloadEvent Event)
-{
-	if (const FTPSCharacterVoice* Voice = ReloadEventVoices.Find(Event)) PlayVoice(*Voice);
-}
+//======================================================================
+// 달리기
+//======================================================================
 
 /**
  * 달리기 숨 한 번
@@ -54,6 +59,26 @@ void UTPSCharacterVoiceComponent::PlaySprintBreath(int32 BreathIndex)
 
 	PlayVoice(Voice);
 }
+
+
+//======================================================================
+// 재장전
+//======================================================================
+
+void UTPSCharacterVoiceComponent::PlayReloadStart()
+{
+	PlayVoice(ReloadStartVoice);
+}
+
+void UTPSCharacterVoiceComponent::PlayReloadEvent(ETPSReloadEvent Event)
+{
+	if (const FTPSCharacterVoice* Voice = ReloadEventVoices.Find(Event)) PlayVoice(*Voice);
+}
+
+
+//======================================================================
+// 재생 (위의 모든 보이스가 거침)
+//======================================================================
 
 /**
  * 보이스 재생

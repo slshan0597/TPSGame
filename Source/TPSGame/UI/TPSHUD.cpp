@@ -4,6 +4,7 @@
 #include "UI/TPSHUD.h"
 #include "Character/TPSCharacterTypes.h"
 #include "Character/Player/TPSPlayerCharacter.h"
+#include "Character/Movement/TPSCharacterMoveStateComponent.h"
 #include "Character/Status/TPSCharacterHealthComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
@@ -78,7 +79,7 @@ void ATPSHUD::DrawHUD()
 	DrawPlayerStatus(Player, Font);
 
 	// 일어서기 불가 (천장에 막힘, 재장전 표시(세로 60%) 아래)
-	if (Player->GetTimeSinceStandBlocked() < StandBlockedNoticeTime)
+	if (Player->GetMoveStateComponent()->GetTimeSinceStandBlocked() < StandBlockedNoticeTime)
 	{
 		DrawCenteredText(TEXT("CAN'T STAND UP"), FLinearColor::Red, Canvas->ClipY * 0.66f, Font, 1.5f);
 	}
@@ -133,7 +134,9 @@ void ATPSHUD::UpdateMuzzleMarker()
 
 	if (Weapon && !Player->IsDead())
 	{
-		const bool bSlowSprint = Player->IsSprintActive() && Player->GetVelocity().Size2D() < Player->GetDefaultWalkSpeed();	// 임시
+		const UTPSCharacterMoveStateComponent* MoveState = Player->GetMoveStateComponent();
+
+		const bool bSlowSprint = MoveState->IsSprintActive() && Player->GetVelocity().Size2D() < MoveState->GetDefaultWalkSpeed();	// 임시
 
 		if (Player->IsWeaponReady() || bSlowSprint)
 		{

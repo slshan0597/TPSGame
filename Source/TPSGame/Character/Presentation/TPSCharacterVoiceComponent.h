@@ -3,7 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Components/ActorComponent.h"
+#include "Character/TPSCharacterComponent.h"
 #include "UObject/ObjectKey.h"
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSCharacterVoiceComponent.generated.h"
@@ -47,33 +47,33 @@ struct FTPSCharacterVoice
  *	- 설정: 캐릭터 BP의 컴포넌트 패널에서 이 컴포넌트(VoiceComponent)를 선택해 지정
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
-class TPSGAME_API UTPSCharacterVoiceComponent : public UActorComponent
+class TPSGAME_API UTPSCharacterVoiceComponent : public UTPSCharacterComponent
 {
 	GENERATED_BODY()
+
+
+	//~=====================================================================
+	//~ 생성
+	//~=====================================================================
 
 public:
 	UTPSCharacterVoiceComponent();
 
+
+	//~=====================================================================
+	//~ 점프·착지
+	//~=====================================================================
+
+public:
+	//~ [동작]
 	// 점프 시작 (캐릭터의 OnJumped가 호출)
 	void PlayJump();
 
 	// 착지 (캐릭터의 Landed가 호출, 낼지는 캐릭터가 떨어진 속도로 판단)
 	void PlayLand();
 
-	// 사격 종료 (캐릭터의 OnFireStanceEnded가 호출: 오래 이어 쏜 사격 자세가 끝나는 순간)
-	void PlayFireRelease();
-
-	// 달리기 숨 한 번 (플레이어 캐릭터가 달리는 동안 몇 걸음마다 호출)
-	//	- BreathIndex: 몇 번째 숨인지 (0부터, 달리기를 멈춰도 이어짐) -> 배열 순서대로, 끝까지 가면 처음으로
-	void PlaySprintBreath(int32 BreathIndex);
-
-	// 재장전 (무기의 재장전 컴포넌트가 호출)
-	//	- PlayReloadStart	: 재장전을 처음부터 시작할 때 (재개는 제외)
-	//	- PlayReloadEvent	: 재장전 이벤트를 지날 때 (키워드에 보이스가 없으면 아무것도 하지 않음)
-	void PlayReloadStart();
-	void PlayReloadEvent(ETPSReloadEvent Event);
-
 protected:
+	//~ [설정]
 	// 점프 보이스
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Jump")
 	FTPSCharacterVoice JumpVoice = FTPSCharacterVoice(10.f);
@@ -82,10 +82,35 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Land")
 	FTPSCharacterVoice LandVoice = FTPSCharacterVoice(10.f);
 
+
+	//~=====================================================================
+	//~ 사격
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 사격 종료 (캐릭터의 OnFireStanceEnded가 호출: 오래 이어 쏜 사격 자세가 끝나는 순간)
+	void PlayFireRelease();
+
+protected:
+	//~ [설정]
 	// 사격 종료 보이스 (오래 이어 쏜 사격 자세가 끝날 때, 몇 발 이상인지는 캐릭터가 판단)
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Fire")
 	FTPSCharacterVoice FireReleaseVoice = FTPSCharacterVoice(50.f);
 
+
+	//~=====================================================================
+	//~ 달리기
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 달리기 숨 한 번 (플레이어 캐릭터가 달리는 동안 몇 걸음마다 호출)
+	//	- BreathIndex: 몇 번째 숨인지 (0부터, 달리기를 멈춰도 이어짐) -> 배열 순서대로, 끝까지 가면 처음으로
+	void PlaySprintBreath(int32 BreathIndex);
+
+protected:
+	//~ [설정]
 	// 달리기 숨소리 (숨 하나씩 자른 웨이브를 재생 순서대로, 몇 걸음마다·몇 번째인지는 플레이어 캐릭터가 판단)
 	//	- 큐를 거치지 않으므로 Sound Class(SCL_Voice)·Concurrency(SCON_Character_Voice)는 웨이브마다 지정
 	//	- SprintBreathPriority: 숨 웨이브 전부의 우선순위 (에셋의 Priority 대신 씀)
@@ -95,6 +120,21 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Sprint", meta = (ClampMin = "0", ClampMax = "100"))
 	float SprintBreathPriority = 5.f;
 
+
+	//~=====================================================================
+	//~ 재장전
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 재장전 (무기의 재장전 컴포넌트가 호출)
+	//	- PlayReloadStart	: 재장전을 처음부터 시작할 때 (재개는 제외)
+	//	- PlayReloadEvent	: 재장전 이벤트를 지날 때 (키워드에 보이스가 없으면 아무것도 하지 않음)
+	void PlayReloadStart();
+	void PlayReloadEvent(ETPSReloadEvent Event);
+
+protected:
+	//~ [설정]
 	// 재장전 보이스 (시작: 처음 시작만, 효과음 없이 / 키워드별: 재장전 이벤트마다, 비워 둔 칸은 소리 없음)
 	//	- 키워드별 맵에 새로 넣는 항목은 Priority 1로 들어가므로 직접 지정 (재장전 80)
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Reload")
@@ -103,9 +143,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Reload")
 	TMap<ETPSReloadEvent, FTPSCharacterVoice> ReloadEventVoices;
 
+
+	//~=====================================================================
+	//~ 재생 (위의 모든 보이스가 거침)
+	//~=====================================================================
+
 private:
+	//~ [동작]
 	// 보이스 재생 (내 화면 전용 2D, 최소 간격 안이면 생략, 보이스의 Priority로 재생, 끊을지 여부는 큐의 Concurrency가 판단)
 	void PlayVoice(const FTPSCharacterVoice& Voice);
 
+	//~ [상태]
 	TMap<FObjectKey, double> LastVoiceTimes;	// 보이스(사운드)별 마지막으로 낸 시각
 };

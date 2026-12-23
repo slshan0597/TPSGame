@@ -3,18 +3,18 @@
 
 #include "Character/Animation/TPSCharacterAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
+#include "Character/Animation/TPSCharacterWeaponAnimSet.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
+#include "Animation/AnimSequence.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "KismetAnimationLibrary.h"
-#include "Components/CapsuleComponent.h"
-#include "Engine/World.h"
-#include "Character/Animation/TPSCharacterWeaponAnimSet.h"
 #include "GameFramework/SpringArmComponent.h"
-#include "Animation/AnimSequence.h"
+#include "KismetAnimationLibrary.h"
 
 void UTPSCharacterAnimInstance::NativeInitializeAnimation()
 {
@@ -68,6 +68,11 @@ void UTPSCharacterAnimInstance::CacheReferences()
 	}
 }
 
+
+//======================================================================
+// 1. 애니메이션 세트
+//======================================================================
+
 /**
  * 애니메이션 세트 선택
  *	- 무기가 있고 무기에 세트가 지정되어 있으면 그 세트, 아니면 기본 세트
@@ -80,6 +85,11 @@ void UTPSCharacterAnimInstance::UpdateAnimSet()
 	AnimSet = WeaponSet ? WeaponSet : DefaultAnimSet.Get();
 }
 
+
+//======================================================================
+// 2. 이동
+//======================================================================
+
 /**
  * 이동 값
  *	- 'Size2D'					: 수평 속도 (위아래 제외)
@@ -91,10 +101,15 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 	Velocity	= MovementComponent->Velocity;
 	GroundSpeed = Velocity.Size2D();
 	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero();
-	bIsFalling  = MovementComponent->IsFalling();
+	bIsFalling	= MovementComponent->IsFalling();
 	bIsCrouched = Character->IsCrouched();
-	Direction   = UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
+	Direction	= UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
 }
+
+
+//======================================================================
+// 3. 점프
+//======================================================================
 
 /**
  * 점프 값 (공중일 때만 계산)
@@ -127,19 +142,31 @@ void UTPSCharacterAnimInstance::UpdateJump()
 	Capsule->InitSweepCollisionParams(QueryParams, ResponseParams);
 
 	FHitResult Hit;
-	const bool bHit = GetWorld()->SweepSingleByChannel(Hit, Start, End, Capsule->GetComponentQuat(), Capsule->GetCollisionObjectType(),
-		Capsule->GetCollisionShape(), QueryParams, ResponseParams);
+	const bool bHit = GetWorld()->SweepSingleByChannel(
+		Hit,
+		Start,
+		End,
+		Capsule->GetComponentQuat(),
+		Capsule->GetCollisionObjectType(),
+		Capsule->GetCollisionShape(),
+		QueryParams,
+		ResponseParams);
 
 	// 캡슐이 출발점에서 닿을 때까지 이동한 거리이므로, 곧 캡슐 바닥과 땅 사이 간격, 1000 안에 땅이 없으면 1000을 사용
 	GroundDistance = bHit ? Hit.Distance : GroundTraceDistance;
 }
 
+
+//======================================================================
+// 4. 회전 (발 고정, 제자리 회전)
+//======================================================================
+
 /**
  * 루트 회전 보정 (화면에서 하체를 부드럽게 돌림)
  *	- 캐릭터(캡슐)는 카메라 방향으로 즉시 회전 -> 루트는 항상 캐릭터가 돈 만큼 반대로 돌려 둠 (하체가 즉시 돌지 않음)
- *	- 서 있음					: 그대로 유지 (발 고정), 뒤처짐이 크면 제자리 회전 애니메이션이 줄여 줌 (ProcessTurnYawCurve)
- *	- 이동/공중					: 0으로 부드럽게 줄임 -> 하체가 빠르게 출발해 가까워질수록 느려지며 캐릭터 방향에 도착
- *	- 'NormalizeAxis'			: -180 ~ 180으로 정리 (179 -> -179로 넘어갈 때 358도로 계산되지 않게)
+ *	- 서 있음			: 그대로 유지 (발 고정), 뒤처짐이 크면 제자리 회전 애니메이션이 줄여 줌 (ProcessTurnYawCurve)
+ *	- 이동/공중			: 0으로 부드럽게 줄임 -> 하체가 빠르게 출발해 가까워질수록 느려지며 캐릭터 방향에 도착
+ *	- 'NormalizeAxis'	: -180 ~ 180으로 정리 (179 -> -179로 넘어갈 때 358도로 계산되지 않게)
  */
 void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
 {
@@ -181,6 +208,18 @@ void UTPSCharacterAnimInstance::ProcessTurnYawCurve()
 }
 
 /**
+ * 제자리 회전 시작 조건
+ *	- Idle -> Turn In Place 전환, 그리고 회전 중 다음 회전을 이어서 시작할 때 사용
+ *	- 'CurrentTurnYawWeight == 0'	: 회전 구간이 아님 (회전 애니메이션이 없거나 가중치가 0인 마무리 구간)
+ *	  남은 회전량이 0이어도 가중치가 남아 있으면 재시작하지 않음
+ *	  (이전 애니메이션의 가중치가 남은 채 새 애니메이션과 섞이면 커브 계산이 깨져 하체가 반대로 튐, Lyra도 마무리 구간에서만 재시작)
+ */
+bool UTPSCharacterAnimInstance::ShouldTurnInPlace() const
+{
+	return FMath::Abs(RootYawOffset) > TurnInPlaceStartAngle && FMath::IsNearlyZero(CurrentTurnYawWeight);
+}
+
+/**
  * 제자리 회전 애니메이션 선택
  *	- RootYawOffset > 0	: 몸이 왼쪽으로 돌아 하체가 오른쪽에 남음 -> 왼쪽으로 돎
  *	- RootYawOffset < 0	: 몸이 오른쪽으로 돌아 하체가 왼쪽에 남음 -> 오른쪽으로 돎
@@ -198,27 +237,136 @@ UAnimSequence* UTPSCharacterAnimInstance::SelectTurnInPlaceAnim() const
 }
 
 /**
- * 제자리 회전 시작 조건
- *	- Idle -> Turn In Place 전환, 그리고 회전 중 다음 회전을 이어서 시작할 때 사용
- *	- 'CurrentTurnYawWeight == 0'	: 회전 구간이 아님 (회전 애니메이션이 없거나 가중치가 0인 마무리 구간)
- *	  남은 회전량이 0이어도 가중치가 남아 있으면 재시작하지 않음
- *	  (이전 애니메이션의 가중치가 남은 채 새 애니메이션과 섞이면 커브 계산이 깨져 하체가 반대로 튐, Lyra도 마무리 구간에서만 재시작)
- */
-bool UTPSCharacterAnimInstance::ShouldTurnInPlace() const
-{
-	return FMath::Abs(RootYawOffset) > TurnInPlaceStartAngle && FMath::IsNearlyZero(CurrentTurnYawWeight);
-}
-
-/**
  * 제자리 회전 재생 속도
  *	- 시작 각도에서 기본 속도, 한계에서 최대 속도, 그 사이는 비율대로
  *	- 회전하며 하체가 따라잡으면 각도가 줄어 속도도 기본으로 돌아옴
  */
 float UTPSCharacterAnimInstance::GetTurnInPlacePlayRate() const
 {
-	return FMath::GetMappedRangeValueClamped(FVector2f(TurnInPlaceStartAngle, RootYawOffsetLimit), FVector2f(TurnInPlacePlayRate, TurnInPlaceMaxPlayRate),
+	return FMath::GetMappedRangeValueClamped(
+		FVector2f(TurnInPlaceStartAngle, RootYawOffsetLimit),
+		FVector2f(TurnInPlacePlayRate, TurnInPlaceMaxPlayRate),
 		FMath::Abs(RootYawOffset));
 }
+
+
+//======================================================================
+// 5. 상체 자세 (조준 자세, 총 잡는 자세, 걷기 흔들림)
+//======================================================================
+
+/**
+ * 조준 자세 가중치 갱신
+ *	- 비조준(Hipfire)이 아니면 1 (조준, 정조준 모두 ADS 자세)
+ */
+void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
+{
+	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(Character);
+
+	if (!Player) return;
+
+	const float Target = (Player->GetAimStage() != ETPSAimStage::Hipfire) ? 1.f : 0.f;
+
+	ADSAlpha = FMath::FInterpTo(ADSAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
+}
+
+/**
+ * 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
+ *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1
+ *						  공중에서는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
+ *	- SwayAlpha			: 걷기 흔들림, 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 비조준·조준 세기를 ADSAlpha로 섞음
+ *	- HoldSpineAlpha	: 허리, 걷는 동안 WalkTorsoScale만큼 줄여 걷기 클립의 숙임을 일부 따름
+ */
+void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
+{
+	if (!bIsFalling)
+	{
+		const float HoldTarget = (Character->GetMoveState() == ETPSMoveState::Sprinting) ? 0.f : 1.f;
+
+		HoldPoseAlpha = FMath::FInterpTo(HoldPoseAlpha, HoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
+	}
+
+	const float MoveTarget = (bShouldMove && !bIsFalling) ? 1.f : 0.f;
+
+	MoveAlpha	   = FMath::FInterpTo(MoveAlpha, MoveTarget, DeltaSeconds, PoseAlphaInterpSpeed);
+	SwayAlpha	   = MoveAlpha * FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha);
+	HoldSpineAlpha = HoldPoseAlpha * (1.f - MoveAlpha * WalkTorsoScale);
+}
+
+
+//======================================================================
+// 6. 몽타주 덮기 (상체 동작, 사격 반동)
+//======================================================================
+
+/**
+ * 상체 동작을 덮을지 갱신
+ *	- 'CalcSlotMontageLocalWeight'	: 이 슬롯에서 재생 중인 몽타주의 비율 (엔진이 몽타주를 먼저 갱신하므로 이번 프레임 값)
+ *	- 슬롯 노드가 계산되어야 채워지는 GetSlotMontageGlobalWeight는 쓰지 않음 (0으로 꺼 두면 다시 켜지지 않음)
+ */
+void UTPSCharacterAnimInstance::UpdateUpperBodyAlpha()
+{
+	UpperBodyAlpha = (CalcSlotMontageLocalWeight(UpperBodySlotName) > 0.f) ? 1.f : 0.f;
+	FireAlpha	   = (CalcSlotMontageLocalWeight(FireSlotName) > 0.f) ? 1.f : 0.f;
+}
+
+
+//======================================================================
+// 7. 사격 (사격 애니메이션, 튕김 신호, 방아쇠 검지)
+//======================================================================
+
+/**
+ * 사격 애니메이션
+ *	- 애니메이션 세트의 Fire(Additive)를 상체 Additive 슬롯에 몽타주로 재생
+ *	- 연사 중에는 한 발마다 처음부터 다시 재생 (이전 재생은 FireBlendInTime 동안 빠짐)
+ *	- 'PlaySlotAnimationAsDynamicMontage'	: 애니메이션 시퀀스를 몽타주 에셋 없이 슬롯에 바로 재생
+ *	- 방아쇠 검지: 애니메이션이 없어도 사격 시각은 기록 (모든 화면에서 발마다 호출되므로 다른 화면도 같게 보임)
+ *	- 빈 격발(bDryFire): 방아쇠 검지만 굽힘 (반동이 없으므로 Fire 재생 안 함, 쏜 사람 화면에서만 호출)
+ */
+void UTPSCharacterAnimInstance::PlayFireAnimation(bool bDryFire)
+{
+	TimeSinceLastFire = 0.f;
+
+	if (bDryFire || !AnimSet || !AnimSet->Fire) return;
+
+	// 몸의 2차 흔들림 신호 (발마다 위아래로 번갈아)
+	FireKickSign	= -FireKickSign;
+	PendingFireKick = FireKickSign;
+
+	PlaySlotAnimationAsDynamicMontage(AnimSet->Fire.Get(), FireSlotName, FireBlendInTime, FireBlendOutTime);
+}
+
+/**
+ * 사격 튕김 신호 갱신
+ *	- 이번 프레임 값을 먼저 내보내고 나서 줄임 -> 쏜 직후 값이 빠지지 않고, 더해지는 힘의 합이 프레임 속도와 관계없이 같음
+ */
+void UTPSCharacterAnimInstance::UpdateFireKick(float DeltaSeconds)
+{
+	FireKick = PendingFireKick;
+	PendingFireKick = FMath::FInterpTo(PendingFireKick, 0.f, DeltaSeconds, FireKickOutSpeed);
+}
+
+/**
+ * 방아쇠 검지
+ *	- 사격: 사격 직후 ~ 마지막 발 뒤 TriggerFingerHoldTime 동안 1 (빠르게), 그 뒤 0 (천천히)
+ *	- 덮어쓰는 가중치 = max(사격, 조준) -> 비조준 대기는 0 (원래 자세 그대로)
+ *	- 굽힘 = max(사격, 조준 x (1 - ADSFingerExtend)) -> 조준 대기는 검지를 비조준의 ADSFingerExtend만큼 폄, 쏘면 방아쇠
+ *	- 사격 애니메이션은 Additive라 검지 변화량이 0 (원본이 처음부터 굽은 상태) -> 쏠 때 검지를 따로 가져가야 함
+ *	- UpdateADSAlpha 다음에 호출 (이번 프레임 조준 가중치 사용)
+ */
+void UTPSCharacterAnimInstance::UpdateTriggerFinger(float DeltaSeconds)
+{
+	TimeSinceLastFire += DeltaSeconds;
+
+	const bool bOnTrigger = TimeSinceLastFire < TriggerFingerHoldTime;
+
+	FireFingerAlpha    = FMath::FInterpTo(FireFingerAlpha, bOnTrigger ? 1.f : 0.f, DeltaSeconds, bOnTrigger ? TriggerFingerInSpeed : TriggerFingerOutSpeed);
+	TriggerFingerAlpha = FMath::Max(FireFingerAlpha, ADSAlpha);
+	TriggerFingerCurl  = FMath::Max(FireFingerAlpha, ADSAlpha * (1.f - ADSFingerExtend));
+}
+
+
+//======================================================================
+// 8. 조준 (AO 입력, 부드러운 조준점)
+//======================================================================
 
 /**
  * 조준 (AO 입력, 부드러운 조준점)
@@ -255,7 +403,7 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	// 깊이 기준 = 총구 깊이 (시점에서 조준 방향으로 총구까지), 조준점 깊이는 그 뒤로 얼마나 먼지로 (최소 = 조준 컴포넌트 MinAimDepth, 서버 검증과 같은 값)
 	FVector		   AimHitNormal;
 	const FVector  AimHitPoint   = Weapon->GetAimComponent()->GetAimPointAndNormal(AimHitNormal);
-	const float	   MuzzleDepth	 = FMath::Max(FVector::DotProduct(Weapon->GetMuzzleLocation() - ViewLocation, ViewDirection), 0.f);
+	const float	   MuzzleDepth   = FMath::Max(FVector::DotProduct(Weapon->GetMuzzleLocation() - ViewLocation, ViewDirection), 0.f);
 	const float	   AimDepth		 = FVector::Dist(ViewLocation, AimHitPoint) - MuzzleDepth;
 	const FRotator ViewRotation  = ViewDirection.Rotation();
 	const float	   TargetInverse = 1.f / FMath::Max(AimDepth, Weapon->GetAimComponent()->GetMinAimDepth());
@@ -312,103 +460,4 @@ bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const
 	OutAimPoint = SmoothedAimPoint;
 
 	return true;
-}
-
-/**
- * 조준 자세 가중치 갱신
- *	- 비조준(Hipfire)이 아니면 1 (조준, 정조준 모두 ADS 자세)
- */
-void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
-{
-	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(Character);
-
-	if (!Player) return;
-
-	const float Target = (Player->GetAimStage() != ETPSAimStage::Hipfire) ? 1.f : 0.f;
-
-	ADSAlpha = FMath::FInterpTo(ADSAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
-}
-
-/**
- * 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
- *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1
- *						  공중에서는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
- *	- SwayAlpha			: 걷기 흔들림, 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 비조준·조준 세기를 ADSAlpha로 섞음
- *	- HoldSpineAlpha	: 허리, 걷는 동안 WalkTorsoScale만큼 줄여 걷기 클립의 숙임을 일부 따름
- */
-void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
-{
-	if (!bIsFalling)
-	{
-		const float HoldTarget = (Character->GetMoveState() == ETPSMoveState::Sprinting) ? 0.f : 1.f;
-
-		HoldPoseAlpha = FMath::FInterpTo(HoldPoseAlpha, HoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
-	}
-
-	const float MoveTarget = (bShouldMove && !bIsFalling) ? 1.f : 0.f;
-
-	MoveAlpha	   = FMath::FInterpTo(MoveAlpha, MoveTarget, DeltaSeconds, PoseAlphaInterpSpeed);
-	SwayAlpha	   = MoveAlpha * FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha);
-	HoldSpineAlpha = HoldPoseAlpha * (1.f - MoveAlpha * WalkTorsoScale);
-}
-
-/**
- * 상체 동작을 덮을지 갱신
- *	- 'CalcSlotMontageLocalWeight'	: 이 슬롯에서 재생 중인 몽타주의 비율 (엔진이 몽타주를 먼저 갱신하므로 이번 프레임 값)
- *	- 슬롯 노드가 계산되어야 채워지는 GetSlotMontageGlobalWeight는 쓰지 않음 (0으로 꺼 두면 다시 켜지지 않음)
- */
-void UTPSCharacterAnimInstance::UpdateUpperBodyAlpha()
-{
-	UpperBodyAlpha = (CalcSlotMontageLocalWeight(UpperBodySlotName) > 0.f) ? 1.f : 0.f;
-	FireAlpha	   = (CalcSlotMontageLocalWeight(FireSlotName) > 0.f) ? 1.f : 0.f;
-}
-
-/**
- * 사격 튕김 신호 갱신
- *	- 이번 프레임 값을 먼저 내보내고 나서 줄임 -> 쏜 직후 값이 빠지지 않고, 더해지는 힘의 합이 프레임 속도와 관계없이 같음
- */
-void UTPSCharacterAnimInstance::UpdateFireKick(float DeltaSeconds)
-{
-	FireKick		= PendingFireKick;
-	PendingFireKick = FMath::FInterpTo(PendingFireKick, 0.f, DeltaSeconds, FireKickOutSpeed);
-}
-
-/**
- * 방아쇠 검지
- *	- 사격: 사격 직후 ~ 마지막 발 뒤 TriggerFingerHoldTime 동안 1 (빠르게), 그 뒤 0 (천천히)
- *	- 덮어쓰는 가중치 = max(사격, 조준) -> 비조준 대기는 0 (원래 자세 그대로)
- *	- 굽힘 = max(사격, 조준 x (1 - ADSFingerExtend)) -> 조준 대기는 검지를 비조준의 ADSFingerExtend만큼 폄, 쏘면 방아쇠
- *	- 사격 애니메이션은 Additive라 검지 변화량이 0 (원본이 처음부터 굽은 상태) -> 쏠 때 검지를 따로 가져가야 함
- *	- UpdateADSAlpha 다음에 호출 (이번 프레임 조준 가중치 사용)
- */
-void UTPSCharacterAnimInstance::UpdateTriggerFinger(float DeltaSeconds)
-{
-	TimeSinceLastFire += DeltaSeconds;
-
-	const bool bOnTrigger = TimeSinceLastFire < TriggerFingerHoldTime;
-
-	FireFingerAlpha    = FMath::FInterpTo(FireFingerAlpha, bOnTrigger ? 1.f : 0.f, DeltaSeconds, bOnTrigger ? TriggerFingerInSpeed : TriggerFingerOutSpeed);
-	TriggerFingerAlpha = FMath::Max(FireFingerAlpha, ADSAlpha);
-	TriggerFingerCurl  = FMath::Max(FireFingerAlpha, ADSAlpha * (1.f - ADSFingerExtend));
-}
-
-/**
- * 사격 애니메이션
- *	- 애니메이션 세트의 Fire(Additive)를 상체 Additive 슬롯에 몽타주로 재생
- *	- 연사 중에는 한 발마다 처음부터 다시 재생 (이전 재생은 FireBlendInTime 동안 빠짐)
- *	- 'PlaySlotAnimationAsDynamicMontage'	: 애니메이션 시퀀스를 몽타주 에셋 없이 슬롯에 바로 재생
- *	- 방아쇠 검지: 애니메이션이 없어도 사격 시각은 기록 (모든 화면에서 발마다 호출되므로 다른 화면도 같게 보임)
- *	- 빈 격발(bDryFire): 방아쇠 검지만 굽힘 (반동이 없으므로 Fire 재생 안 함, 쏜 사람 화면에서만 호출)
- */
-void UTPSCharacterAnimInstance::PlayFireAnimation(bool bDryFire)
-{
-	TimeSinceLastFire = 0.f;
-
-	if (bDryFire || !AnimSet || !AnimSet->Fire) return;
-
-	// 몸의 2차 흔들림 신호 (발마다 위아래로 번갈아)
-	FireKickSign	= -FireKickSign;
-	PendingFireKick = FireKickSign;
-
-	PlaySlotAnimationAsDynamicMontage(AnimSet->Fire.Get(), FireSlotName, FireBlendInTime, FireBlendOutTime);
 }
