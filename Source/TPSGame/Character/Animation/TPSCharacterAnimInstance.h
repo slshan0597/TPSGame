@@ -56,6 +56,9 @@ protected:
 	//	- 달리는 중에는 0 (달리기 클립의 팔 동작 유지), 그 외 1
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float HoldPoseAlpha = 1.f;
 
+	// 총 잡는 자세를 허리에 덮는 가중치 (걸을 때 WalkTorsoScale만큼 줄여 걷기 클립의 몸통 숙임을 남김, 멈추면 HoldPoseAlpha와 같음)
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float HoldSpineAlpha = 1.f;
+
 	// 총 잡는 자세에 더하는 걷기 흔들림 세기 (멈춰 있거나 공중이면 0)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float SwayAlpha = 0.f;
 
@@ -104,6 +107,9 @@ protected:
 
 	// 조준 중 쏘지 않을 때 검지를 펴는 비율 (비조준 대기의 편 검지 = 1, 0 = 방아쇠에 건 채)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire", meta = (ClampMin = "0", ClampMax = "1")) float ADSFingerExtend = 0.5f;
+
+	// 서서 걸을 때 걷기 클립의 몸통(숙임)을 따르는 비율 (0 = 대기 몸통 그대로, 1 = 걷기 클립 몸통 그대로)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0", ClampMax = "1")) float WalkTorsoScale = 0.6f;
 
 	// 걷기 상체 흔들림 세기 (1 = 걷기 클립의 움직임 그대로)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float HipfireSwayScale = 1.f;	// 비조준

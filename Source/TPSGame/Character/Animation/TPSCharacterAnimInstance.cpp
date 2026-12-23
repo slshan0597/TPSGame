@@ -358,6 +358,9 @@ void UTPSCharacterAnimInstance::UpdateSwayAlpha(float DeltaSeconds)
 
 	MoveAlpha = FMath::FInterpTo(MoveAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
 	SwayAlpha = MoveAlpha * FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha);
+
+	// 걷는 동안 허리는 걷기 클립의 숙임을 일부 따름 (팔·머리는 HoldPoseAlpha로 총 잡는 자세 유지, UpdateHoldPoseAlpha 다음에 호출)
+	HoldSpineAlpha = HoldPoseAlpha * (1.f - MoveAlpha * WalkTorsoScale);
 }
 
 /**
