@@ -38,11 +38,8 @@ protected:
 	FName ChamberSocketName = TEXT("Chamber");
 
 private:
-	// 처음 노리쇠에 무언가 실릴 때 탄피·새 탄 메시 컴포넌트를 만듦 (한 번)
+	// 처음 노리쇠에 무언가 실릴 때 탄피·새 탄 메시 컴포넌트를 만들어 약실 소켓에 붙임 (한 번, 처음엔 숨김, 소켓이 없으면 만들지 않음)
 	void CreateMeshes();
-
-	// 메시 컴포넌트 하나 (무기 소유, 약실 소켓에 붙임 + 소켓 기준 위치, 충돌·데칼 없음, 처음엔 숨김, 메시·소켓이 없으면 nullptr)
-	UStaticMeshComponent* CreateMeshComponent(UStaticMesh* StaticMesh, const FVector& RelativeLocation) const;
 
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ChamberCase;	// 탄피
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ChamberRound;	// 새 탄

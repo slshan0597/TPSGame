@@ -6,7 +6,7 @@
 #include "Animation/AnimInstance.h"
 #include "TPSCharacterAnimInstance.generated.h"
 
-class ACharacter;
+class ATPSCharacterBase;
 class UCharacterMovementComponent;
 class UTPSCharacterWeaponAnimSet;
 class UAnimSequence;
@@ -27,7 +27,7 @@ public:
 
 protected:
 	// 참조
-	UPROPERTY(BlueprintReadOnly, Category = "Components") TObjectPtr<ACharacter>				  Character;
+	UPROPERTY(BlueprintReadOnly, Category = "Components") TObjectPtr<ATPSCharacterBase>			  Character;
 	UPROPERTY(BlueprintReadOnly, Category = "Components") TObjectPtr<UCharacterMovementComponent> MovementComponent;
 
 	// 이동 (스테이트 머신, 블렌드 스페이스 입력)
@@ -161,11 +161,8 @@ private:
 	// 조준 자세 가중치 갱신
 	void UpdateADSAlpha(float DeltaSeconds);
 
-	// 총 잡는 자세 가중치 갱신
-	void UpdateHoldPoseAlpha(float DeltaSeconds);
-
-	// 걷기 흔들림 세기 갱신
-	void UpdateSwayAlpha(float DeltaSeconds);
+	// 총 잡는 자세(팔·머리, 허리)와 걷기 흔들림 가중치 갱신
+	void UpdateHoldPose(float DeltaSeconds);
 
 	// 상체 동작을 덮을지, 사격 반동을 더할지 갱신
 	void UpdateUpperBodyAlpha();

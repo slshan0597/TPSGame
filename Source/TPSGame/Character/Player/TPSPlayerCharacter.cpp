@@ -77,7 +77,7 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 
 	// 애니메이션 원본 메시 (숨은 마네킹)
 	//	- 마네킹 ABP(이동·제자리 회전·사격·조준)를 실제로 계산하는 곳, 보이는 메시(Mesh)의 리타겟 ABP가 이 포즈를 복사함
-	//	- 리타겟 ABP(Find Component By Tag)와 코드(GetSourceSmoothedAimPoint)는 이름이 아니라 태그 'AnimSource'로 찾음
+	//	- 코드는 GetAnimSourceMesh로, 리타겟 ABP(Find Component By Tag)는 태그 'AnimSource'로 찾음
 	//	- 메시 에셋·ABP는 블루프린트에서 지정
 	AnimSourceMesh = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("AnimSource"));
 
@@ -119,6 +119,11 @@ void ATPSPlayerCharacter::BeginPlay()
 	// 스프링암은 캐릭터 이동 다음에 갱신 (이번 프레임에 이동한 위치를 따라감)
 	CameraBoom->AddTickPrerequisiteComponent(MoveComp);
 
+	// 클라이언트 화면의 다른 플레이어는 카메라를 쓰지 않음 (조준 시점은 서버가 복제) -> 스프링암의 매 프레임 충돌 검사를 끔
+	//	- 서버는 원격 플레이어의 사격 검증에 카메라 위치를 쓰므로 그대로, 이 컴퓨터가 조종하게 되면 PawnClientRestart에서 다시 켬
+	//	- 관전 기능을 만들면 관전하는 캐릭터도 켜야 함
+	if (GetLocalRole() == ROLE_SimulatedProxy) CameraBoom->SetComponentTickEnabled(false);
+
 	// 걸음 알림 연결 (달리기 숨소리, 판단은 HandleStep에서 본인 화면만)
 	if (FXComponent) FXComponent->OnStep.AddUObject(this, &ATPSPlayerCharacter::HandleStep);
 }
@@ -146,6 +151,9 @@ void ATPSPlayerCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 void ATPSPlayerCharacter::PawnClientRestart()
 {
 	Super::PawnClientRestart();
+
+	// 내가 조종하는 캐릭터는 카메라를 씀 (BeginPlay에서 껐을 수 있음)
+	CameraBoom->SetComponentTickEnabled(true);
 
 	// 로컬 플레이어 입력 매핑 등록
 	// 이 캐릭터를 조종하는 컨트롤러를 가져와, 플레이어 컨트롤러가 맞는지 확인
@@ -210,8 +218,8 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 앉기 카메라 높이 (서버도 계산: 원격 플레이어의 사격 검증이 서버의 카메라 위치를 씀)
 	UpdateCrouchCamera(DeltaSeconds);
 
-	// 서버: 사격 검증 상태 (원격 플레이어의 발사 요청이 사격 가능 상태·준비 시간을 지켰는지 판단할 기록)
-	if (HasAuthority()) AimSyncComponent->UpdateServerFireState(DeltaSeconds);
+	// 서버: 원격 플레이어의 사격 검증 상태 (발사 요청이 사격 가능 상태·준비 시간을 지켰는지 판단할 기록, 호스트 자신은 되감기를 하지 않으므로 기록하지 않음)
+	if (HasAuthority() && !IsLocallyControlled()) AimSyncComponent->UpdateServerFireState(DeltaSeconds);
 
 	// 다른 화면 자세 동기화 (서버: 조준 시점을 보냄, 클라이언트 화면의 다른 플레이어: 받은 조준 시점을 따라감)
 	if		(HasAuthority())		 AimSyncComponent->UpdateReplicatedAimView();
@@ -547,16 +555,18 @@ void ATPSPlayerCharacter::OnStartCrouch(float HalfHeightAdjust, float ScaledHalf
 {
 	Super::OnStartCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
 
-	AnimSourceMesh->SetRelativeLocation_Direct(GetBaseTranslationOffset());
-	AnimSourceMesh->UpdateComponentToWorld();
-
-	UpdateCrouchCamera(0.f);
+	MatchCapsuleHeight();
 }
 
 void ATPSPlayerCharacter::OnEndCrouch(float HalfHeightAdjust, float ScaledHalfHeightAdjust)
 {
 	Super::OnEndCrouch(HalfHeightAdjust, ScaledHalfHeightAdjust);
 
+	MatchCapsuleHeight();
+}
+
+void ATPSPlayerCharacter::MatchCapsuleHeight()
+{
 	AnimSourceMesh->SetRelativeLocation_Direct(GetBaseTranslationOffset());
 	AnimSourceMesh->UpdateComponentToWorld();
 

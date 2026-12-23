@@ -52,9 +52,10 @@ void UTPSWeaponChamberComponent::CreateMeshes()
 {
 	bMeshesCreated = true;
 
-	const ATPSWeapon* Weapon = GetWeapon();
+	const ATPSWeapon*		Weapon	   = GetWeapon();
+	USkeletalMeshComponent* WeaponMesh = Weapon ? Weapon->GetMesh() : nullptr;
 
-	if (!Weapon) return;
+	if (!WeaponMesh || !WeaponMesh->DoesSocketExist(ChamberSocketName)) return;
 
 	UStaticMesh* RoundMesh = Weapon->GetRoundMesh();
 	UStaticMesh* ShellMesh = Weapon->GetShellMesh();
@@ -69,32 +70,6 @@ void UTPSWeaponChamberComponent::CreateMeshes()
 		CaseOffset = static_cast<float>((RoundBounds.Origin.Y - RoundBounds.BoxExtent.Y) - (ShellBounds.Origin.Y - ShellBounds.BoxExtent.Y));
 	}
 
-	ChamberRound = CreateMeshComponent(RoundMesh, FVector::ZeroVector);
-	ChamberCase  = CreateMeshComponent(ShellMesh, FVector(0.f, CaseOffset, 0.f));
-}
-
-/**
- * 메시 컴포넌트 하나
- *	- 무기 메시의 약실 소켓에 붙임 ('SnapToTargetNotIncludingScale': 소켓 위치·회전에 맞춘 뒤 소켓 기준 RelativeLocation)
- *	- 무기 소유 (무기가 사라지면 함께), 충돌·데칼 없음, 처음엔 숨김
- */
-UStaticMeshComponent* UTPSWeaponChamberComponent::CreateMeshComponent(UStaticMesh* StaticMesh, const FVector& RelativeLocation) const
-{
-	const ATPSWeapon*		Weapon	   = GetWeapon();
-	USkeletalMeshComponent* WeaponMesh = Weapon ? Weapon->GetMesh() : nullptr;
-
-	if (!StaticMesh || !WeaponMesh || !WeaponMesh->DoesSocketExist(ChamberSocketName)) return nullptr;
-
-	UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(GetOwner());
-
-	MeshComponent->SetStaticMesh(StaticMesh);
-	MeshComponent->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	MeshComponent->SetGenerateOverlapEvents(false);
-	MeshComponent->SetReceivesDecals(false);
-	MeshComponent->SetVisibility(false);
-	MeshComponent->RegisterComponent();
-	MeshComponent->AttachToComponent(WeaponMesh, FAttachmentTransformRules::SnapToTargetNotIncludingScale, ChamberSocketName);
-	MeshComponent->SetRelativeLocation(RelativeLocation);
-
-	return MeshComponent;
+	ChamberRound = CreateDisplayMesh(GetOwner(), RoundMesh, WeaponMesh, ChamberSocketName, FTransform::Identity, false);
+	ChamberCase  = CreateDisplayMesh(GetOwner(), ShellMesh, WeaponMesh, ChamberSocketName, FTransform(FVector(0.f, CaseOffset, 0.f)), false);
 }

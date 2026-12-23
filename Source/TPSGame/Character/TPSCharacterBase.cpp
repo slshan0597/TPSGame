@@ -384,63 +384,39 @@ void ATPSCharacterBase::ResumeAction()
 }
 
 /**
- * 사격 애니메이션
- *	- 캐릭터의 스켈레탈 메시 중 마네킹 ABP(UTPSCharacterAnimInstance)를 쓰는 메시에 전달
- *	  (플레이어: 숨은 마네킹 AnimSource, 리타겟 메시는 그 결과를 복사)
- *	- bDryFire: 빈 격발이면 방아쇠 검지만 (반동 애니메이션 없음)
+ * 마네킹 ABP의 애님 인스턴스
+ *	- 플레이어: 숨은 마네킹 AnimSource의 ABP (보이는 메시의 리타겟 ABP가 그 결과를 복사)
+ *	- 이 캐릭터의 사격·상체 동작 애니메이션은 모두 여기로 감
  */
+UTPSCharacterAnimInstance* ATPSCharacterBase::GetSourceAnimInstance() const
+{
+	const USkeletalMeshComponent* SourceMesh = GetAnimSourceMesh();
+
+	return SourceMesh ? Cast<UTPSCharacterAnimInstance>(SourceMesh->GetAnimInstance()) : nullptr;
+}
+
+// 사격 애니메이션 (bDryFire: 빈 격발이면 방아쇠 검지만, 반동 애니메이션 없음)
 void ATPSCharacterBase::PlayFireAnimation(bool bDryFire)
 {
-	TArray<USkeletalMeshComponent*> Meshes;
-
-	GetComponents(Meshes);
-
-	for (USkeletalMeshComponent* MeshComp : Meshes)
-	{
-		if (UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance()))
-		{
-			AnimInstance->PlayFireAnimation(bDryFire);
-		}
-	}
+	if (UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance()) AnimInstance->PlayFireAnimation(bDryFire);
 }
 
 /**
  * 상체 동작 몽타주
- *	- 사격 애니메이션과 같이 마네킹 ABP(UTPSCharacterAnimInstance)를 쓰는 메시에 재생 (플레이어: 숨은 마네킹 AnimSource, 리타겟 메시는 결과를 복사)
  *	- 'Montage_Play'	: 속도, 반환 값 종류, 시작 위치, 다른 몽타주를 모두 멈출지 (false: 같은 그룹의 몽타주만 교체)
  */
 void ATPSCharacterBase::PlayActionMontage(UAnimMontage* Montage, float PlayRate, float StartPosition)
 {
-	if (!Montage) return;
+	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
 
-	TArray<USkeletalMeshComponent*> Meshes;
-
-	GetComponents(Meshes);
-
-	for (USkeletalMeshComponent* MeshComp : Meshes)
-	{
-		if (UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance()))
-		{
-			AnimInstance->Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, StartPosition, false);
-		}
-	}
+	if (Montage && AnimInstance) AnimInstance->Montage_Play(Montage, PlayRate, EMontagePlayReturnType::MontageLength, StartPosition, false);
 }
 
 void ATPSCharacterBase::StopActionMontage(UAnimMontage* Montage)
 {
-	if (!Montage) return;
+	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
 
-	TArray<USkeletalMeshComponent*> Meshes;
-
-	GetComponents(Meshes);
-
-	for (USkeletalMeshComponent* MeshComp : Meshes)
-	{
-		if (UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance()))
-		{
-			AnimInstance->Montage_Stop(Montage->BlendOut.GetBlendTime(), Montage);
-		}
-	}
+	if (Montage && AnimInstance) AnimInstance->Montage_Stop(Montage->BlendOut.GetBlendTime(), Montage);
 }
 
 /**
@@ -451,21 +427,12 @@ void ATPSCharacterBase::StopActionMontage(UAnimMontage* Montage)
  */
 void ATPSCharacterBase::SetActionMontagePaused(UAnimMontage* Montage, bool bPaused, float Position)
 {
-	if (!Montage) return;
+	UTPSCharacterAnimInstance* AnimInstance = GetSourceAnimInstance();
 
-	TArray<USkeletalMeshComponent*> Meshes;
+	if (!Montage || !AnimInstance || !AnimInstance->Montage_IsActive(Montage)) return;
 
-	GetComponents(Meshes);
+	AnimInstance->Montage_SetPosition(Montage, Position);
 
-	for (USkeletalMeshComponent* MeshComp : Meshes)
-	{
-		UTPSCharacterAnimInstance* AnimInstance = Cast<UTPSCharacterAnimInstance>(MeshComp->GetAnimInstance());
-
-		if (!AnimInstance || !AnimInstance->Montage_IsActive(Montage)) continue;
-
-		AnimInstance->Montage_SetPosition(Montage, Position);
-
-		if (bPaused) AnimInstance->Montage_Pause(Montage);
-		else		 AnimInstance->Montage_Resume(Montage);
-	}
+	if (bPaused) AnimInstance->Montage_Pause(Montage);
+	else		 AnimInstance->Montage_Resume(Montage);
 }

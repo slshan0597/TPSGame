@@ -14,6 +14,7 @@ class UTPSCharacterVoiceComponent;
 class UTPSCharacterAimSyncComponent;
 class ATPSWeapon;
 class UAnimMontage;
+class UTPSCharacterAnimInstance;
 
 /**
  * 플레이어와 적의 공통 부모 클래스
@@ -80,6 +81,13 @@ public:
 
 	// 점사 방아쇠 방식 (무기의 사격 컴포넌트가 방아쇠를 당길 때 읽음)
 	ETPSBurstTriggerMode GetBurstTriggerMode() const { return BurstTriggerMode; }
+
+	// 마네킹 ABP를 돌리는 메시 (기본: 캐릭터 메시, 숨은 마네킹이 따로 있는 캐릭터는 덮어씀)
+	virtual USkeletalMeshComponent* GetAnimSourceMesh() const { return GetMesh(); }
+
+	// 마네킹 ABP의 애님 인스턴스 (사격·상체 동작 몽타주, 리타겟 ABP, 캐릭터 전용 ABP가 사용, 없으면 nullptr)
+	UFUNCTION(BlueprintPure, Category = "Animation")
+	UTPSCharacterAnimInstance* GetSourceAnimInstance() const;
 
 	// 사격 애니메이션 재생 (무기의 사격 컴포넌트가 한 발마다 호출, 마네킹 ABP에 전달, bDryFire: 빈 격발이면 방아쇠 검지만)
 	void PlayFireAnimation(bool bDryFire = false);

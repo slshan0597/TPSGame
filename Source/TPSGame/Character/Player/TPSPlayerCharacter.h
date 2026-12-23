@@ -53,6 +53,9 @@ public:
 	// 플레이어 전용 상태(달리기)를 덧붙임
 	virtual ETPSMoveState GetMoveState() const override;
 
+	// 마네킹 ABP는 숨은 마네킹이 돌림
+	virtual USkeletalMeshComponent* GetAnimSourceMesh() const override { return AnimSourceMesh; }
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	UTPSInventoryComponent* GetInventory() const { return InventoryComponent; }
 
@@ -140,6 +143,9 @@ private:
 
 	// 일어설 수 있는지 확인하고, 막혀 있으면 HUD 표시 시각을 기록 (일어서려고 할 때 호출)
 	bool TryStandUp();
+
+	// 캡슐 높이가 바뀐 직후 숨은 마네킹과 카메라를 맞춤 (앉기 시작·끝 공용)
+	void MatchCapsuleHeight();
 
 	// 앉기 카메라 높이 갱신 (Tick: 부드럽게 이동, 앉기 시작·끝: DeltaSeconds 0으로 캡슐이 바뀐 만큼만 되돌림)
 	void UpdateCrouchCamera(float DeltaSeconds);

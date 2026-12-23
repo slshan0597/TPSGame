@@ -39,8 +39,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateJump();
 	UpdateRootYawOffset(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
-	UpdateHoldPoseAlpha(DeltaSeconds);
-	UpdateSwayAlpha(DeltaSeconds);
+	UpdateHoldPose(DeltaSeconds);
 	UpdateUpperBodyAlpha();
 	UpdateFireKick(DeltaSeconds);
 	UpdateTriggerFinger(DeltaSeconds);
@@ -49,7 +48,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 void UTPSCharacterAnimInstance::CacheReferences()
 {
-	Character		  = Cast<ACharacter>(TryGetPawnOwner());
+	Character		  = Cast<ATPSCharacterBase>(TryGetPawnOwner());
 	MovementComponent = Character ? Character->GetCharacterMovement() : nullptr;
 
 	// 처음 찾은 프레임의 방향을 기준으로 (첫 업데이트에서 큰 회전으로 계산되지 않게)
@@ -75,9 +74,8 @@ void UTPSCharacterAnimInstance::CacheReferences()
  */
 void UTPSCharacterAnimInstance::UpdateAnimSet()
 {
-	const ATPSCharacterBase*	TPSCharacter = Cast<ATPSCharacterBase>(Character);
-	const ATPSWeapon*			Weapon		 = TPSCharacter ? TPSCharacter->GetWeapon() : nullptr;
-	UTPSCharacterWeaponAnimSet* WeaponSet	 = Weapon ? Weapon->GetAnimSet() : nullptr;
+	const ATPSWeapon*			Weapon	  = Character->GetWeapon();
+	UTPSCharacterWeaponAnimSet* WeaponSet = Weapon ? Weapon->GetAnimSet() : nullptr;
 
 	AnimSet = WeaponSet ? WeaponSet : DefaultAnimSet.Get();
 }
@@ -237,8 +235,7 @@ float UTPSCharacterAnimInstance::GetTurnInPlacePlayRate() const
  */
 void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 {
-	const ATPSCharacterBase* TPSCharacter = Cast<ATPSCharacterBase>(Character);
-	const ATPSWeapon*		 Weapon		  = TPSCharacter ? TPSCharacter->GetWeapon() : nullptr;
+	const ATPSWeapon* Weapon = Character->GetWeapon();
 
 	if (!Weapon)
 	{
@@ -265,7 +262,7 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 
 	if (bHasSmoothedAim)
 	{
-		SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, TPSCharacter->GetAimFollowSpeed());
+		SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, Character->GetAimFollowSpeed());
 
 		// 같은 면이 이어지는지 (이번 조준점이 이전 프레임에 맞은 면 위에 있는지, 둘 다 허공이면 같은 면)
 		const bool bSameSurface = PreviousAimHitNormal.IsZero()
@@ -301,7 +298,7 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	const FVector LocalDirection = Character->GetActorTransform().InverseTransformVectorNoScale((SmoothedAimPoint - ChestLocation).GetSafeNormal());
 	const float	  RawPitch		 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f)));
 
-	AimPitchAlpha = FMath::FInterpTo(AimPitchAlpha, TPSCharacter->CanFireNow() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
+	AimPitchAlpha = FMath::FInterpTo(AimPitchAlpha, Character->CanFireNow() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
 	AimPitch	  = RawPitch * AimPitchAlpha;
 
 	// 3. 좌우: 발 고정분 + 조준 방향이 캐릭터보다 늦은 만큼
@@ -333,34 +330,25 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 }
 
 /**
- * 총 잡는 자세 가중치 갱신
- *	- 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1
- *	- 공중에서는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
+ * 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
+ *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1
+ *						  공중에서는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
+ *	- SwayAlpha			: 걷기 흔들림, 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 비조준·조준 세기를 ADSAlpha로 섞음
+ *	- HoldSpineAlpha	: 허리, 걷는 동안 WalkTorsoScale만큼 줄여 걷기 클립의 숙임을 일부 따름
  */
-void UTPSCharacterAnimInstance::UpdateHoldPoseAlpha(float DeltaSeconds)
+void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
 {
-	const ATPSCharacterBase* TPSCharacter = Cast<ATPSCharacterBase>(Character);
+	if (!bIsFalling)
+	{
+		const float HoldTarget = (Character->GetMoveState() == ETPSMoveState::Sprinting) ? 0.f : 1.f;
 
-	if (!TPSCharacter || bIsFalling) return;
+		HoldPoseAlpha = FMath::FInterpTo(HoldPoseAlpha, HoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
+	}
 
-	const float Target = (TPSCharacter->GetMoveState() == ETPSMoveState::Sprinting) ? 0.f : 1.f;
+	const float MoveTarget = (bShouldMove && !bIsFalling) ? 1.f : 0.f;
 
-	HoldPoseAlpha = FMath::FInterpTo(HoldPoseAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
-}
-
-/**
- * 걷기 흔들림 세기 갱신
- *	- 땅에서 이동 중일 때만 켜고, 출발·정지 때 부드럽게 바꿈
- *	- 비조준·조준 세기를 ADSAlpha로 섞음 (UpdateADSAlpha 다음에 호출)
- */
-void UTPSCharacterAnimInstance::UpdateSwayAlpha(float DeltaSeconds)
-{
-	const float Target = (bShouldMove && !bIsFalling) ? 1.f : 0.f;
-
-	MoveAlpha = FMath::FInterpTo(MoveAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
-	SwayAlpha = MoveAlpha * FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha);
-
-	// 걷는 동안 허리는 걷기 클립의 숙임을 일부 따름 (팔·머리는 HoldPoseAlpha로 총 잡는 자세 유지, UpdateHoldPoseAlpha 다음에 호출)
+	MoveAlpha	   = FMath::FInterpTo(MoveAlpha, MoveTarget, DeltaSeconds, PoseAlphaInterpSpeed);
+	SwayAlpha	   = MoveAlpha * FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha);
 	HoldSpineAlpha = HoldPoseAlpha * (1.f - MoveAlpha * WalkTorsoScale);
 }
 

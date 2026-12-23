@@ -75,9 +75,9 @@ void FTPSReloadTimeline::Read(const UAnimMontage* Montage)
 		});
 }
 
-bool FTPSReloadTimeline::Contains(ETPSReloadEvent Event) const
+const FTPSReloadTimelineEvent* FTPSReloadTimeline::Find(ETPSReloadEvent Event) const
 {
-	return Events.ContainsByPredicate([Event](const FTPSReloadTimelineEvent& Item) { return Item.Event == Event; });
+	return Events.FindByPredicate([Event](const FTPSReloadTimelineEvent& Item) { return Item.Event == Event; });
 }
 
 UTPSWeaponReloadComponent::UTPSWeaponReloadComponent()
@@ -150,8 +150,8 @@ bool UTPSWeaponReloadComponent::GetBoltHold(float& OutSpan, float& OutTimeToRele
 
 	if (!bReloading || ReloadPlay.PlayRate <= 0.f) return false;
 
-	const FTPSReloadTimelineEvent* Pull    = Timeline.Events.FindByPredicate([](const FTPSReloadTimelineEvent& Item) { return Item.Event == ETPSReloadEvent::BoltPull; });
-	const FTPSReloadTimelineEvent* Release = Timeline.Events.FindByPredicate([](const FTPSReloadTimelineEvent& Item) { return Item.Event == ETPSReloadEvent::BoltRelease; });
+	const FTPSReloadTimelineEvent* Pull    = Timeline.Find(ETPSReloadEvent::BoltPull);
+	const FTPSReloadTimelineEvent* Release = Timeline.Find(ETPSReloadEvent::BoltRelease);
 
 	if (!Pull || !Release) return false;
 
@@ -174,7 +174,7 @@ bool UTPSWeaponReloadComponent::IsBoltFeeding() const
 {
 	if (!bReloading || ReloadPlay.NewMagazineAmmo <= 0) return false;
 
-	const FTPSReloadTimelineEvent* Release = Timeline.Events.FindByPredicate([](const FTPSReloadTimelineEvent& Item) { return Item.Event == ETPSReloadEvent::BoltRelease; });
+	const FTPSReloadTimelineEvent* Release = Timeline.Find(ETPSReloadEvent::BoltRelease);
 
 	return Release && GetPlayPosition() >= Release->Time;
 }

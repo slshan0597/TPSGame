@@ -30,7 +30,11 @@ struct FTPSReloadTimeline
 	float Length = 0.f;	// 몽타주 길이 (몽타주가 없으면 0)
 
 	void Read(const UAnimMontage* Montage);
-	bool Contains(ETPSReloadEvent Event) const;
+
+	// 키워드의 이벤트 (같은 키워드가 여러 개면 처음 것, 없으면 nullptr)
+	const FTPSReloadTimelineEvent* Find(ETPSReloadEvent Event) const;
+
+	bool Contains(ETPSReloadEvent Event) const { return Find(Event) != nullptr; }
 };
 
 /**

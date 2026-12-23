@@ -29,7 +29,7 @@ UTPSCharacterFXComponent::UTPSCharacterFXComponent()
 /**
  * 걸음 감지 준비
  *	- 화면이 없는 전용 서버는 소리를 내지 않으므로 끔
- *	- 발 높이를 읽을 메시: 애니메이션 원본 메시(태그 'AnimSource', 플레이어의 숨은 마네킹), 없으면 캐릭터 메시
+ *	- 발 높이를 읽을 메시: 캐릭터의 GetAnimSourceMesh (플레이어 = 숨은 마네킹, 따로 없으면 캐릭터 메시)
  *	- 기본 자세(레퍼런스 포즈)의 발 높이를 기준으로 삼음 -> 메시마다 발 뼈 높이가 달라도 같은 기준값(FootLiftHeight·FootPlantHeight) 사용
  *	- 발 뼈가 없으면 끔
  */
@@ -37,12 +37,9 @@ void UTPSCharacterFXComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	const ACharacter*		Character = Cast<ACharacter>(GetOwner());
-	USkeletalMeshComponent* Mesh	  = Character ? Character->FindComponentByTag<USkeletalMeshComponent>(TEXT("AnimSource")) : nullptr;
-
-	if (!Mesh && Character) Mesh = Character->GetMesh();
-
-	const USkinnedAsset* MeshAsset = Mesh ? Mesh->GetSkinnedAsset() : nullptr;
+	const ATPSCharacterBase* Character = Cast<ATPSCharacterBase>(GetOwner());
+	USkeletalMeshComponent*  Mesh	   = Character ? Character->GetAnimSourceMesh() : nullptr;
+	const USkinnedAsset*	 MeshAsset = Mesh ? Mesh->GetSkinnedAsset() : nullptr;
 
 	if (GetNetMode() == NM_DedicatedServer || !MeshAsset)
 	{

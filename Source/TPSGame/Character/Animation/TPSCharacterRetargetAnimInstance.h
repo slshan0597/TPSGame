@@ -43,8 +43,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FRotator LeftHandIKRotation = FRotator::ZeroRotator;
 
 	// 조절 값 (뼈 이름·각도·거리는 TPS Spine Aim 노드 디테일에서)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Spine Aim") float SpineBlendTime = 0.2f;				// 켜고 끄는 시간 (상태 전환 블렌드와 같게)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Spine Aim") FName SourceMeshTag  = TEXT("AnimSource");	// 마네킹(애니메이션 원본) 메시의 태그 (부드러운 조준점을 읽음)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Spine Aim") float SpineBlendTime = 0.2f;	// 켜고 끄는 시간 (상태 전환 블렌드와 같게)
 
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName RightHandBoneName	   = TEXT("CC_Base_R_Hand");	// 총이 붙은 손 (왼손 위치·총구 위치의 기준 뼈)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName LeftHandBoneName	   = TEXT("CC_Base_L_Hand");	// 확인용 표시에서 실제 손 위치를 읽을 뼈
@@ -62,15 +61,10 @@ protected:
 
 private:
 	void UpdateSpineAim(float DeltaSeconds, const ATPSWeapon* Weapon);
-	void UpdateLeftHandIK(float DeltaSeconds, const ATPSWeapon* Weapon);
+	void UpdateLeftHandIK(const ATPSWeapon* Weapon);
 
-	// 숨은 마네킹(애니메이션 원본)의 마네킹 ABP (태그로 한 번 찾아 저장, 없으면 nullptr)
-	const UTPSCharacterAnimInstance* GetSourceAnimInstance();
-
-	// 마네킹 ABP의 부드러운 조준점 (없으면 false)
-	bool GetSourceSmoothedAimPoint(FVector& OutAimPoint);
-
-	TWeakObjectPtr<const UTPSCharacterAnimInstance> SourceAnimInstance;
+	// 소켓 측정 표시 (bShowLeftHandGripCapture, 값만 보여 줌, MagazineGripCurve·BoltGripCurve: 재장전 몽타주 커브 값, MagazineGripWeight: 실제로 적용된 탄창 목표 가중치)
+	void ShowLeftHandCapture(const ATPSWeapon* Weapon, float MagazineGripCurve, float BoltGripCurve, float MagazineGripWeight) const;
 
 	UPROPERTY(Transient) TObjectPtr<ATPSCharacterBase> Character;
 };

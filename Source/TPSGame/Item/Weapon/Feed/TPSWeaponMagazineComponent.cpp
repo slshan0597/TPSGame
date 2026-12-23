@@ -39,7 +39,6 @@ void UTPSWeaponMagazineComponent::BeginPlay()
  *	- 탄창 메시를 무기 메시의 탄창 뼈에 붙임 (뼈를 따라 움직임, 무기 소유 -> 무기와 함께 사라짐, 충돌·데칼 없음)
  *	- 자리: 탄창 메시 규칙 (기준점 = 탄창 뼈 위치, 축 = 무기 메시 축)
  *	  -> 뼈 기준 위치 0, 회전 = 탄창 뼈의 메시 기준 회전(기본 자세)의 역 ('GetComposedRefPoseMatrix': 기본 자세에서 그 뼈의 메시 기준 변환)
- *	- 'SetupAttachment' 후 'RegisterComponent': 등록되는 순간부터 붙을 자리에 있음 (등록한 뒤에 붙이면 첫 프레임에 다른 자리에서 옮겨진 것으로 기록돼 모션 블러가 생김)
  *	- 무기 메시의 원래 탄창 모양은 여기서 한 번만 숨기고 다시 건드리지 않음 (재장전 중 뼈 숨기기·다시 보이기는 그 프레임에 모션 블러가 크게 생김)
  *	- 탄창 메시·탄창 뼈가 없으면 만들지 않음 -> 무기 메시의 탄창이 항상 보임 (재장전 중에도)
  */
@@ -53,15 +52,7 @@ void UTPSWeaponMagazineComponent::CreateGunMagazine()
 
 	const FQuat BoneRotation = MeshAsset->GetComposedRefPoseMatrix(MagazineBoneName).ToQuat();
 
-	GunMagazine = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("GunMagazine"));
-
-	GunMagazine->SetStaticMesh(MagazineMesh);
-	GunMagazine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	GunMagazine->SetGenerateOverlapEvents(false);
-	GunMagazine->SetReceivesDecals(false);
-	GunMagazine->SetupAttachment(WeaponMesh, MagazineBoneName);
-	GunMagazine->SetRelativeRotation(BoneRotation.Inverse());
-	GunMagazine->RegisterComponent();
+	GunMagazine = CreateDisplayMesh(GetOwner(), MagazineMesh, WeaponMesh, MagazineBoneName, FTransform(BoneRotation.Inverse()), true);
 
 	WeaponMesh->HideBoneByName(MagazineBoneName, PBO_None);
 }
@@ -147,14 +138,7 @@ void UTPSWeaponMagazineComponent::SetHandMagazineVisible(bool bVisible)
 
 	if (!HandMagazine)
 	{
-		HandMagazine = NewObject<UStaticMeshComponent>(GetOwner(), TEXT("HandMagazine"));
-
-		HandMagazine->SetStaticMesh(MagazineMesh);
-		HandMagazine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		HandMagazine->SetGenerateOverlapEvents(false);
-		HandMagazine->SetReceivesDecals(false);
-		HandMagazine->SetupAttachment(HandMesh, SocketName);
-		HandMagazine->RegisterComponent();
+		HandMagazine = CreateDisplayMesh(GetOwner(), MagazineMesh, HandMesh, SocketName, FTransform::Identity, true);
 
 		CreateRounds(GetOwner(), HandMagazine, HandRounds);
 	}
@@ -183,20 +167,7 @@ void UTPSWeaponMagazineComponent::CreateRounds(AActor* Owner, UStaticMeshCompone
 
 	if (!Owner || !Magazine || !RoundMesh) return;
 
-	for (int32 Index = 0; Index < MaxVisibleRounds; ++Index)
-	{
-		UStaticMeshComponent* Round = NewObject<UStaticMeshComponent>(Owner);
-
-		Round->SetStaticMesh(RoundMesh);
-		Round->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Round->SetGenerateOverlapEvents(false);
-		Round->SetReceivesDecals(false);
-		Round->SetVisibility(false);
-		Round->SetupAttachment(Magazine);
-		Round->RegisterComponent();
-
-		OutRounds.Add(Round);
-	}
+	for (int32 Index = 0; Index < MaxVisibleRounds; ++Index) OutRounds.Add(CreateDisplayMesh(Owner, RoundMesh, Magazine, NAME_None, FTransform::Identity, false));
 }
 
 /**
