@@ -66,6 +66,9 @@ protected:
 	//	- 들어가고 빠지는 비율은 슬롯이 이미 섞으므로 0과 1만 씀
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float UpperBodyAlpha = 0.f;
 
+	// 사격 반동(UpperBodyAdditive 슬롯)을 허리 위에 더할지 (사격 몽타주가 섞여 있으면 1, 없으면 0 = 섞기 계산을 건너뜀)
+	UPROPERTY(BlueprintReadOnly, Category = "Action") float FireAlpha = 0.f;
+
 	// 오른손 검지 (ABP가 검지 뼈만 섞음)
 	//	- TriggerFingerAlpha	: 검지를 블렌드 결과로 덮어쓰는 가중치 (사격 중 또는 조준 중 1, 비조준 대기 0 = 원래 자세)
 	//	- TriggerFingerCurl		: 굽힘 정도 (0 = 편 검지(Idle), 1 = 방아쇠에 건 검지(ADSPose)), 조준 대기는 1 - ADSFingerExtend
@@ -157,7 +160,7 @@ private:
 	// 걷기 흔들림 세기 갱신
 	void UpdateSwayAlpha(float DeltaSeconds);
 
-	// 상체 동작을 덮을지 갱신
+	// 상체 동작을 덮을지, 사격 반동을 더할지 갱신
 	void UpdateUpperBodyAlpha();
 
 	float MoveAlpha = 0.f;	// 땅에서 이동 중이면 1 (출발·정지 때 부드럽게, 흔들림 세기 계산용)

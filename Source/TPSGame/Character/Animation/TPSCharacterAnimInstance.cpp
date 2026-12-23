@@ -371,6 +371,7 @@ void UTPSCharacterAnimInstance::UpdateSwayAlpha(float DeltaSeconds)
 void UTPSCharacterAnimInstance::UpdateUpperBodyAlpha()
 {
 	UpperBodyAlpha = (CalcSlotMontageLocalWeight(UpperBodySlotName) > 0.f) ? 1.f : 0.f;
+	FireAlpha	   = (CalcSlotMontageLocalWeight(FireSlotName) > 0.f) ? 1.f : 0.f;
 }
 
 /**
