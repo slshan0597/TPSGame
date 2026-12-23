@@ -124,7 +124,8 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(float DeltaSeconds, con
 	const float MagazineGripCurve = (Source && bHasMagazineGrip) ? FMath::Clamp(Source->GetCurveValue(MagazineGripCurveName), 0.f, 1.f) : 0.f;
 	const float BoltGripCurve	  = (Source && bHasBoltGrip) ? FMath::Clamp(Source->GetCurveValue(BoltGripCurveName), 0.f, 1.f) : 0.f;
 
-	const float ActionWeight	   = Source ? FMath::Clamp(Source->GetSlotMontageGlobalWeight(ActionSlotName), 0.f, 1.f) : 0.f;
+	// 몽타주 자체의 비율 (그래프에서 슬롯을 어떻게 섞는지와 무관 -> 재장전 중 앉고 일어설 때도 왼손이 총열 덮개로 끌려가지 않음)
+	const float ActionWeight	   = Source ? FMath::Clamp(Source->CalcSlotMontageLocalWeight(ActionSlotName), 0.f, 1.f) : 0.f;
 	const float GripWeight		   = 1.f - ActionWeight;
 	const float MagazineGripWeight = bReloadTargets ? MagazineGripCurve : 0.f;
 	const float BoltGripWeight	   = bReloadTargets ? BoltGripCurve : 0.f;

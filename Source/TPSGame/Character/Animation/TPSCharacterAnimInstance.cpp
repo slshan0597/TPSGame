@@ -41,6 +41,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateADSAlpha(DeltaSeconds);
 	UpdateHoldPoseAlpha(DeltaSeconds);
 	UpdateSwayAlpha(DeltaSeconds);
+	UpdateUpperBodyAlpha();
 	UpdateTriggerFinger(DeltaSeconds);
 	UpdateAim(DeltaSeconds);
 }
@@ -357,6 +358,16 @@ void UTPSCharacterAnimInstance::UpdateSwayAlpha(float DeltaSeconds)
 
 	MoveAlpha = FMath::FInterpTo(MoveAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
 	SwayAlpha = MoveAlpha * FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha);
+}
+
+/**
+ * 상체 동작을 덮을지 갱신
+ *	- 'CalcSlotMontageLocalWeight'	: 이 슬롯에서 재생 중인 몽타주의 비율 (엔진이 몽타주를 먼저 갱신하므로 이번 프레임 값)
+ *	- 슬롯 노드가 계산되어야 채워지는 GetSlotMontageGlobalWeight는 쓰지 않음 (0으로 꺼 두면 다시 켜지지 않음)
+ */
+void UTPSCharacterAnimInstance::UpdateUpperBodyAlpha()
+{
+	UpperBodyAlpha = (CalcSlotMontageLocalWeight(UpperBodySlotName) > 0.f) ? 1.f : 0.f;
 }
 
 /**
