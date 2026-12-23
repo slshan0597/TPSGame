@@ -69,6 +69,10 @@ protected:
 	// 사격 반동(UpperBodyAdditive 슬롯)을 허리 위에 더할지 (사격 몽타주가 섞여 있으면 1, 없으면 0 = 섞기 계산을 건너뜀)
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float FireAlpha = 0.f;
 
+	// 사격 순간의 튕김 신호 (쏜 순간 1 또는 -1에서 빠르게 0으로, 캐릭터 전용 ABP가 몸의 2차 흔들림에 씀)
+	//	- 발마다 부호를 바꿈: 한 방향으로만 밀면 연사 중 돌아올 시간이 없어 흔들리지 않고 처진 채 머묾
+	UPROPERTY(BlueprintReadOnly, Category = "Fire") float FireKick = 0.f;
+
 	// 오른손 검지 (ABP가 검지 뼈만 섞음)
 	//	- TriggerFingerAlpha	: 검지를 블렌드 결과로 덮어쓰는 가중치 (사격 중 또는 조준 중 1, 비조준 대기 0 = 원래 자세)
 	//	- TriggerFingerCurl		: 굽힘 정도 (0 = 편 검지(Idle), 1 = 방아쇠에 건 검지(ADSPose)), 조준 대기는 1 - ADSFingerExtend
@@ -99,6 +103,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") FName FireSlotName	   = TEXT("UpperBodyAdditive");	// 마네킹 ABP의 상체 Additive 슬롯 이름
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendInTime  = 0.f;						// 섞여 들어가는 시간 (연사 중 다시 재생될 때도)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire") float FireBlendOutTime = 0.1f;						// 끝날 때 빠지는 시간
+
+	// 사격 튕김 신호가 0으로 돌아가는 빠르기 (클수록 짧고 약하게 튕김)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire", meta = (ClampMin = "1")) float FireKickOutSpeed = 25.f;
 
 	// 방아쇠 검지 (비조준 대기 자세는 검지를 펴 둠, 쏘는 동안만 방아쇠에 검)
 	//	- HoldTime	: 마지막 발 뒤 방아쇠에 걸어 두는 시간 (초)
@@ -163,7 +170,12 @@ private:
 	// 상체 동작을 덮을지, 사격 반동을 더할지 갱신
 	void UpdateUpperBodyAlpha();
 
-	float MoveAlpha = 0.f;	// 땅에서 이동 중이면 1 (출발·정지 때 부드럽게, 흔들림 세기 계산용)
+	// 사격 튕김 신호 갱신
+	void UpdateFireKick(float DeltaSeconds);
+
+	float MoveAlpha		  = 0.f;	// 땅에서 이동 중이면 1 (출발·정지 때 부드럽게, 흔들림 세기 계산용)
+	float PendingFireKick = 0.f;	// 다음 갱신에서 내보낼 튕김 신호 (PlayFireAnimation에서 1 또는 -1)
+	float FireKickSign	  = 1.f;	// 마지막 발의 방향 (발마다 뒤집음, 첫 발은 아래)
 
 	// 방아쇠 검지 가중치 갱신
 	void UpdateTriggerFinger(float DeltaSeconds);

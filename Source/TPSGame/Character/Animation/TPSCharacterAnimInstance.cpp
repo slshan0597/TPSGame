@@ -42,6 +42,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateHoldPoseAlpha(DeltaSeconds);
 	UpdateSwayAlpha(DeltaSeconds);
 	UpdateUpperBodyAlpha();
+	UpdateFireKick(DeltaSeconds);
 	UpdateTriggerFinger(DeltaSeconds);
 	UpdateAim(DeltaSeconds);
 }
@@ -375,6 +376,16 @@ void UTPSCharacterAnimInstance::UpdateUpperBodyAlpha()
 }
 
 /**
+ * 사격 튕김 신호 갱신
+ *	- 이번 프레임 값을 먼저 내보내고 나서 줄임 -> 쏜 직후 값이 빠지지 않고, 더해지는 힘의 합이 프레임 속도와 관계없이 같음
+ */
+void UTPSCharacterAnimInstance::UpdateFireKick(float DeltaSeconds)
+{
+	FireKick		= PendingFireKick;
+	PendingFireKick = FMath::FInterpTo(PendingFireKick, 0.f, DeltaSeconds, FireKickOutSpeed);
+}
+
+/**
  * 방아쇠 검지
  *	- 사격: 사격 직후 ~ 마지막 발 뒤 TriggerFingerHoldTime 동안 1 (빠르게), 그 뒤 0 (천천히)
  *	- 덮어쓰는 가중치 = max(사격, 조준) -> 비조준 대기는 0 (원래 자세 그대로)
@@ -406,6 +417,10 @@ void UTPSCharacterAnimInstance::PlayFireAnimation(bool bDryFire)
 	TimeSinceLastFire = 0.f;
 
 	if (bDryFire || !AnimSet || !AnimSet->Fire) return;
+
+	// 몸의 2차 흔들림 신호 (발마다 위아래로 번갈아)
+	FireKickSign	= -FireKickSign;
+	PendingFireKick = FireKickSign;
 
 	PlaySlotAnimationAsDynamicMontage(AnimSet->Fire.Get(), FireSlotName, FireBlendInTime, FireBlendOutTime);
 }
