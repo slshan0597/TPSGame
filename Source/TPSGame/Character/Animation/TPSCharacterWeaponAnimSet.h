@@ -24,8 +24,9 @@ class TPSGAME_API UTPSCharacterWeaponAnimSet : public UDataAsset
 
 public:
 	// 이동
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UBlendSpace>	  Locomotion;	// 걷기/뛰기 블렌드 스페이스
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UAnimSequence> Idle;			// 대기 (비조준)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UBlendSpace>	  Locomotion;			// 걷기/뛰기 블렌드 스페이스
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UBlendSpace>	  LocomotionNeutral;	// 걷기 방향별 가운데 자세 (한 프레임 고정, 상체 흔들림 = 걷기 - 이 자세)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UAnimSequence> Idle;					// 대기 (비조준)
 
 	// 앉기 (마네킹 ABP의 Crouch Locomotion이 사용)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UBlendSpace>	  CrouchLocomotion;		// 앉아 걷기 블렌드 스페이스

@@ -39,6 +39,8 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateJump();
 	UpdateRootYawOffset(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
+	UpdateHoldPoseAlpha(DeltaSeconds);
+	UpdateSwayAlpha(DeltaSeconds);
 	UpdateTriggerFinger(DeltaSeconds);
 	UpdateAim(DeltaSeconds);
 }
@@ -326,6 +328,35 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 	const float Target = (Player->GetAimStage() != ETPSAimStage::Hipfire) ? 1.f : 0.f;
 
 	ADSAlpha = FMath::FInterpTo(ADSAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
+}
+
+/**
+ * 총 잡는 자세 가중치 갱신
+ *	- 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1
+ *	- 공중에서는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
+ */
+void UTPSCharacterAnimInstance::UpdateHoldPoseAlpha(float DeltaSeconds)
+{
+	const ATPSCharacterBase* TPSCharacter = Cast<ATPSCharacterBase>(Character);
+
+	if (!TPSCharacter || bIsFalling) return;
+
+	const float Target = (TPSCharacter->GetMoveState() == ETPSMoveState::Sprinting) ? 0.f : 1.f;
+
+	HoldPoseAlpha = FMath::FInterpTo(HoldPoseAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
+}
+
+/**
+ * 걷기 흔들림 세기 갱신
+ *	- 땅에서 이동 중일 때만 켜고, 출발·정지 때 부드럽게 바꿈
+ *	- 비조준·조준 세기를 ADSAlpha로 섞음 (UpdateADSAlpha 다음에 호출)
+ */
+void UTPSCharacterAnimInstance::UpdateSwayAlpha(float DeltaSeconds)
+{
+	const float Target = (bShouldMove && !bIsFalling) ? 1.f : 0.f;
+
+	MoveAlpha = FMath::FInterpTo(MoveAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
+	SwayAlpha = MoveAlpha * FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha);
 }
 
 /**

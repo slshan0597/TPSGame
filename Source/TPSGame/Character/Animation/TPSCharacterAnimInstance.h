@@ -52,6 +52,13 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;	// 조준(ADS) 단계
 
+	// 총 잡는 자세 (비조준 Idle <-> 조준 ADSPose를 섞은 자세)를 걷기 상체에 덮는 가중치
+	//	- 달리는 중에는 0 (달리기 클립의 팔 동작 유지), 그 외 1
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float HoldPoseAlpha = 1.f;
+
+	// 총 잡는 자세에 더하는 걷기 흔들림 세기 (멈춰 있거나 공중이면 0)
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float SwayAlpha = 0.f;
+
 	// 오른손 검지 (ABP가 검지 뼈만 섞음)
 	//	- TriggerFingerAlpha	: 검지를 블렌드 결과로 덮어쓰는 가중치 (사격 중 또는 조준 중 1, 비조준 대기 0 = 원래 자세)
 	//	- TriggerFingerCurl		: 굽힘 정도 (0 = 편 검지(Idle), 1 = 방아쇠에 건 검지(ADSPose)), 조준 대기는 1 - ADSFingerExtend
@@ -91,6 +98,10 @@ protected:
 	// 조준 중 쏘지 않을 때 검지를 펴는 비율 (비조준 대기의 편 검지 = 1, 0 = 방아쇠에 건 채)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Fire", meta = (ClampMin = "0", ClampMax = "1")) float ADSFingerExtend = 0.5f;
 
+	// 걷기 상체 흔들림 세기 (1 = 걷기 클립의 움직임 그대로)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float HipfireSwayScale = 1.f;	// 비조준
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float ADSSwayScale		= 0.5f;	// 조준
+
 	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
 
@@ -126,6 +137,14 @@ private:
 
 	// 조준 자세 가중치 갱신
 	void UpdateADSAlpha(float DeltaSeconds);
+
+	// 총 잡는 자세 가중치 갱신
+	void UpdateHoldPoseAlpha(float DeltaSeconds);
+
+	// 걷기 흔들림 세기 갱신
+	void UpdateSwayAlpha(float DeltaSeconds);
+
+	float MoveAlpha = 0.f;	// 땅에서 이동 중이면 1 (출발·정지 때 부드럽게, 흔들림 세기 계산용)
 
 	// 방아쇠 검지 가중치 갱신
 	void UpdateTriggerFinger(float DeltaSeconds);
