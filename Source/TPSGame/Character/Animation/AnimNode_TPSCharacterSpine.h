@@ -27,12 +27,10 @@ struct TPSGAME_API FAnimNode_TPSCharacterSpine : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) FVector BodyRight			  = FVector::RightVector;	// 몸의 오른쪽 축 (컴포넌트 공간)
 
 	// 설정 (뼈대마다 다름, 노드 디테일에서 지정)
-	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  HandBone;				// 총이 붙은 오른손 뼈
-	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  PivotBone;			// 보정 기준 (가슴)
-	UPROPERTY(EditAnywhere, Category = "Settings") TArray<FBoneReference> SpineBones;			// 회전을 나눌 허리 뼈 (부모 -> 자식 순서)
-	UPROPERTY(EditAnywhere, Category = "Settings") float				  MaxAngle	   = 60.f;	// 안전 한도 (정상 범위에서는 걸리지 않음)
-	UPROPERTY(EditAnywhere, Category = "Settings") float				  NearDistance = 40.f;	// 조준점이 이 거리보다 가까우면 보정 없음
-	UPROPERTY(EditAnywhere, Category = "Settings") float				  FarDistance  = 80.f;	// 이 거리부터 보정 전부
+	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  HandBone;			// 총이 붙은 오른손 뼈
+	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  PivotBone;		// 보정 기준 (가슴)
+	UPROPERTY(EditAnywhere, Category = "Settings") TArray<FBoneReference> SpineBones;		// 회전을 나눌 허리 뼈 (부모 -> 자식 순서)
+	UPROPERTY(EditAnywhere, Category = "Settings") float				  MaxAngle = 90.f;	// 안전 한도 (정상 범위에서는 걸리지 않음)
 
 	virtual void EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms) override;
 	virtual bool IsValidToEvaluate(const USkeleton* Skeleton, const FBoneContainer& RequiredBones)								  override;

@@ -73,7 +73,8 @@ protected:
 	// 총구 앞 최소 조준 깊이 (cm)
 	//	- 조준점이 총구 앞으로 이보다 가까우면(벽·캐릭터에 붙음) 이 깊이의 점을 겨눔 -> 근접에서 총신이 과하게 꺾이지 않음
 	//	- 서버 검증도 같은 값으로 기대 방향을 계산 (값이 다르면 원격 플레이어의 근접 사격이 방향 오차로 거부됨)
-	UPROPERTY(EditDefaultsOnly, Category = "Aim", meta = (ClampMin = "1")) float MinAimDepth = 50.f;
+	//	- 앉아서 발밑을 보면 총구와 바닥 사이가 약 14cm까지 줄어듦 -> 이보다 많이 크면 총이 바닥 속을 겨눠 크로스헤어와 어긋남
+	UPROPERTY(EditDefaultsOnly, Category = "Aim", meta = (ClampMin = "1")) float MinAimDepth = 15.f;
 
 	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
 	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)

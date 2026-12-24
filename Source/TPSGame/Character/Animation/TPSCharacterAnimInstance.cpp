@@ -376,6 +376,7 @@ void UTPSCharacterAnimInstance::UpdateTriggerFinger(float DeltaSeconds)
  *	  (시점부터 거리로 하면 캐릭터 가까운 장애물에서 가까운 -> 먼 전환이 처음 몇 프레임에 몰리고, 거리 그대로 보간하면 한쪽 방향이 1프레임에 이동)
  *	  조준점이 다른 면으로 넘어갈 때만 부드럽게, 바닥처럼 이어진 면을 따라 바뀔 때는 그대로 따라감 (늦으면 조준점이 면 뒤에 찍혀 총구 가림이 잘못 뜸)
  *	- 상하: 가슴 -> 부드러운 조준점의 위아래 각도, 사격 불가 상태(달리기·공중 등)면 0 (켜고 끌 때만 서서히)
+ *	        SpinePitchLimit까지는 AO에 넣지 않음 -> 리타겟 ABP의 상체 조준 보정이 허리로 채움
  *	- 좌우: 부드러운 조준 Yaw - 캐릭터 Yaw (발 고정분은 ABP의 Orientation Warping 노드가 허리뼈로 되돌림)
  *	        캐릭터는 카메라 방향으로 즉시 돌기 때문에 이 차이 = 조준이 부드럽게 늦게 따라오는 양
  *	- 무기 없음: 카메라 각도 그대로
@@ -447,7 +448,7 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	const float	  RawPitch		 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f)));
 
 	AimPitchAlpha = FMath::FInterpTo(AimPitchAlpha, Character->CanFireNow() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
-	AimPitch	  = RawPitch * AimPitchAlpha;
+	AimPitch	  = (RawPitch - FMath::Clamp(RawPitch, -SpinePitchLimit, SpinePitchLimit)) * AimPitchAlpha;
 
 	// 3. 좌우: 조준 방향이 캐릭터보다 늦은 만큼
 	AimYaw = FRotator::NormalizeAxis(AimRotation.Yaw - Character->GetActorRotation().Yaw);

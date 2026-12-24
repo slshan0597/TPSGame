@@ -286,6 +286,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimDepthSmoothingSpeed = 15.f;				// 조준점이 다른 면으로 넘어갈 때(가까운 물체 <-> 먼 배경) 깊이를 따라가는 속도 (같은 면 위에서는 즉시 따라감)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float AimSurfaceTolerance	= 10.f;				// 조준점이 이전 프레임에 맞은 면에서 이 거리(cm) 안이면 같은 면으로 보고 깊이를 즉시 따라감 (벗어나면 튐으로 보고 부드럽게)
 
+	// 상하 조준에서 허리가 혼자 맡는 각도 (이 각도까지는 어깨·총·머리가 한 덩어리로 돎, 넘는 만큼만 AO가 맡아 허리가 과하게 젖혀지지 않음)
+	//	- 허리 회전은 리타겟 ABP의 TPS Spine Aim이 채움 -> 리타겟 메시가 없는 캐릭터는 0으로 둘 것
+	UPROPERTY(EditDefaultsOnly, Category = "Settings", meta = (ClampMin = "0", ClampMax = "90")) float SpinePitchLimit = 50.f;
+
 private:
 	//~ [동작]
 	void UpdateAim(float DeltaSeconds);

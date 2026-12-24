@@ -26,10 +26,10 @@ bool FAnimNode_TPSCharacterSpine::IsValidToEvaluate(const USkeleton* Skeleton, c
 /**
  * 상체 조준 보정 (이번 프레임 자세 기준, 누적 없음)
  *	1. 이번 프레임 총구: 오른손 뼈 x 손 기준 총구
- *	2. 목표 방향: 총구가 가슴에서 옆으로 떨어진 만큼 조준점도 옮겨 놓고 가슴에서 겨눔 (가까워도 떨리지 않음)
- *	3. 비틀기(좌우, 축 = 몸 오른쪽 축과 총 방향에 수직) -> 숙이기(상하)
- *	4. 안전 한도
- *	5. 가까운 조준점일수록 약하게 (NearDistance 이하 0 ~ FarDistance 이상 1, 이번 프레임 거리로 바로 계산)
+ *	2. 허리를 돌리면 가슴과 총도 옮겨 감 -> 옮겨 간 자리에서 다시 겨누기를 SolveCount번 반복 (한 번만 하면 크게 숙일수록 총구가 조준점을 벗어남)
+ *	3. 목표 방향: 총구가 가슴에서 옆으로 떨어진 만큼 조준점도 옮겨 놓고 가슴에서 겨눔 (가까워도 떨리지 않음)
+ *	4. 비틀기(좌우, 축 = 몸 오른쪽 축과 총 방향에 수직) -> 숙이기(상하)
+ *	5. 안전 한도
  *	6. 허리 뼈마다 같은 회전을 자기 위치 중심으로 차례로 적용 (부모가 움직인 만큼 자식에 반영) -> 총 방향 회전 = 목표 회전
  */
 void FAnimNode_TPSCharacterSpine::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
@@ -38,65 +38,71 @@ void FAnimNode_TPSCharacterSpine::EvaluateSkeletalControl_AnyThread(FComponentSp
 
 	// 1. 이번 프레임 총구
 	const FTransform HandTM    = Output.Pose.GetComponentSpaceTransform(HandBone.GetCompactPoseIndex(BoneContainer));
-	const FVector	 Chest	   = Output.Pose.GetComponentSpaceTransform(PivotBone.GetCompactPoseIndex(BoneContainer)).GetLocation();
+	const FVector	 Chest     = Output.Pose.GetComponentSpaceTransform(PivotBone.GetCompactPoseIndex(BoneContainer)).GetLocation();
 	const FVector	 Muzzle    = HandTM.TransformPosition(MuzzleLocationInHand);
 	const FVector	 MuzzleDir = HandTM.TransformVectorNoScale(MuzzleDirectionInHand).GetSafeNormal();
 
-	// 2. 목표 방향
+	if (MuzzleDir.IsNearlyZero()) return;
+
 	const FVector Offset	 = Muzzle - Chest;
 	const FVector SideOffset = Offset - MuzzleDir * FVector::DotProduct(Offset, MuzzleDir);
-	const FVector ToTarget	 = AimPoint - SideOffset - Chest;
-	const FVector TargetDir  = ToTarget.GetSafeNormal();
+	const FVector TwistAxis  = FVector::CrossProduct(BodyRight.GetSafeNormal(), MuzzleDir).GetSafeNormal();
+	const double  MaxRadians = FMath::DegreesToRadians(MaxAngle);
 
-	if (TargetDir.IsNearlyZero() || MuzzleDir.IsNearlyZero()) return;
+	// 2. 반복 (Accumulated: 직전 계산에서 허리가 돈 만큼 가슴·총이 옮겨 간 변환)
+	constexpr int32 SolveCount  = 3;
+	FTransform		Accumulated = FTransform::Identity;
 
-	// 3. 비틀기 -> 숙이기
-	const FVector TwistAxis		= FVector::CrossProduct(BodyRight.GetSafeNormal(), MuzzleDir).GetSafeNormal();
-	const FVector TargetOnPlane = (TargetDir - TwistAxis * FVector::DotProduct(TargetDir, TwistAxis)).GetSafeNormal();
-
-	FQuat Desired;
-
-	if (!TwistAxis.IsNearlyZero() && !TargetOnPlane.IsNearlyZero())
+	for (int32 SolveIndex = 0; SolveIndex < SolveCount; ++SolveIndex)
 	{
-		const FQuat Twist = FQuat::FindBetweenNormals(MuzzleDir, TargetOnPlane);
-		const FQuat Bend  = FQuat::FindBetweenNormals(TargetOnPlane, TargetDir);
+		// 3. 목표 방향
+		const FVector MovedChest	  = Accumulated.TransformPosition(Chest);
+		const FVector MovedSideOffset = Accumulated.TransformVectorNoScale(SideOffset);
+		const FVector TargetDir		  = (AimPoint - MovedSideOffset - MovedChest).GetSafeNormal();
 
-		Desired = Bend * Twist;		// 비틀기 먼저, 다음 숙이기
-	}
-	else
-	{
-		// 총이 몸의 옆 방향과 평행하거나 목표가 비틀기 축 방향인 비정상 자세: 가장 짧은 회전
-		Desired = FQuat::FindBetweenNormals(MuzzleDir, TargetDir);
-	}
+		if (TargetDir.IsNearlyZero()) break;
 
-	// 4. 안전 한도
-	const double MaxRadians = FMath::DegreesToRadians(MaxAngle);
+		// 4. 비틀기 -> 숙이기
+		const FVector TargetOnPlane = (TargetDir - TwistAxis * FVector::DotProduct(TargetDir, TwistAxis)).GetSafeNormal();
 
-	if (Desired.GetAngle() > MaxRadians) Desired = FQuat(Desired.GetRotationAxis(), MaxRadians);
+		FQuat Desired;
 
-	// 5. 가까운 조준점일수록 약하게
-	const float DistanceAlpha = FMath::GetMappedRangeValueClamped(FVector2f(NearDistance, FarDistance), FVector2f(0.f, 1.f), ToTarget.Size());
+		if (!TwistAxis.IsNearlyZero() && !TargetOnPlane.IsNearlyZero())
+		{
+			const FQuat Twist = FQuat::FindBetweenNormals(MuzzleDir, TargetOnPlane);
+			const FQuat Bend  = FQuat::FindBetweenNormals(TargetOnPlane, TargetDir);
 
-	if (DistanceAlpha <= 0.f) return;
+			Desired = Bend * Twist;		// 비틀기 먼저, 다음 숙이기
+		}
+		else
+		{
+			// 총이 몸의 옆 방향과 평행하거나 목표가 비틀기 축 방향인 비정상 자세: 가장 짧은 회전
+			Desired = FQuat::FindBetweenNormals(MuzzleDir, TargetDir);
+		}
 
-	// 뼈 하나 몫 (같은 회전을 뼈 수만큼 차례로 더하면 전체 보정)
-	const FQuat BoneRotation = FQuat::Slerp(FQuat::Identity, Desired, DistanceAlpha / SpineBones.Num());
+		// 5. 안전 한도
+		if (Desired.GetAngle() > MaxRadians) Desired = FQuat(Desired.GetRotationAxis(), MaxRadians);
 
-	// 6. 허리 뼈에 차례로 적용
-	//	- 'A * B'		: A를 적용한 뒤 B를 적용
-	//	- PivotRotation	: 뼈 위치를 중심으로 회전 (원점으로 옮김 -> 회전 -> 제자리로)
-	//	- Accumulated	: 앞의(부모) 뼈들이 돈 만큼, 다음 뼈의 원래 자세에 먼저 반영
-	FTransform Accumulated = FTransform::Identity;
+		// 뼈 하나 몫 (같은 회전을 뼈 수만큼 차례로 더하면 전체 보정)
+		const FQuat BoneRotation = FQuat::Slerp(FQuat::Identity, Desired, 1.f / SpineBones.Num());
 
-	for (const FBoneReference& Bone : SpineBones)
-	{
-		const FCompactPoseBoneIndex BoneIndex	  = Bone.GetCompactPoseIndex(BoneContainer);
-		const FTransform			BoneTM		  = Output.Pose.GetComponentSpaceTransform(BoneIndex) * Accumulated;
-		const FVector				Pivot		  = BoneTM.GetLocation();
-		const FTransform			PivotRotation = FTransform(-Pivot) * FTransform(BoneRotation) * FTransform(Pivot);
+		// 6. 허리 뼈에 차례로 적용 (매번 원래 자세에서 다시 계산, 마지막 결과만 남음)
+		//	- 'A * B'		: A를 적용한 뒤 B를 적용
+		//	- PivotRotation	: 뼈 위치를 중심으로 회전 (원점으로 옮김 -> 회전 -> 제자리로)
+		//	- Accumulated	: 앞의(부모) 뼈들이 돈 만큼, 다음 뼈의 원래 자세에 먼저 반영
+		Accumulated = FTransform::Identity;
+		OutBoneTransforms.Reset();
 
-		OutBoneTransforms.Add(FBoneTransform(BoneIndex, BoneTM * PivotRotation));
+		for (const FBoneReference& Bone : SpineBones)
+		{
+			const FCompactPoseBoneIndex BoneIndex	  = Bone.GetCompactPoseIndex(BoneContainer);
+			const FTransform			BoneTM		  = Output.Pose.GetComponentSpaceTransform(BoneIndex) * Accumulated;
+			const FVector				Pivot		  = BoneTM.GetLocation();
+			const FTransform			PivotRotation = FTransform(-Pivot) * FTransform(BoneRotation) * FTransform(Pivot);
 
-		Accumulated = Accumulated * PivotRotation;
+			OutBoneTransforms.Add(FBoneTransform(BoneIndex, BoneTM * PivotRotation));
+
+			Accumulated = Accumulated * PivotRotation;
+		}
 	}
 }
