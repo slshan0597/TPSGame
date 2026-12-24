@@ -190,7 +190,7 @@ private:
 	// 앉기 카메라 높이 갱신 (Tick: 부드럽게 이동, 앉기 시작·끝: DeltaSeconds 0으로 캡슐이 바뀐 만큼만 되돌림)
 	void UpdateCrouchCamera(float DeltaSeconds);
 
-	// 조준 카메라 (본인 화면, Tick: 조준하면 스프링암 길이와 시야각을 줄임)
+	// 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick: 조준하면 스프링암 길이와 시야각을 줄임)
 	void UpdateADSCamera(float DeltaSeconds);
 
 	//~ [상태]

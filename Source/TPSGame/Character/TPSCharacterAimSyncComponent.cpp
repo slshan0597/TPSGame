@@ -149,7 +149,7 @@ float UTPSCharacterAimSyncComponent::GetServerReadyElapsed() const
 /**
  * 다른 화면에 보낼 조준 시점 (서버)
  *	- 서버는 모든 캐릭터의 컨트롤러를 가지므로 GetAimView = 실제 카메라 위치 + 조준 회전 (호스트는 자기 카메라, 원격 플레이어는 서버의 카메라)
- *	- 조준(ADS) 카메라는 쏜 사람 컴퓨터에서만 당겨지지만 스프링암 길이가 바뀌면 카메라가 조준선 위에서만 움직이므로 조준선은 같음
+ *	- 조준(ADS) 카메라 길이는 서버도 똑같이 계산 (캐릭터의 UpdateADSCamera, 등 뒤가 벽이면 길이에 따라 조준선이 달라짐)
  *	- 카메라 위치는 조준 회전 기준 오프셋으로 보냄 (캐릭터가 돌아도 값이 거의 그대로 -> 바뀔 때만 전송되는 복제에 유리)
  */
 void UTPSCharacterAimSyncComponent::UpdateReplicatedAimView()

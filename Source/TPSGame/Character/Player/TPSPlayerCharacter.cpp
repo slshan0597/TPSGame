@@ -216,14 +216,28 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 앉기 카메라 높이 (서버도 계산: 원격 플레이어의 사격 검증이 서버의 카메라 위치를 씀)
 	UpdateCrouchCamera(DeltaSeconds);
 
-	// 2. 서버: 원격 플레이어의 사격 검증 상태 (발사 요청이 사격 가능 상태·준비 시간을 지켰는지 판단할 기록, 호스트 자신은 되감기를 하지 않으므로 기록하지 않음)
-	if (HasAuthority() && !IsLocallyControlled()) AimSyncComponent->UpdateServerFireState(DeltaSeconds);
+	// 2. 서버: 다른 화면에 보낼 조준 시점 (호스트 자신 포함)
+	if (HasAuthority()) AimSyncComponent->UpdateReplicatedAimView();
 
-	// 다른 화면 자세 동기화 (서버: 조준 시점을 보냄, 클라이언트 화면의 다른 플레이어: 받은 조준 시점을 따라감)
-	if		(HasAuthority())		 AimSyncComponent->UpdateReplicatedAimView();
-	else if (!IsLocallyControlled()) AimSyncComponent->UpdateProxyAimView(DeltaSeconds);
+	// 이 컴퓨터가 조종하지 않는 캐릭터는 여기까지
+	if (!IsLocallyControlled())
+	{
+		if (HasAuthority())
+		{
+			// 서버의 원격 플레이어: 사격 검증 기록 (사격 가능 상태·준비 시간·조준 시점)
+			AimSyncComponent->UpdateServerFireState(DeltaSeconds);
 
-	if (!IsLocallyControlled()) return;
+			// 조준 카메라 길이도 쏜 사람 화면과 같게 (등 뒤가 벽이면 스프링암 길이에 따라 조준선이 달라짐)
+			UpdateADSCamera(DeltaSeconds);
+		}
+		else
+		{
+			// 클라이언트 화면의 다른 플레이어: 받은 조준 시점을 따라감
+			AimSyncComponent->UpdateProxyAimView(DeltaSeconds);
+		}
+
+		return;
+	}
 
 	// 3. 달리기·앉기 의사와 현재 상태로 실제 달리기·앉기 요청을 맞춤 (착지·달리기 시작과 끝 포함)
 	MoveStateComponent->RefreshMoveState(DeltaSeconds);
@@ -511,8 +525,10 @@ void ATPSPlayerCharacter::UpdateCrouchCamera(float DeltaSeconds)
 }
 
 /**
- * 조준 카메라 (본인 화면, Tick)
+ * 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick)
  *	- 조준하면 스프링암 길이와 시야각을 줄임 (줌), 부드럽게 보간
+ *	- 서버도 계산하는 이유: 등 뒤가 벽이면 엔진이 카메라를 당기면서 옆·위로 벗어난 거리도 같은 비율로 줄임
+ *	  -> 스프링암 길이가 다르면 조준선이 달라지므로, 사격 검증의 조준 시점이 쏜 사람 화면과 어긋남
  */
 void ATPSPlayerCharacter::UpdateADSCamera(float DeltaSeconds)
 {
