@@ -170,7 +170,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0", ClampMax = "1")) float WalkTorsoScale = 0.6f;
 
 	// 걷기 상체 흔들림 세기 (1 = 걷기 클립의 움직임 그대로)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float HipfireSwayScale = 1.f;	// 비조준
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float HipfireSwayScale = 0.5f;	// 비조준
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float ADSSwayScale		= 0.5f;	// 조준
 
 private:
