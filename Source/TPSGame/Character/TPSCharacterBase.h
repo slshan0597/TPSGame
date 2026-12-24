@@ -248,10 +248,10 @@ protected:
 	// 착지 판단 (떨어지던 속도 cm/s, 캐릭터가 판단)
 	//	- LandMinFallSpeed		: 이 이상이면 착지 몸 움직임(옷·장비·무기 흔들림) (미만 = 계단·턱, 연출 없음)
 	//	- LandVoiceMinFallSpeed	: 이 이상이면 착지 보이스 (제자리 점프 착지부터, 미만 = 낮은 턱에서 내려옴 등)
-	//	- 참고 (중력 2배 기준): 제자리 점프 착지 = 점프 시작 속도 약 770 (점프 높이 150), 900 = 약 2m 낙하, 1200 = 약 3.7m 낙하
+	//	- 참고 (중력 2배 기준): 제자리 점프 착지 = 점프 시작 속도 약 686 (점프 높이 120), 900 = 약 2m 낙하, 1200 = 약 3.7m 낙하
 	//	- 강한 착지(보이스·연출)는 낙하 피해와 함께 다시 추가
 	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandMinFallSpeed		 = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandVoiceMinFallSpeed = 700.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement|Land", meta = (ClampMin = "0")) float LandVoiceMinFallSpeed = 620.f;
 
 
 	//~=====================================================================

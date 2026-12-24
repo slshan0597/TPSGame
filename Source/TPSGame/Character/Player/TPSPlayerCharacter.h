@@ -87,7 +87,7 @@ protected:
 	//~ [설정]
 	// 점프 높이 (및 중력 배율)
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float GravityMultiplier = 2.0f;
-	UPROPERTY(EditDefaultsOnly, Category = "Movement") float JumpHeight		   = 150.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement") float JumpHeight		   = 120.f;
 
 
 	//~=====================================================================
