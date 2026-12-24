@@ -278,7 +278,7 @@ protected:
 	// AO 상하 입력
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
 
-	// AO 좌우 입력 = -RootYawOffset + (부드러운 조준 Yaw - 캐릭터 Yaw)
+	// AO 좌우 입력 = 부드러운 조준 Yaw - 캐릭터 Yaw (발 고정분은 ABP의 Orientation Warping 노드가 처리)
 	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float AimYaw = 0.f;
 
 	//~ [설정]
