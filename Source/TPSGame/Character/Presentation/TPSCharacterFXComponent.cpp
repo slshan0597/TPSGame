@@ -70,10 +70,12 @@ void UTPSCharacterFXComponent::BeginPlay()
 
 /**
  * 걸음 감지 (매 프레임, 애니메이션이 끝난 뒤)
- *	- 발 높이 = 지금 발 뼈 높이 - 기본 자세의 발 높이 (메시 기준이라 경사·캐릭터 위치와 무관)
+ *	- 발 높이 = 발 뼈 높이 - 발 아래 실제 바닥 높이 - 기본 자세의 발 높이 (경사·계단에서도 평지와 같은 순간에 판정)
+ *	- 바닥을 못 찾으면(허공이거나 발이 높이 들림) 들린 것으로 봄
  *	- 닿아 있던 발이 FootLiftHeight 위로 올라가면 들림, 들린 발이 FootPlantHeight 아래로 내려오면 닿음 = 걸음
  *	- 걷기·달리기·제자리 회전 등 애니메이션 종류와 무관 (발이 실제로 들렸다 내려오면 걸음)
  *	- 공중에서는 두 발을 닿음으로 둠 (공중에서는 걸음으로 세지 않음, 착지 소리도 이 걸음 감지의 발소리가 맡음)
+ *	- 땅에 닿는 순간의 시각과 떨어지던 속도를 기억 (착지 걸음의 크기)
  */
 void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
@@ -84,25 +86,41 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 	if (!Character || !Mesh) return;
 
-	const bool	bOnGround	 = Character->GetCharacterMovement()->IsMovingOnGround();
+	const UCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement();
+	const bool						   bOnGround = MoveComp->IsMovingOnGround();
+
+	// 착지 순간 (다른 화면의 캐릭터도 감지되도록 이동 상태의 변화로 판단)
+	if		(!bOnGround)	LastFallSpeed = FMath::Max(static_cast<float>(-MoveComp->Velocity.Z), 0.f);
+	else if (!bWasOnGround)	LandedTime	  = static_cast<float>(GetWorld()->GetTimeSeconds());
+
+	bWasOnGround = bOnGround;
+
+	if (!bOnGround)
+	{
+		bFootPlanted[0] = true;
+		bFootPlanted[1] = true;
+
+		return;
+	}
+
 	const FName FootBones[2] = { LeftFootBone, RightFootBone };
 
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
-		const float Height = static_cast<float>(Mesh->GetBoneLocation(FootBones[Index], EBoneSpaces::ComponentSpace).Z) - FootRestHeight[Index];
+		const FVector FootLocation = Mesh->GetBoneLocation(FootBones[Index]);
 
-		// 기준값 조정용 표시 (내 캐릭터만, 발마다 한 줄)
+		FHitResult	GroundHit;
+		const bool	bHasGround = FindGround(FootLocation, GroundHit);
+		const float Height	   = bHasGround ? static_cast<float>(FootLocation.Z - GroundHit.ImpactPoint.Z) - FootRestHeight[Index] : FootTraceDistance;
+
+		// 기준값 조정용 표시 (내 캐릭터만, 발마다 한 줄: 발 높이, 지금 걸음 크기)
 		if (bDebugStep && GEngine && Character->IsLocallyControlled())
 		{
 			GEngine->AddOnScreenDebugMessage(static_cast<uint64>(GetUniqueID()) * 2 + Index, 0.f, bFootPlanted[Index] ? FColor::Green : FColor::Yellow,
-				FString::Printf(TEXT("%s %.1f"), *FootBones[Index].ToString(), Height));
+				FString::Printf(TEXT("%s %.1f  volume %.2f"), *FootBones[Index].ToString(), Height, GetStepVolume()));
 		}
 
-		if (!bOnGround)
-		{
-			bFootPlanted[Index] = true;
-		}
-		else if (bFootPlanted[Index])
+		if (bFootPlanted[Index])
 		{
 			if (Height > FootLiftHeight) bFootPlanted[Index] = false;
 		}
@@ -110,7 +128,7 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		{
 			bFootPlanted[Index] = true;
 
-			PlayStep(Mesh->GetBoneLocation(FootBones[Index]));
+			PlayStep(GroundHit);
 		}
 	}
 }
@@ -121,21 +139,63 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 //======================================================================
 
 /**
+ * 발 아래 바닥 찾기
+ *	- 발 뼈 20cm 위에서 발 뼈 아래 FootTraceDistance까지 선을 쏨 (캐릭터 자신은 무시)
+ *	- 피탄과 같은 채널(TPS_TRACE_WEAPON)·단순 충돌 판정 -> 피탄과 같은 면이 같은 면 종류로 판정됨
+ */
+bool UTPSCharacterFXComponent::FindGround(const FVector& FootLocation, FHitResult& OutHit) const
+{
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(TPSFootstepTrace), false, GetOwner());
+
+	Params.bReturnPhysicalMaterial = true;	// 바닥의 피지컬 머티리얼 (면 종류)
+
+	const FVector Start = FootLocation + FVector(0.f, 0.f, 20.f);
+	const FVector End	= FootLocation - FVector(0.f, 0.f, FootTraceDistance);
+
+	return GetWorld()->LineTraceSingleByChannel(OutHit, Start, End, TPS_TRACE_WEAPON, Params);
+}
+
+/**
+ * 지금 걸음의 크기 (음량 배율)
+ *	- 이동: 수평 속도로 정하고 앉아 있으면 CrouchStepVolume을 곱함 (제자리 회전은 속도 0 -> 가장 작은 크기)
+ *	- 착지: 땅에 닿은 뒤 LandStepTime 안이고 떨어진 속도가 충분하면, 떨어진 속도로 정한 크기와 비교해 큰 쪽
+ *	- 속도·앉기는 모든 화면에 이미 있는 값 -> 복제 없이 같은 크기
+ */
+float UTPSCharacterFXComponent::GetStepVolume() const
+{
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
+
+	if (!Character) return 1.f;
+
+	float Volume = static_cast<float>(FMath::GetMappedRangeValueClamped(StepSpeedRange, StepVolumeRange, Character->GetVelocity().Size2D()));
+
+	if (Character->IsCrouched()) Volume *= CrouchStepVolume;
+
+	const bool bLanding = GetWorld()->GetTimeSeconds() - LandedTime <= LandStepTime && LastFallSpeed >= LandSpeedRange.X;
+
+	if (bLanding) Volume = FMath::Max(Volume, static_cast<float>(FMath::GetMappedRangeValueClamped(LandSpeedRange, LandVolumeRange, static_cast<double>(LastFallSpeed))));
+
+	return Volume;
+}
+
+/**
  * 걸음 한 번 (매 걸음, 모든 화면에서 불림)
  *	- 발소리: 바닥 면 종류별, 남에게도 3D (PlayFootstep)
  *	- 옷·장비 소리 + 주인 캐릭터가 들고 있는 무기의 흔들림 (큰 움직임과 같은 큐, 내 화면 전용 -> 다른 화면에서는 재생 안 됨)
+ *	- 크기: 세 소리 모두 GetStepVolume
  *	- 겹침: 각 사운드 큐의 Concurrency (캐릭터·무기별로 개수 제한, 새 소리가 오래된 소리를 짧게 줄이며 교체)
  */
-void UTPSCharacterFXComponent::PlayStep(const FVector& FootLocation) const
+void UTPSCharacterFXComponent::PlayStep(const FHitResult& GroundHit) const
 {
-	PlayFootstep(FootLocation);
+	const float Volume = GetStepVolume();
 
-	PlaySFX(MovementSound.Get());
+	PlayFootstep(GroundHit, Volume);
+	PlaySFX(MovementSound.Get(), Volume);
 
 	const ATPSCharacterBase* Character = GetOwnerCharacter();
 	const ATPSWeapon*		 Weapon    = Character ? Character->GetWeapon() : nullptr;
 
-	if (Weapon && Weapon->GetFXComponent()) Weapon->GetFXComponent()->PlaySway(Weapon->GetActorLocation());
+	if (Weapon && Weapon->GetFXComponent()) Weapon->GetFXComponent()->PlaySway(Weapon->GetActorLocation(), Volume);
 
 	// 걸음 알림 (캐릭터의 달리기 숨소리 등)
 	OnStep.Broadcast();
@@ -148,40 +208,20 @@ void UTPSCharacterFXComponent::PlayStep(const FVector& FootLocation) const
 
 /**
  * 발소리
- *	- 발 뼈 20cm 위에서 발 뼈 아래 FootTraceDistance까지 선을 쏴 바닥을 찾음 (캐릭터 자신은 무시)
- *	  피탄과 같은 채널(TPS_TRACE_WEAPON)·단순 충돌 판정 -> 피탄과 같은 면이 같은 면 종류로 판정됨
  *	- 면 종류 = 바닥의 피지컬 머티리얼 Surface Type (없으면 기본 = 콘크리트·돌)
- *	  표에 있는 면은 그 칸 그대로 (빈 칸 = 소리 없음), 표에 없는 면·바닥을 못 찾으면 FootstepSound
+ *	  표에 있는 면은 그 칸 그대로 (빈 칸 = 소리 없음), 표에 없는 면은 FootstepSound
  *	- 공용 재생 함수: 내 캐릭터면 2D, 아니면 바닥 위치에서 3D (다른 사람에게도 들리는 소리)
  */
-void UTPSCharacterFXComponent::PlayFootstep(const FVector& FootLocation) const
+void UTPSCharacterFXComponent::PlayFootstep(const FHitResult& GroundHit, float VolumeMultiplier) const
 {
-	const AActor* Owner = GetOwner();
-
-	if (!Owner) return;
-
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(TPSFootstepTrace), false, Owner);
-
-	Params.bReturnPhysicalMaterial = true;	// 바닥의 피지컬 머티리얼 (면 종류)
-
-	const FVector Start = FootLocation + FVector(0.f, 0.f, 20.f);
-	const FVector End   = FootLocation - FVector(0.f, 0.f, FootTraceDistance);
-
-	FHitResult Hit;
-
-	const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, TPS_TRACE_WEAPON, Params);
+	const UPhysicalMaterial* PhysMaterial = GroundHit.PhysMaterial.Get();
+	const EPhysicalSurface	 Surface	  = PhysMaterial ? PhysMaterial->SurfaceType.GetValue() : SurfaceType_Default;
 
 	USoundBase* Sound = FootstepSound.Get();
 
-	if (bHit)
-	{
-		const UPhysicalMaterial* PhysMaterial = Hit.PhysMaterial.Get();
-		const EPhysicalSurface	 Surface	  = PhysMaterial ? PhysMaterial->SurfaceType.GetValue() : SurfaceType_Default;
+	if (const TObjectPtr<USoundBase>* SurfaceSound = SurfaceFootstepSounds.Find(Surface)) Sound = SurfaceSound->Get();
 
-		if (const TObjectPtr<USoundBase>* SurfaceSound = SurfaceFootstepSounds.Find(Surface)) Sound = SurfaceSound->Get();
-	}
-
-	UTPSAudioLibrary::PlaySound(this, Sound, bHit ? FVector(Hit.ImpactPoint) : FootLocation, Owner);
+	UTPSAudioLibrary::PlaySound(this, Sound, GroundHit.ImpactPoint, GetOwner(), true, -1.f, VolumeMultiplier);
 }
 
 
@@ -200,11 +240,11 @@ void UTPSCharacterFXComponent::PlayMovement() const
 //======================================================================
 
 // 효과음 재생: 소리를 낸 액터 = 캐릭터 (내 캐릭터면 2D, 아니면 재생 안 함)
-void UTPSCharacterFXComponent::PlaySFX(USoundBase* Sound) const
+void UTPSCharacterFXComponent::PlaySFX(USoundBase* Sound, float VolumeMultiplier) const
 {
 	const AActor* Owner = GetOwner();
 
 	if (!Sound || !Owner) return;
 
-	UTPSAudioLibrary::PlaySound(this, Sound, Owner->GetActorLocation(), Owner, false);
+	UTPSAudioLibrary::PlaySound(this, Sound, Owner->GetActorLocation(), Owner, false, -1.f, VolumeMultiplier);
 }

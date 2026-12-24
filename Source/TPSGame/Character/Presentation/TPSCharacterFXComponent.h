@@ -7,8 +7,9 @@
 #include "Chaos/ChaosEngineInterface.h"
 #include "TPSCharacterFXComponent.generated.h"
 
-class USoundBase;
-class USkeletalMeshComponent;
+class  USoundBase;
+class  USkeletalMeshComponent;
+struct FHitResult;
 
 // 걸음 알림 (발이 땅에 닿을 때마다, 모든 화면, 캐릭터가 달리기 숨소리 등에 씀)
 DECLARE_MULTICAST_DELEGATE(FTPSOnStep);
@@ -69,16 +70,41 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Step") bool bDebugStep = false;
 
+	// 걸음 크기 (발소리·옷·장비·무기 흔들림 공통 음량 배율, 모든 화면에서 같은 식으로 계산)
+	//	- StepSpeedRange -> StepVolumeRange	: 이동 속도(cm/s)에 따른 크기 (X = 느릴 때, Y = 빠를 때, 그 사이는 비율대로)
+	//	- CrouchStepVolume					: 앉아 있으면 추가로 곱함
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Step|Volume") FVector2D StepSpeedRange  = FVector2D(200.0, 800.0);
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Step|Volume") FVector2D StepVolumeRange = FVector2D(0.4, 1.0);
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Step|Volume", meta = (ClampMin = "0")) float CrouchStepVolume = 0.8f;
+
+	// 착지 크기 (땅에 닿은 뒤 LandStepTime초 안의 걸음, 이동 속도로 정한 크기와 비교해 큰 쪽)
+	//	- LandSpeedRange -> LandVolumeRange	: 떨어진 속도(cm/s)에 따른 크기 (X보다 느리면 착지로 보지 않음 = 계단·낮은 턱)
+	//	- 참고: 평지 점프 착지 약 686
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Step|Volume") FVector2D LandSpeedRange  = FVector2D(300.0, 900.0);
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Step|Volume") FVector2D LandVolumeRange = FVector2D(0.6, 1.2);
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Step|Volume", meta = (ClampMin = "0")) float LandStepTime = 0.3f;
+
 private:
 	//~ [동작]
-	// 걸음 한 번 (발소리 + 옷·장비 소리 + 무기 흔들림, FootLocation: 닿은 발 뼈의 월드 위치)
-	void PlayStep(const FVector& FootLocation) const;
+	// 발 아래 바닥 찾기 (걸음 판정과 발소리 재질이 함께 사용, 못 찾으면 false)
+	bool FindGround(const FVector& FootLocation, FHitResult& OutHit) const;
+
+	// 지금 걸음의 크기 (이동 속도·앉기·착지)
+	float GetStepVolume() const;
+
+	// 걸음 한 번 (발소리 + 옷·장비 소리 + 무기 흔들림, GroundHit: 발이 닿은 바닥)
+	void PlayStep(const FHitResult& GroundHit) const;
 
 	//~ [상태]
 	TWeakObjectPtr<USkeletalMeshComponent> StepMesh;	// 발 높이를 읽는 메시
 
 	float FootRestHeight[2] = { 0.f, 0.f };		// 기본 자세의 발 높이 (왼발·오른발, 메시 기준 cm)
 	bool  bFootPlanted[2]   = { true, true };	// 발이 땅에 닿아 있는지 (왼발·오른발)
+	bool  bWasOnGround		= true;				// 이전 프레임에 땅 위였는지 (착지 순간 감지)
+	float LastFallSpeed		= 0.f;				// 마지막으로 공중에 있을 때 떨어지던 속도
+	float LandedTime		= -1000.f;			// 땅에 닿은 시각
 
 
 	//~=====================================================================
@@ -102,7 +128,7 @@ protected:
 private:
 	//~ [동작]
 	// 발소리 (바닥 면 종류로 고름, 남에게도 3D)
-	void PlayFootstep(const FVector& FootLocation) const;
+	void PlayFootstep(const FHitResult& GroundHit, float VolumeMultiplier) const;
 
 
 	//~=====================================================================
@@ -127,6 +153,6 @@ protected:
 
 private:
 	//~ [동작]
-	// 효과음 재생 (내 화면 전용 2D)
-	void PlaySFX(USoundBase* Sound) const;
+	// 효과음 재생 (내 화면 전용 2D, VolumeMultiplier: 음량 배율)
+	void PlaySFX(USoundBase* Sound, float VolumeMultiplier = 1.f) const;
 };

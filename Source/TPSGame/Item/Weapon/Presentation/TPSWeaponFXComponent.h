@@ -52,8 +52,8 @@ public:
 	// 조정간 소리 (사격 모드끼리 바뀔 때, 사격 컴포넌트의 OnRep_FireMode가 호출, 쏜 사람 화면 전용, Location: 무기 위치)
 	void PlayFireModeSwitch(const FVector& Location) const;
 
-	// 무기 흔들림 소리 (캐릭터가 몸이 크게 움직일 때·매 걸음 호출, 쏜 사람 화면 전용, Location: 무기 위치)
-	void PlaySway(const FVector& Location) const;
+	// 무기 흔들림 소리 (캐릭터가 몸이 크게 움직일 때·매 걸음 호출, 쏜 사람 화면 전용, Location: 무기 위치, VolumeMultiplier: 음량 배율)
+	void PlaySway(const FVector& Location, float VolumeMultiplier = 1.f) const;
 
 	// 재장전 소리 (재장전 컴포넌트가 재장전 이벤트를 지날 때 호출, 모든 화면, 키워드에 소리가 없으면 아무것도 하지 않음)
 	void PlayReloadSound(ETPSReloadEvent Event) const;

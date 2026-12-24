@@ -164,9 +164,9 @@ void UTPSWeaponFXComponent::PlayFireModeSwitch(const FVector& Location) const
  *	- 작은 소리라 내 화면 전용 (공용 재생 함수의 내 화면 전용)
  *	- 겹침: 사운드 큐의 Concurrency (무기별 하나, 새 소리가 오래된 소리를 짧게 줄이며 교체)
  */
-void UTPSWeaponFXComponent::PlaySway(const FVector& Location) const
+void UTPSWeaponFXComponent::PlaySway(const FVector& Location, float VolumeMultiplier) const
 {
-	UTPSAudioLibrary::PlaySound(this, SwaySound.Get(), Location, GetOwner(), false);
+	UTPSAudioLibrary::PlaySound(this, SwaySound.Get(), Location, GetOwner(), false, -1.f, VolumeMultiplier);
 }
 
 /**

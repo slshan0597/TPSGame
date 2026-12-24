@@ -19,7 +19,7 @@
  *	  'bOverridePriority': 사운드 에셋의 Priority 대신 컴포넌트의 Priority 사용
  *	  이 경로는 주인이 없음 -> 쓰는 곳은 보이스뿐이고, 한 화면의 보이스는 내 캐릭터 것뿐이라 Concurrency 결과는 같음
  */
-void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source, bool bAudibleToOthers, float PriorityOverride)
+void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source, bool bAudibleToOthers, float PriorityOverride, float VolumeMultiplier)
 {
 	if (!Sound) return;
 
@@ -27,12 +27,12 @@ void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* 
 	{
 		if (PriorityOverride < 0.f)
 		{
-			UGameplayStatics::PlaySound2D(WorldContextObject, Sound, 1.f, 1.f, 0.f, nullptr, Source, false);
+			UGameplayStatics::PlaySound2D(WorldContextObject, Sound, VolumeMultiplier, 1.f, 0.f, nullptr, Source, false);
 
 			return;
 		}
 
-		if (UAudioComponent* AudioComponent = UGameplayStatics::CreateSound2D(WorldContextObject, Sound, 1.f, 1.f, 0.f, nullptr, false, true))
+		if (UAudioComponent* AudioComponent = UGameplayStatics::CreateSound2D(WorldContextObject, Sound, VolumeMultiplier, 1.f, 0.f, nullptr, false, true))
 		{
 			AudioComponent->bIsUISound		  = false;
 			AudioComponent->bOverridePriority = true;
@@ -44,7 +44,7 @@ void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* 
 		return;
 	}
 
-	if (bAudibleToOthers) UGameplayStatics::PlaySoundAtLocation(WorldContextObject, Sound, Location, FRotator::ZeroRotator, 1.f, 1.f, 0.f, nullptr, nullptr, Source);
+	if (bAudibleToOthers) UGameplayStatics::PlaySoundAtLocation(WorldContextObject, Sound, Location, FRotator::ZeroRotator, VolumeMultiplier, 1.f, 0.f, nullptr, nullptr, Source);
 }
 
 /**
