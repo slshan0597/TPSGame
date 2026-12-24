@@ -325,8 +325,15 @@ void UTPSWeaponFireComponent::UpdateTrigger()
 
 	if (!OwnerCharacter || !OwnerCharacter->IsWeaponReady()) return;
 
-	// 총구가 장애물에 너무 가까우면 쏘지 않고 대기 (보장한 발 유지 -> 벗어나면 바로 발사)
-	if (!PerformLocalFire()) return;
+	// 총구가 장애물에 너무 가까우면 쏘지 않음
+	//	- 방아쇠를 누르고 있으면 대기 (벗어나면 바로 발사)
+	//	- 놓았으면 보장한 발을 취소 (한참 뒤 벗어났을 때 저절로 나가지 않게)
+	if (!PerformLocalFire())
+	{
+		if (!bTriggerHeld) OwedShots = 0;
+
+		return;
+	}
 
 	const bool bOnSchedule = Now - NextShotTime < GetWorld()->GetDeltaSeconds();	// 예정 시각보다 늦은 정도가 한 프레임 미만
 
