@@ -74,12 +74,24 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsCrouched = false;	// 앉아 있는지 (서기·앉기 하체를 섞는 기준)
 
+	// 몸의 관성 (속도가 바뀐 쪽으로 온몸이 기욺, 메시 공간, 발 IK 앞에서 골반에 더함)
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") FRotator BodyLean		= FRotator::ZeroRotator;	// 골반 회전
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") FVector	 BodyLeanOffset = FVector::ZeroVector;		// 골반 이동 (발을 축으로 기울도록)
+
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold = 0.01f;	// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float BodyLeanAngle		= 1.f;		// 몸이 기우는 세기 (속도 차이 100cm/s마다 각도, 0 = 끔)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float BodyLeanSpeed		= 6.f;		// 기울기가 돌아오는 빠르기 (작을수록 오래 남음)
 
 private:
+	//~ [상태]
+	FVector LeanVelocity = FVector::ZeroVector;	// 실제 속도를 천천히 따라가는 속도 (실제 속도와의 차이 = 기울기)
+
 	//~ [동작]
 	void UpdateMovement();
+
+	// 몸의 관성 기울기 갱신
+	void UpdateBodyLean(float DeltaSeconds);
 
 
 	//~=====================================================================

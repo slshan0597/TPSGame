@@ -36,6 +36,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	UpdateAnimSet();
 	UpdateMovement();
+	UpdateBodyLean(DeltaSeconds);
 	UpdateJump();
 	UpdateRootYawOffset(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
@@ -103,7 +104,28 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero();
 	bIsFalling	= MovementComponent->IsFalling();
 	bIsCrouched = Character->IsCrouched();
-	Direction	= UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
+	Direction   = UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
+}
+
+/**
+ * 몸의 관성 기울기 (출발하면 앞으로, 멈추면 뒤로, 이동 중 돌면 도는 쪽으로)
+ *	- 실제 속도와 천천히 따라가는 속도의 차이만큼 기욺 -> 속도가 일정해지면 저절로 0
+ *	- 'FindBetweenNormals'	: 위쪽 방향을 기울어진 방향으로 돌리는 회전
+ *	- 골반을 회전시키면서 "골반 높이 * 기울기"만큼 옮김 -> 발을 축으로 온몸이 기욺 (발은 뒤의 발 IK가 제자리에 둠)
+ */
+void UTPSCharacterAnimInstance::UpdateBodyLean(float DeltaSeconds)
+{
+	const USkeletalMeshComponent* MeshComp			 = GetSkelMeshComponent();
+	const FVector				  HorizontalVelocity = FVector(Velocity.X, Velocity.Y, 0.f);
+
+	LeanVelocity = FMath::VInterpTo(LeanVelocity, HorizontalVelocity, DeltaSeconds, BodyLeanSpeed);
+
+	// 기울기 (메시 공간 방향, 크기 = 라디안)
+	const float	  RadiansPerSpeed = FMath::DegreesToRadians(BodyLeanAngle) / 100.f;
+	const FVector Slope			  = MeshComp->GetComponentTransform().InverseTransformVectorNoScale(HorizontalVelocity - LeanVelocity) * RadiansPerSpeed;
+
+	BodyLean	   = FQuat::FindBetweenNormals(FVector::UpVector, (FVector::UpVector + Slope).GetSafeNormal()).Rotator();
+	BodyLeanOffset = Slope * MeshComp->GetSocketTransform(TEXT("pelvis"), RTS_Component).GetLocation().Z;
 }
 
 
