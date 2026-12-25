@@ -95,7 +95,7 @@ protected:
 
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float GroundTraceDistance	  = 1000.f;	// 땅까지 거리를 재는 최대 거리 (못 찾으면 이 값)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float LandRecoveryMaxFallSpeed = 1500.f;	// 이 속도 이상으로 떨어지면 착지 충격 100% (평지 점프 약 848)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float LandRecoveryMaxFallSpeed = 1200.f;	// 이 속도 이상으로 떨어지면 착지 충격 100% (평지 점프 약 686)
 
 private:
 	//~ [동작]

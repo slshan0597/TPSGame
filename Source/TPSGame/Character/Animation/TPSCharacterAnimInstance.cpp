@@ -124,8 +124,8 @@ void UTPSCharacterAnimInstance::UpdateJump()
 
 	if (!bIsFalling) return;
 
-	// 올라가는 중이면 0 (턱 위로 올라서며 착지하면 충격 없음)
-	LandRecoveryAlpha = FMath::Clamp(-Velocity.Z / LandRecoveryMaxFallSpeed, 0.f, 1.f);
+	// 내려가는 중에만 갱신 (올라가는 동안은 앞 착지의 값 유지 -> 착지하자마자 다시 뛸 때 몸이 튀지 않음)
+	if (Velocity.Z < 0.f) LandRecoveryAlpha = FMath::Clamp(-Velocity.Z / LandRecoveryMaxFallSpeed, 0.f, 1.f);
 
 	const float GravityZ = MovementComponent->GetGravityZ();	// 중력 배율 포함, 음수
 
