@@ -3,6 +3,7 @@
 
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Character/TPSCharacterAimSyncComponent.h"
+#include "Character/Movement/TPSCharacterMovementComponent.h"
 #include "Character/Movement/TPSCharacterMoveStateComponent.h"
 #include "Character/Presentation/TPSCharacterFXComponent.h"
 #include "Character/Presentation/TPSCharacterVoiceComponent.h"
@@ -25,7 +26,9 @@
 #include "InputActionValue.h"
 #include "Net/UnrealNetwork.h"
 
-ATPSPlayerCharacter::ATPSPlayerCharacter()
+// 엔진 이동 컴포넌트를 슬라이딩이 있는 것으로 바꿈
+ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer.SetDefaultSubobjectClass<UTPSCharacterMovementComponent>(ACharacter::CharacterMovementComponentName))
 {
 	PrimaryActorTick.bCanEverTick = true;
 
@@ -106,6 +109,14 @@ ATPSPlayerCharacter::ATPSPlayerCharacter()
 	SprintRules.bCanFire = false;
 
 	MoveStateRules.Add(ETPSMoveState::Sprinting, SprintRules);
+
+	// 슬라이딩 규칙: 사격만 가능 (조준·재장전은 불가, 11-4에서 다시 검토)
+	FTPSActionRules SlideRules;
+
+	SlideRules.bCanADS		   = false;
+	SlideRules.bCanStartAction = false;
+
+	MoveStateRules.Add(ETPSMoveState::Sliding, SlideRules);
 }
 
 void ATPSPlayerCharacter::BeginPlay()
@@ -256,6 +267,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 
 	// 조준 카메라 (줌)
 	UpdateADSCamera(DeltaSeconds);
+
+	// 슬라이딩 중 카메라 좌우 각도 제한
+	UpdateSlideViewLimit();
 }
 
 /**
@@ -312,14 +326,15 @@ void ATPSPlayerCharacter::Look(const FInputActionValue& Value)
 // 이동 상태 (달리기·앉기·점프 판단은 이동 상태 컴포넌트)
 //======================================================================
 
-// 이동 상태 (우선순위: 공통 상태(공중) > 달리기 > 기본)
+// 이동 상태 (우선순위: 공통 상태(공중) > 슬라이딩 > 달리기 > 기본)
 //	- 새 상태가 생기면 우선순위에 맞는 위치에 판정 한 줄을 추가
 ETPSMoveState ATPSPlayerCharacter::GetMoveState() const
 {
 	const ETPSMoveState BaseState = Super::GetMoveState();
 
-	if (BaseState != ETPSMoveState::Default)  return BaseState;
-	if (MoveStateComponent->IsSprintActive()) return ETPSMoveState::Sprinting;
+	if (BaseState != ETPSMoveState::Default)								 return BaseState;
+	if (GetCharacterMovement<UTPSCharacterMovementComponent>()->IsSliding()) return ETPSMoveState::Sliding;
+	if (MoveStateComponent->IsSprintActive())								 return ETPSMoveState::Sprinting;
 
 	return ETPSMoveState::Default;
 }
@@ -541,6 +556,26 @@ void ATPSPlayerCharacter::UpdateADSCamera(float DeltaSeconds)
 
 	// 시야각 보간
 	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaSeconds, ADSInterpSpeed));
+}
+
+/**
+ * 슬라이딩 중 카메라 좌우 각도 제한 (본인 화면, Tick)
+ *	- 미끄러지는 방향 기준 좌우 SlideMaxViewYaw까지 (상체가 돌아갈 수 있는 범위)
+ *	- 엔진의 카메라 관리자가 마우스 회전을 이 범위 안으로 자름, 슬라이딩이 아니면 엔진 기본값(제한 없음)으로 되돌림
+ */
+void ATPSPlayerCharacter::UpdateSlideViewLimit()
+{
+	const APlayerController* PC			   = Cast<APlayerController>(GetController());
+	APlayerCameraManager*	 CameraManager = PC ? PC->PlayerCameraManager.Get() : nullptr;
+
+	if (!CameraManager) return;
+
+	const UTPSCharacterMovementComponent* MoveComp = GetCharacterMovement<UTPSCharacterMovementComponent>();
+	const APlayerCameraManager*			  Defaults = GetDefault<APlayerCameraManager>(CameraManager->GetClass());
+	const bool							  bSliding = MoveComp->IsSliding();
+
+	CameraManager->ViewYawMin = bSliding ? MoveComp->GetSlideYaw() - SlideMaxViewYaw : Defaults->ViewYawMin;
+	CameraManager->ViewYawMax = bSliding ? MoveComp->GetSlideYaw() + SlideMaxViewYaw : Defaults->ViewYawMax;
 }
 
 

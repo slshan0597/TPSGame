@@ -73,6 +73,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove = false;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsCrouched = false;	// 앉아 있는지 (서기·앉기 하체를 섞는 기준)
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsSliding  = false;	// 슬라이딩 중인지 (켜져 있으면 bShouldMove는 꺼짐)
 
 	// 몸의 관성 (속도가 바뀐 쪽으로 온몸이 기욺, 메시 공간, 발 IK 앞에서 골반에 더함)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") FRotator BodyLean		= FRotator::ZeroRotator;	// 골반 회전
@@ -154,6 +155,7 @@ private:
 	float LastActorYaw			   = 0.f;	// 이전 프레임의 캐릭터 방향 (이번 프레임에 돈 각도 계산용)
 	float PreviousRemainingTurnYaw = 0.f;	// 이전 프레임의 남은 회전량 (회전 애니메이션이 이번 프레임에 돈 각도 계산용, 회전 중이 아니면 0)
 	float CurrentTurnYawWeight	   = 0.f;	// 이번 프레임 회전 애니메이션 가중치 (0이면 회전 구간이 아님 -> 제자리 회전 시작·재시작 가능)
+	float SlideYaw				   = 0.f;	// 슬라이딩을 시작한 순간의 이동 방향 (월드 Yaw, 끝날 때까지 하체가 향할 방향)
 
 
 	//~=====================================================================

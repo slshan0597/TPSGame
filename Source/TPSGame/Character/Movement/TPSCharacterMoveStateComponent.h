@@ -116,12 +116,46 @@ protected:
 
 private:
 	//~ [동작]
-	// 앉기 의사와 현재 상태(공중, 달리기)로 실제 앉기 요청을 정함
+	// 앉기 의사를 바꿈 (토글: 반대로, 홀드: 켬)
+	void ApplyCrouchInput();
+
+	// 앉기 의사와 현재 상태(공중, 슬라이딩, 달리기)로 실제 앉기 요청을 정함
 	void RefreshCrouch();
 
 	//~ [상태]
 	// 앉기 의사 (토글: 누를 때마다 바뀌고 점프·달리기가 끝냄 / 홀드: 앉기 키를 누르고 있는 동안 켜짐, 본인 컴퓨터 전용)
 	bool bCrouchWanted = false;
+
+
+	//~=====================================================================
+	//~ 슬라이딩 조건 (달리는 중 앉기 키 -> 이동 컴포넌트에 요청, 실제 이동은 이동 컴포넌트)
+	//~=====================================================================
+
+protected:
+	//~ [설정]
+	// 앉기 키 방식 (끔: 달리는 중 한 번 누르면 바로 슬라이딩, 켬: 두 번 누르면 슬라이딩·한 번이면 앉기, 추후 게임 옵션에서 플레이어가 고른 값으로)
+	UPROPERTY(EditDefaultsOnly, Category = "Input") bool bDoubleTapSlide = false;
+
+	// 두 번 누르기 방식에서 두 번째 입력을 기다리는 시간 (초, 지나면 앉음)
+	UPROPERTY(EditDefaultsOnly, Category = "Input", meta = (ClampMin = "0.05")) float SlideDoubleTapTime = 0.25f;
+
+	// 슬라이딩에 필요한 달린 시간 (초)과 속도 (달리기 속도 SprintSpeed의 비율, 0.875 = 800이면 700)
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0"))				    float SlideMinSprintTime = 0.5f;
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0", ClampMax = "1")) float SlideMinSpeedRatio = 0.875f;
+
+private:
+	//~ [동작]
+	// 달린 시간을 재고, 두 번째 입력을 기다리는 시간이 끝나면 앉음
+	void RefreshSlideInput(float DeltaSeconds);
+
+	//~ [조회]
+	// 지금 앉기 키를 누르면 슬라이딩할 수 있는지 (달리는 중 + 달린 시간 + 속도)
+	bool CanStartSlide() const;
+
+	//~ [상태] 본인 컴퓨터 전용
+	float SprintActiveTime = 0.f;	// 달리기가 이어진 시간 (점프해도 이어짐)
+	float SlideTapTimeLeft = 0.f;	// 두 번째 입력을 기다리는 남은 시간 (0 = 기다리지 않음)
+	bool  bCrouchHeld	   = false;	// 앉기 키 누름 상태 (홀드 방식에서 기다린 뒤 아직 누르고 있을 때만 앉기 위해)
 
 
 	//~=====================================================================

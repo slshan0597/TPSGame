@@ -31,7 +31,7 @@ class TPSGAME_API ATPSPlayerCharacter : public ATPSCharacterBase
 	//~=====================================================================
 
 public:
-	ATPSPlayerCharacter();
+	ATPSPlayerCharacter(const FObjectInitializer& ObjectInitializer);
 
 	virtual void BeginPlay()															 override;
 	virtual void PawnClientRestart()													 override;
@@ -69,7 +69,7 @@ private:
 
 public:
 	//~ [조회]
-	// 플레이어 전용 상태(달리기)를 덧붙임
+	// 플레이어 전용 상태(슬라이딩, 달리기)를 덧붙임
 	virtual ETPSMoveState GetMoveState() const override;
 
 	// 이동 상태 (HUD가 달리기·일어서기 불가 표시에 사용)
@@ -180,6 +180,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSFOV			= 65.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSInterpSpeed	= 12.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax	= 80.f;		// 카메라(위)의 최대 각도
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float SlideMaxViewYaw	= 90.f;		// 슬라이딩 중 카메라 좌우 최대 각도 (미끄러지는 방향 기준)
 
 	// 앉기 카메라 (서 있을 때 높이에서 CrouchCameraDrop만큼 부드럽게 내려감, 캡슐이 줄어드는 양과 무관한 최종 높이 차이)
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0")) float CrouchCameraDrop		= 40.f;
@@ -192,6 +193,9 @@ private:
 
 	// 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick: 조준하면 스프링암 길이와 시야각을 줄임)
 	void UpdateADSCamera(float DeltaSeconds);
+
+	// 슬라이딩 중 카메라 좌우 각도 제한 (본인 화면, Tick)
+	void UpdateSlideViewLimit();
 
 	//~ [상태]
 	// 지금 카메라가 내려간 양 (0 = 서 있을 때 높이 ~ CrouchCameraDrop, 서버도 같은 값으로 계산 -> 사격 검증의 조준 시점이 맞음)

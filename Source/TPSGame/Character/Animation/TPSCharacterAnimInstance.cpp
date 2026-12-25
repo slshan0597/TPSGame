@@ -99,9 +99,16 @@ void UTPSCharacterAnimInstance::UpdateAnimSet()
  */
 void UTPSCharacterAnimInstance::UpdateMovement()
 {
+	const bool bWasSliding = bIsSliding;
+
 	Velocity	= MovementComponent->Velocity;
 	GroundSpeed = Velocity.Size2D();
-	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero();
+	bIsSliding  = Character->GetMoveState() == ETPSMoveState::Sliding;
+	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero() && !bIsSliding;
+
+	// 슬라이딩을 시작한 순간의 이동 방향을 기억 (모든 화면이 속도에서 읽으므로 따로 복제하지 않음)
+	if (bIsSliding && !bWasSliding) SlideYaw = static_cast<float>(Velocity.Rotation().Yaw);
+
 	bIsFalling	= MovementComponent->IsFalling();
 	bIsCrouched = Character->IsCrouched();
 	Direction   = UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
@@ -188,18 +195,21 @@ void UTPSCharacterAnimInstance::UpdateJump()
  *	- 캐릭터(캡슐)는 카메라 방향으로 즉시 회전 -> 루트는 항상 캐릭터가 돈 만큼 반대로 돌려 둠 (하체가 즉시 돌지 않음)
  *	- 서 있음			: 그대로 유지 (발 고정), 뒤처짐이 크면 제자리 회전 애니메이션이 줄여 줌 (ProcessTurnYawCurve)
  *	- 이동/공중			: 0으로 부드럽게 줄임 -> 하체가 빠르게 출발해 가까워질수록 느려지며 캐릭터 방향에 도착
+ *	- 슬라이딩			: 미끄러지는 방향으로 부드럽게 돌린 뒤 고정 -> 카메라를 돌리면 상체만 따라감
+ *						  끝나면 그 각도에서 위의 규칙으로 이어짐 (캐릭터를 돌리지 않으므로 끝나는 순간 튀지 않음)
  *	- 'NormalizeAxis'	: -180 ~ 180으로 정리 (179 -> -179로 넘어갈 때 358도로 계산되지 않게)
  */
 void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
 {
-	const float ActorYaw = Character->GetActorRotation().Yaw;
-	const float YawDelta = FRotator::NormalizeAxis(ActorYaw - LastActorYaw);
+	const float ActorYaw	 = Character->GetActorRotation().Yaw;
+	const float YawDelta	 = FRotator::NormalizeAxis(ActorYaw - LastActorYaw);
+	const float TargetOffset = bIsSliding ? FRotator::NormalizeAxis(SlideYaw - ActorYaw) : 0.f;	// 하체가 향할 각도 (캐릭터 방향 기준)
 
 	LastActorYaw  = ActorYaw;
 	RootYawOffset = FRotator::NormalizeAxis(RootYawOffset - YawDelta);
 
-	if (!bShouldMove && !bIsFalling) ProcessTurnYawCurve();
-	else							 RootYawOffset = FMath::FInterpTo(RootYawOffset, 0.f, DeltaSeconds, RootYawOffsetBlendOutSpeed);
+	if (!bShouldMove && !bIsFalling && !bIsSliding) ProcessTurnYawCurve();
+	else											RootYawOffset = FMath::FInterpTo(RootYawOffset, TargetOffset, DeltaSeconds, RootYawOffsetBlendOutSpeed);
 
 	RootYawOffset = FMath::Clamp(RootYawOffset, -RootYawOffsetLimit, RootYawOffsetLimit);
 }

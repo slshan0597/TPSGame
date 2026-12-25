@@ -28,7 +28,8 @@ enum class ETPSMoveState : uint8
 {
 	Default,
 	Sprinting,
-	InAir
+	InAir,
+	Sliding
 };
 
 /**

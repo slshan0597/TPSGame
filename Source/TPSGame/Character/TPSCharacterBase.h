@@ -35,7 +35,8 @@ class TPSGAME_API ATPSCharacterBase : public ACharacter
 	//~=====================================================================
 
 public:
-	ATPSCharacterBase();
+	// ObjectInitializer: 자식 캐릭터가 엔진 이동 컴포넌트를 다른 클래스로 바꿀 때 씀 (플레이어: 슬라이딩이 있는 이동 컴포넌트)
+	ATPSCharacterBase(const FObjectInitializer& ObjectInitializer = FObjectInitializer::Get());
 
 protected:
 	virtual void BeginPlay() override;

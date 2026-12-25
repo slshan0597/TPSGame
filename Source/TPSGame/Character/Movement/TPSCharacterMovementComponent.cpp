@@ -1,0 +1,252 @@
+// Fill out your copyright notice in the Description page of Project Settings.
+
+
+#include "Character/Movement/TPSCharacterMovementComponent.h"
+#include "GameFramework/Character.h"
+#include "Net/UnrealNetwork.h"
+
+//======================================================================
+// 이동 예측용 저장 (이동 하나마다 슬라이딩 의사·남은 시간·시작 속도를 함께 기억)
+//======================================================================
+
+/**
+ * 저장된 이동 하나
+ *	- SetMoveFor		: 이동하기 전의 상태를 저장
+ *	- PrepMoveFor		: 서버와 달라 다시 계산할 때, 그 이동 직전의 상태로 되돌림
+ *	- GetCompressedFlags: 슬라이딩 의사를 엔진이 비워 둔 칸(FLAG_Custom_0)에 실어 서버로 보냄
+ *	- CanCombineWith	: 슬라이딩 중에는 이동을 합치지 않음 (합치면 남은 시간을 두 번 줄이게 됨)
+ */
+class FSavedMove_TPSCharacter : public FSavedMove_Character
+{
+	using Super = FSavedMove_Character;
+
+public:
+	virtual void Clear() override
+	{
+		Super::Clear();
+
+		bWantsToSlide	   = false;
+		SlideTimeRemaining = 0.f;
+		SlideStartVelocity = FVector::ForwardVector;
+	}
+
+	virtual void SetMoveFor(ACharacter* C, float InDeltaTime, FVector const& NewAccel, FNetworkPredictionData_Client_Character& ClientData) override
+	{
+		Super::SetMoveFor(C, InDeltaTime, NewAccel, ClientData);
+
+		const UTPSCharacterMovementComponent* MoveComp = C->GetCharacterMovement<UTPSCharacterMovementComponent>();
+
+		bWantsToSlide	   = MoveComp->bWantsToSlide;
+		SlideTimeRemaining = MoveComp->SlideTimeRemaining;
+		SlideStartVelocity = MoveComp->SlideStartVelocity;
+	}
+
+	virtual void PrepMoveFor(ACharacter* C) override
+	{
+		Super::PrepMoveFor(C);
+
+		UTPSCharacterMovementComponent* MoveComp = C->GetCharacterMovement<UTPSCharacterMovementComponent>();
+
+		MoveComp->SlideTimeRemaining = SlideTimeRemaining;
+		MoveComp->SlideStartVelocity = SlideStartVelocity;
+	}
+
+	virtual uint8 GetCompressedFlags() const override
+	{
+		uint8 Flags = Super::GetCompressedFlags();
+
+		if (bWantsToSlide) Flags |= FLAG_Custom_0;
+
+		return Flags;
+	}
+
+	virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const override
+	{
+		return !bWantsToSlide && Super::CanCombineWith(NewMove, InCharacter, MaxDelta);
+	}
+
+private:
+	bool	bWantsToSlide	   = false;
+	float	SlideTimeRemaining = 0.f;
+	FVector SlideStartVelocity = FVector::ForwardVector;
+};
+
+/**
+ * 저장된 이동 목록 (새 이동을 위의 종류로 만듦)
+ */
+class FNetworkPredictionData_Client_TPSCharacter : public FNetworkPredictionData_Client_Character
+{
+public:
+	explicit FNetworkPredictionData_Client_TPSCharacter(const UCharacterMovementComponent& ClientMovement)
+		: FNetworkPredictionData_Client_Character(ClientMovement)
+	{
+	}
+
+	virtual FSavedMovePtr AllocateNewMove() override { return FSavedMovePtr(new FSavedMove_TPSCharacter()); }
+};
+
+
+//======================================================================
+// 생성과 엔진 이벤트 (엔진이 부르는 순서)
+//======================================================================
+
+UTPSCharacterMovementComponent::UTPSCharacterMovementComponent()
+{
+	// 슬라이딩 여부를 다른 화면에 복제
+	SetIsReplicatedByDefault(true);
+}
+
+void UTPSCharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+
+	DOREPLIFETIME_CONDITION(UTPSCharacterMovementComponent, bReplicatedSliding, COND_SimulatedOnly);	// 본인은 직접 계산하므로 다른 화면에만
+}
+
+
+//======================================================================
+// 슬라이딩
+//======================================================================
+
+/**
+ * 슬라이딩 요청 (이동 상태 컴포넌트가 키 조건을 확인한 뒤 호출)
+ *	- 앉기도 함께 요청 -> 같은 이동에서 슬라이딩이 시작되고 캡슐이 낮아짐
+ */
+void UTPSCharacterMovementComponent::RequestSlide()
+{
+	bWantsToSlide  = true;
+	bWantsToCrouch = true;
+}
+
+/**
+ * 이동 직전 (본인·서버가 같은 이동에서 실행)
+ *	- 의사가 켜져 있으면 시작 검사 후 시작, 시작할 수 없으면 의사를 끔 (앉기 요청은 남아 그냥 앉음)
+ *	- 의사가 꺼졌으면 끝 (본인이 먼저 끝냈으면 서버도 따라 끝냄)
+ */
+void UTPSCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float DeltaSeconds)
+{
+	const bool bSlidingNow = SlideTimeRemaining > 0.f;
+
+	if		(bSlidingNow && !bWantsToSlide)						EndSlide();
+	else if (!bSlidingNow && bWantsToSlide && CanStartSlide())	StartSlide();
+	else if (!bSlidingNow)										bWantsToSlide = false;
+
+	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+}
+
+/**
+ * 시작 검사
+ *	- 달린 시간·최소 속도는 키를 누른 쪽(이동 상태 컴포넌트)이 이미 확인함
+ *	- 여기서는 서버도 함께 보는 최소한의 조건만: 땅 위 + 앉아 걷기보다 빠름
+ *	  -> 지연으로 서버의 속도가 조금 달라도 거부되지 않음, 지금 속도에서 줄어들기만 하므로 느릴 때 시작해도 얻는 이득이 없음
+ */
+bool UTPSCharacterMovementComponent::CanStartSlide() const
+{
+	return IsMovingOnGround() && Velocity.Size2D() > MaxWalkSpeedCrouched;
+}
+
+/**
+ * 시작: 지금 속도(방향과 빠르기)를 기억
+ *	- 캐릭터(캡슐)는 돌리지 않음, 하체를 미끄러지는 방향으로 돌리는 것은 애님 인스턴스 (UpdateRootYawOffset)
+ */
+void UTPSCharacterMovementComponent::StartSlide()
+{
+	SlideStartVelocity = Velocity;
+	SlideTimeRemaining = SlideDuration;
+
+	if (CharacterOwner->HasAuthority()) bReplicatedSliding = true;
+}
+
+void UTPSCharacterMovementComponent::EndSlide()
+{
+	SlideTimeRemaining = 0.f;
+	bWantsToSlide	   = false;
+
+	if (CharacterOwner->HasAuthority()) bReplicatedSliding = false;
+}
+
+float UTPSCharacterMovementComponent::GetSlideSpeedAt(float TimeRemaining) const
+{
+	return FMath::Lerp(SlideEndSpeed, static_cast<float>(SlideStartVelocity.Size2D()), TimeRemaining / SlideDuration);
+}
+
+/**
+ * 이번 이동의 속도 (땅에서 이동할 때마다 엔진이 호출)
+ *	- 슬라이딩: 남은 시간으로 속도를 정함, 방향키(Acceleration)·마찰·감속은 쓰지 않음
+ *	- 구간의 가운데 시점 속도를 씀 -> 프레임이 달라도 거리가 같음
+ *	- 마지막 구간은 슬라이딩이 끝난 뒤 남는 시간만큼 끝 속도로 채움
+ */
+void UTPSCharacterMovementComponent::CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration)
+{
+	if (SlideTimeRemaining <= 0.f || DeltaTime < MIN_TICK_TIME || !IsMovingOnGround())
+	{
+		Super::CalcVelocity(DeltaTime, Friction, bFluid, BrakingDeceleration);
+
+		return;
+	}
+
+	const float SlideTime	 = FMath::Min(DeltaTime, SlideTimeRemaining);
+	const float MiddleSpeed  = GetSlideSpeedAt(SlideTimeRemaining - SlideTime * 0.5f);
+	const float AverageSpeed = (MiddleSpeed * SlideTime + SlideEndSpeed * (DeltaTime - SlideTime)) / DeltaTime;
+
+	Velocity		   =  SlideStartVelocity.GetSafeNormal2D() * AverageSpeed;
+	SlideTimeRemaining -= SlideTime;
+
+	if (SlideTimeRemaining <= UE_KINDA_SMALL_NUMBER) EndSlide();
+}
+
+/**
+ * 이동 직후: 벽에 막혔는지
+ *	- 엔진은 이동이 끝나면 Velocity를 실제로 움직인 거리로 다시 계산함 -> 가야 할 속도의 절반보다 느리면 막힌 것
+ *	- 비스듬히 닿으면 벽을 따라 미끄러지므로 계속함
+ */
+void UTPSCharacterMovementComponent::UpdateCharacterStateAfterMovement(float DeltaSeconds)
+{
+	Super::UpdateCharacterStateAfterMovement(DeltaSeconds);
+
+	constexpr float BlockedSpeedRatio = 0.5f;
+
+	if (SlideTimeRemaining > 0.f && Velocity.Size2D() < GetSlideSpeedAt(SlideTimeRemaining) * BlockedSpeedRatio) EndSlide();
+}
+
+// 땅에서 벗어나면 끝 (낙하: 그 순간의 속도로 떨어지고, 앉은 자세는 이동 상태 컴포넌트의 앉기 의사대로 / 사망: 이동 꺼짐)
+void UTPSCharacterMovementComponent::OnMovementModeChanged(EMovementMode PreviousMovementMode, uint8 PreviousCustomMode)
+{
+	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
+
+	if (SlideTimeRemaining > 0.f && !IsMovingOnGround()) EndSlide();
+}
+
+
+//======================================================================
+// 이동 예측 (본인이 먼저 움직이고 서버가 확인, 다르면 지난 이동을 다시 계산)
+//======================================================================
+
+FNetworkPredictionData_Client* UTPSCharacterMovementComponent::GetPredictionData_Client() const
+{
+	if (!ClientPredictionData)
+	{
+		UTPSCharacterMovementComponent* MutableThis = const_cast<UTPSCharacterMovementComponent*>(this);
+
+		MutableThis->ClientPredictionData = new FNetworkPredictionData_Client_TPSCharacter(*this);
+	}
+
+	return ClientPredictionData;
+}
+
+void UTPSCharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
+{
+	Super::UpdateFromCompressedFlags(Flags);
+
+	bWantsToSlide = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
+}
+
+bool UTPSCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
+{
+	const bool bRealWantsToSlide = bWantsToSlide;
+	const bool bResult			 = Super::ClientUpdatePositionAfterServerUpdate();
+
+	bWantsToSlide = bRealWantsToSlide;
+
+	return bResult;
+}

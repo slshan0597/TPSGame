@@ -3,9 +3,9 @@
 
 #include "Character/Movement/TPSCharacterMoveStateComponent.h"
 #include "Character/TPSCharacterBase.h"
+#include "Character/Movement/TPSCharacterMovementComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
-#include "GameFramework/CharacterMovementComponent.h"
 #include "Net/UnrealNetwork.h"
 
 UTPSCharacterMoveStateComponent::UTPSCharacterMoveStateComponent()
@@ -31,11 +31,12 @@ void UTPSCharacterMoveStateComponent::GetLifetimeReplicatedProps(TArray<FLifetim
 
 /**
  * 달리기·앉기 의사를 현재 상태에 맞춤 (본인 화면, Tick)
- *	- 달리기를 먼저 확인 (토글 달리기가 끝났는지가 앉기 판단에 쓰임)
+ *	- 달리기를 먼저 확인 (토글 달리기가 끝났는지가 슬라이딩·앉기 판단에 쓰임)
  */
 void UTPSCharacterMoveStateComponent::RefreshMoveState(float DeltaSeconds)
 {
 	RefreshSprint(DeltaSeconds);
+	RefreshSlideInput(DeltaSeconds);
 	RefreshCrouch();
 }
 
@@ -154,11 +155,37 @@ bool UTPSCharacterMoveStateComponent::IsMovingForward() const
  * 앉기 입력 (앉기 의사만 바꾸고, 실제 앉기 요청은 RefreshCrouch가 정함)
  *	- 토글(bToggleCrouch 켬): 누를 때마다 반대로, 공중에서는 무시, 천장에 막혀 있으면 일어서지 않고 앉은 채 유지
  *	- 홀드(끔): 누르고 있는 동안 앉음, 천장 아래에서 떼면 표시하고 빠져나올 때 일어섬 (키를 놓은 상태이므로 계속 앉아 있지 않게)
+ *	- 슬라이딩 조건이 갖춰졌으면 슬라이딩을 요청하고 앉기 의사도 켬 (끝나면 앉아 있음)
+ *	  두 번 누르기 방식(bDoubleTapSlide): 첫 입력은 기다리기만 하고 계속 달림, 시간 안에 다시 누르면 슬라이딩 / 지나면 앉음 (RefreshSlideInput)
+ *	- 토글은 슬라이딩 중에 누른 키를 무시 (끝난 뒤 일어서지 않게)
  */
 void UTPSCharacterMoveStateComponent::OnCrouchPressed()
 {
-	if (bToggleCrouch && GetOwnerCharacter()->GetCharacterMovement()->IsFalling()) return;
+	bCrouchHeld = true;
 
+	UTPSCharacterMovementComponent* MoveComp = GetOwnerCharacter()->GetCharacterMovement<UTPSCharacterMovementComponent>();
+
+	if (bToggleCrouch && (MoveComp->IsFalling() || MoveComp->WantsToSlide())) return;
+
+	if (CanStartSlide())
+	{
+		if (bDoubleTapSlide && SlideTapTimeLeft <= 0.f)
+		{
+			SlideTapTimeLeft = SlideDoubleTapTime;
+
+			return;
+		}
+
+		MoveComp->RequestSlide();
+	}
+
+	ApplyCrouchInput();
+}
+
+// 앉기 의사 바꾸기 (앉기 키, 두 번째 입력이 없이 기다리는 시간이 끝났을 때)
+void UTPSCharacterMoveStateComponent::ApplyCrouchInput()
+{
+	SlideTapTimeLeft  = 0.f;
 	bSprintOverCrouch = false;	// 달리는 중이면 앉기가 우선 (나중에 누른 쪽)
 
 	if (bToggleSprint) StopSprint();	// 토글 달리기는 앉으면 끝 (일어서도 저절로 달리지 않음)
@@ -169,6 +196,8 @@ void UTPSCharacterMoveStateComponent::OnCrouchPressed()
 
 void UTPSCharacterMoveStateComponent::OnCrouchReleased()
 {
+	bCrouchHeld = false;
+
 	if (bToggleCrouch) return;
 
 	bCrouchWanted = false;
@@ -180,13 +209,14 @@ void UTPSCharacterMoveStateComponent::OnCrouchReleased()
  * 점프 입력: 앉아 있으면 일어서면서 바로 점프 (천장에 막혀 있으면 표시만)
  *	- 토글: 앉기를 끝냄 (착지해도 서 있음) / 홀드: 앉기 키를 아직 누르고 있으면 착지 뒤 다시 앉음 (RefreshCrouch)
  *	- 엔진은 점프를 먼저 판정하고 그다음 일어서므로, 요청을 여기서 바로 바꿔야 같은 프레임에 점프함
+ *	- 슬라이딩 중에는 점프하지 않음
  */
 void UTPSCharacterMoveStateComponent::OnJumpPressed()
 {
-	ATPSCharacterBase*			 Character = GetOwnerCharacter();
-	UCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement();
+	ATPSCharacterBase*				Character = GetOwnerCharacter();
+	UTPSCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement<UTPSCharacterMovementComponent>();
 
-	if (MoveComp->IsFalling() || !TryStandUp()) return;
+	if (MoveComp->IsFalling() || MoveComp->WantsToSlide() || !TryStandUp()) return;
 
 	if (bToggleCrouch) bCrouchWanted = false;
 
@@ -199,6 +229,7 @@ void UTPSCharacterMoveStateComponent::OnJumpPressed()
  * 앉기 요청 갱신 (본인 화면, Tick)
  *	- 우선순위: 공중 > 앉기·달리기 (나중에 누른 쪽) > 서기, 조준·사격·재장전 중에는 달릴 수 없으므로 앉기가 유지됨
  *	- 공중: 자세를 바꾸지 않음, 착지하면 그때의 의사대로 (점프를 막 누른 프레임도 같음: 다시 앉으면 점프가 취소됨)
+ *	- 슬라이딩: 끝날 때까지 앉은 높이를 유지 (홀드에서 키를 떼거나 달리기 키를 눌러도), 끝나면 그때의 의사대로
  *	- 달리기: 달리기 키를 나중에 눌렀고 실제로 달릴 조건이 갖춰지면 일어섬
  *	  토글은 앉기를 끝냄 / 홀드는 달리는 동안만 일어서고 끝나면 다시 앉음
  *	  천장에 막혀 있으면 표시하고 이번 달리기 키는 앉기를 이기지 못함 (빠져나온 뒤 갑자기 일어서지 않게, 다시 누르면 됨)
@@ -207,10 +238,17 @@ void UTPSCharacterMoveStateComponent::OnJumpPressed()
  */
 void UTPSCharacterMoveStateComponent::RefreshCrouch()
 {
-	const ATPSCharacterBase*	 Character = GetOwnerCharacter();
-	UCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement();
+	const ATPSCharacterBase*		Character = GetOwnerCharacter();
+	UTPSCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement<UTPSCharacterMovementComponent>();
 
 	if (MoveComp->IsFalling() || Character->bPressedJump) return;
+
+	if (MoveComp->WantsToSlide())
+	{
+		MoveComp->bWantsToCrouch = true;
+
+		return;
+	}
 
 	bool bSprintWins = bSprintOverCrouch && WantsSprint();
 
@@ -225,6 +263,49 @@ void UTPSCharacterMoveStateComponent::RefreshCrouch()
 	if (bSprintWins && bToggleCrouch) bCrouchWanted = false;
 
 	MoveComp->bWantsToCrouch = bCrouchWanted && !bSprintWins;
+}
+
+
+//======================================================================
+// 슬라이딩 조건 (달리는 중 앉기 키 -> 이동 컴포넌트에 요청, 실제 이동은 이동 컴포넌트)
+//======================================================================
+
+/**
+ * 슬라이딩 조건
+ *	- 달리는 중(이동 상태 Sprinting: 땅 위) + 달리기 시작한 뒤 SlideMinSprintTime 지남 + 달리기 속도의 SlideMinSpeedRatio 이상
+ *	- 시간 조건: 걷기에서 달리기로 바꾸면 0.15초 만에 최소 속도에 닿으므로 속도만으로는 달리기 직후를 막지 못함
+ *	- 속도 조건: 달리기 키를 눌렀지만 벽 등에 막혀 실제로는 느릴 때를 막음
+ */
+bool UTPSCharacterMoveStateComponent::CanStartSlide() const
+{
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
+
+	return Character->GetMoveState() == ETPSMoveState::Sprinting
+		&& SprintActiveTime >= SlideMinSprintTime
+		&& Character->GetVelocity().Size2D() >= SprintSpeed * SlideMinSpeedRatio;
+}
+
+/**
+ * 달린 시간과 두 번째 입력 대기 (본인 화면, Tick)
+ *	- 달린 시간: 달리기가 이어지는 동안 쌓이고 끊기면 0 (점프 중에도 달리기는 이어지므로 착지 뒤 바로 슬라이딩 가능)
+ *	- 대기: 시간이 끝나면 앉음 (홀드는 아직 누르고 있을 때만), 토글은 그 사이 공중에 뜨면 취소 (공중에서 앉기 키를 무시하는 것과 같음)
+ */
+void UTPSCharacterMoveStateComponent::RefreshSlideInput(float DeltaSeconds)
+{
+	SprintActiveTime = IsSprintActive() ? SprintActiveTime + DeltaSeconds : 0.f;
+
+	if (SlideTapTimeLeft <= 0.f) return;
+
+	if (bToggleCrouch && GetOwnerCharacter()->GetCharacterMovement()->IsFalling())
+	{
+		SlideTapTimeLeft = 0.f;
+
+		return;
+	}
+
+	SlideTapTimeLeft -= DeltaSeconds;
+
+	if (SlideTapTimeLeft <= 0.f && (bToggleCrouch || bCrouchHeld)) ApplyCrouchInput();
 }
 
 
