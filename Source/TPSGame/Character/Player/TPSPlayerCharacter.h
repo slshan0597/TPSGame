@@ -256,6 +256,9 @@ private:
 	// 직전 프레임에 앉아 있었는지 (몸 움직임 연출 감지, 본인 컴퓨터 전용)
 	bool bWasCrouchPose = false;
 
+	// 직전 프레임에 슬라이딩 중이었는지 (슬라이딩 보이스, 본인 컴퓨터 전용)
+	bool bWasSlidePose = false;
+
 	// 달린 걸음 수 (숨 간격·숨 번호, 달리는 걸음에서만 늘고 초기화하지 않음 -> 다시 달리면 박자·순서가 이어짐, 본인 컴퓨터 전용)
 	int32 SprintStepCount = 0;
 };

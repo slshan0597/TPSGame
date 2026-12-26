@@ -7,6 +7,7 @@
 #include "TPSAudioLibrary.generated.h"
 
 class USoundBase;
+class UAudioComponent;
 
 /**
  * 효과음 공용 재생 (모든 효과음이 이 함수를 거침)
@@ -30,6 +31,10 @@ public:
 	//	- VolumeMultiplier	: 음량 배율 (1 = 에셋 그대로)
 	UFUNCTION(BlueprintCallable, Category = "TPS|Audio", meta = (WorldContext = "WorldContextObject"))
 	static void PlaySound(const UObject* WorldContextObject, USoundBase* Sound, FVector Location, const AActor* Source, bool bAudibleToOthers = true, float PriorityOverride = -1.f, float VolumeMultiplier = 1.f);
+
+	// 액터를 따라다니는 효과음 재생 (이어지는 소리: 슬라이딩 등, 내 소리면 2D, 그 외는 액터에 붙은 3D)
+	//	- 재생한 소리를 돌려줌 -> 부른 쪽이 도중에 끌 수 있음 (끝나면 저절로 삭제, 재생하지 않았으면 nullptr)
+	static UAudioComponent* PlaySoundAttached(const AActor* Source, USoundBase* Sound);
 
 	// 소리를 낸 액터가 이 화면에서 조종 중인 내 캐릭터인지 (주인을 따라 올라가며 확인: 무기 -> 캐릭터)
 	UFUNCTION(BlueprintPure, Category = "TPS|Audio")

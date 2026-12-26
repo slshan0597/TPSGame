@@ -41,7 +41,7 @@ struct FTPSCharacterVoice
  *	- 규칙
  *	  한 번에 하나 + 우선순위: 큐의 Concurrency(최대 1, Stop Lowest Priority)와 보이스마다의 Priority(BP에서 지정, 에셋의 Priority 대신 씀)
  *	  -> 같거나 높은 보이스는 지금 보이스를 끊고 나오고, 낮은 보이스는 나오지 않음
- *	     (사망 100 > 처치 90 > 재장전 80 > 피격 70 > 저체력 60 > 사격 종료 50 > 점프·착지 10 > 달리기 숨 5)
+ *	     (사망 100 > 처치 90 > 재장전 80 > 피격 70 > 점프·착지·슬라이딩 10 > 달리기 숨·사격 종료 5)
  *	  같은 보이스의 반복: 종류마다 최소 간격(MinInterval)
  *	- 효과음은 캐릭터 FX 컴포넌트 (볼륨 묶음도 다름: 보이스 SCL_Voice / 효과음 SCL_SFX)
  *	- 설정: 캐릭터 BP의 컴포넌트 패널에서 이 컴포넌트(VoiceComponent)를 선택해 지정
@@ -84,6 +84,22 @@ protected:
 
 
 	//~=====================================================================
+	//~ 슬라이딩
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 슬라이딩 시작 (플레이어 캐릭터의 UpdateMotionFX가 호출)
+	void PlaySlide();
+
+protected:
+	//~ [설정]
+	// 슬라이딩 보이스
+	UPROPERTY(EditDefaultsOnly, Category = "Voice|Slide")
+	FTPSCharacterVoice SlideVoice = FTPSCharacterVoice(10.f);
+
+
+	//~=====================================================================
 	//~ 사격
 	//~=====================================================================
 
@@ -96,7 +112,7 @@ protected:
 	//~ [설정]
 	// 사격 종료 보이스 (오래 이어 쏜 사격 자세가 끝날 때, 몇 발 이상인지는 캐릭터가 판단)
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Fire")
-	FTPSCharacterVoice FireReleaseVoice = FTPSCharacterVoice(50.f);
+	FTPSCharacterVoice FireReleaseVoice = FTPSCharacterVoice(5.f);
 
 
 	//~=====================================================================

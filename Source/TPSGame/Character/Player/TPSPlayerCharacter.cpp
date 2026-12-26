@@ -602,16 +602,20 @@ void ATPSPlayerCharacter::HandleStep()
 /**
  * 몸 움직임 연출 감지 (본인 화면, Tick)
  *	- 달리기 자세 시작·끝: 달리기 키가 아니라 실제 달리기 자세(이동 상태 Sprinting) 기준 (총을 내리고 드는 순간)
- *	- 앉기·일어서기: 실제로 자세가 바뀐 순간 (천장에 막혀 못 일어서면 소리 없음)
+ *	- 앉기·일어서기	: 실제로 자세가 바뀐 순간 (천장에 막혀 못 일어서면 소리 없음)
+ *	- 슬라이딩 시작		: 보이스 (미끄러지는 소리는 남에게도 들려야 해서 모든 화면에서 도는 캐릭터 FX가 맡음)
  *	- 점프·착지는 캐릭터 베이스, 걸음은 캐릭터 FX (조준 진입·해제, 시점 회전은 행동이 아니라 소리 없음)
  */
 void ATPSPlayerCharacter::UpdateMotionFX()
 {
 	const bool bSprintPose = GetMoveState() == ETPSMoveState::Sprinting;
+	const bool bSlidePose  = GetMoveState() == ETPSMoveState::Sliding;
 	const bool bCrouchPose = IsCrouched();
 
 	if (bSprintPose != bWasSprintPose || bCrouchPose != bWasCrouchPose) PlayMotionFX();
+	if (bSlidePose && !bWasSlidePose && VoiceComponent)					VoiceComponent->PlaySlide();
 
 	bWasSprintPose = bSprintPose;
+	bWasSlidePose  = bSlidePose;
 	bWasCrouchPose = bCrouchPose;
 }

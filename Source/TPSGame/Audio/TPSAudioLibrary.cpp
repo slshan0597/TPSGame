@@ -48,6 +48,29 @@ void UTPSAudioLibrary::PlaySound(const UObject* WorldContextObject, USoundBase* 
 }
 
 /**
+ * 액터를 따라다니는 효과음 재생
+ *	- 내 소리: 2D (UI 소리가 아니도록 재생 전에 설정)
+ *	- 그 외: 액터의 루트에 붙은 3D (감쇠는 사운드 큐 설정 그대로), 액터가 사라지면 함께 멈춤
+ */
+UAudioComponent* UTPSAudioLibrary::PlaySoundAttached(const AActor* Source, USoundBase* Sound)
+{
+	if (!Sound || !Source) return nullptr;
+
+	if (!IsLocalSource(Source)) return UGameplayStatics::SpawnSoundAttached(Sound, Source->GetRootComponent(), NAME_None, FVector::ZeroVector, EAttachLocation::KeepRelativeOffset, true);
+
+	UAudioComponent* AudioComponent = UGameplayStatics::CreateSound2D(Source, Sound);
+
+	if (AudioComponent)
+	{
+		AudioComponent->bIsUISound = false;
+
+		AudioComponent->Play();
+	}
+
+	return AudioComponent;
+}
+
+/**
  * 내 소리인지
  *	- 소리를 낸 액터부터 주인(Owner)을 따라 올라가 처음 만나는 캐릭터(Pawn)로 판단
  *	- 이 컴퓨터가 조종하는 플레이어 캐릭터만 (서버의 AI도 이 컴퓨터가 조종하므로 플레이어인지 함께 확인)

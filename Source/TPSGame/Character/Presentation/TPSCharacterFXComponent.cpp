@@ -6,6 +6,7 @@
 #include "GameFramework/Actor.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "Components/AudioComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/Engine.h"
@@ -16,7 +17,7 @@
 #include "Core/TPSTypes.h"
 #include "Character/TPSCharacterBase.h"
 #include "Item/Weapon/TPSWeapon.h"
-#include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
+#include "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 
 UTPSCharacterFXComponent::UTPSCharacterFXComponent()
 {
@@ -75,6 +76,7 @@ void UTPSCharacterFXComponent::BeginPlay()
  *	- 닿아 있던 발이 FootLiftHeight 위로 올라가면 들림, 들린 발이 FootPlantHeight 아래로 내려오면 닿음 = 걸음
  *	- 걷기·달리기·제자리 회전 등 애니메이션 종류와 무관 (발이 실제로 들렸다 내려오면 걸음)
  *	- 공중에서는 두 발을 닿음으로 둠 (공중에서는 걸음으로 세지 않음, 착지 소리도 이 걸음 감지의 발소리가 맡음)
+ *	- 슬라이딩 중에도 두 발을 닿음으로 둠 (일어나며 발을 옮기는 동작을 걸음으로 세지 않음)
  *	- 땅에 닿는 순간의 시각과 떨어지던 속도를 기억 (착지 걸음의 크기)
  */
 void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -95,7 +97,11 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 	bWasOnGround = bOnGround;
 
-	if (!bOnGround)
+	const bool bSliding = Character->GetMoveState() == ETPSMoveState::Sliding;
+
+	UpdateSlide(bSliding);
+
+	if (!bOnGround || bSliding)
 	{
 		bFootPlanted[0] = true;
 		bFootPlanted[1] = true;
@@ -232,6 +238,37 @@ void UTPSCharacterFXComponent::PlayFootstep(const FHitResult& GroundHit, float V
 void UTPSCharacterFXComponent::PlayMovement() const
 {
 	PlaySFX(MovementSound.Get());
+}
+
+
+//======================================================================
+// 슬라이딩
+//======================================================================
+
+/**
+ * 슬라이딩 소리 (매 프레임, 모든 화면)
+ *	- 시작: 미끄러지는 소리를 캐릭터에 붙여 재생하고, 그 순간의 속도를 기억
+ *	- 슬라이딩 중: 소리 크기 = 지금 속도 / 시작한 순간의 속도 -> 느려지는 만큼 작아져 멈추는 순간 0
+ *	- 끝: 벽·낙하로 도중에 끝나면 소리가 아직 크므로 StopFadeTime 동안 줄이며 끔 (끝까지 미끄러졌으면 이미 0)
+ */
+void UTPSCharacterFXComponent::UpdateSlide(bool bSliding)
+{
+	constexpr float StopFadeTime = 0.25f;
+	const float		Speed		 = static_cast<float>(GetOwner()->GetVelocity().Size2D());
+
+	if (bSliding && !bWasSliding)
+	{
+		SlideAudio	   = UTPSAudioLibrary::PlaySoundAttached(GetOwner(), SlideSound.Get());
+		SlideFullSpeed = FMath::Max(Speed, 1.f);
+	}
+
+	if (SlideAudio.IsValid())
+	{
+		if		(bSliding)	  SlideAudio->SetVolumeMultiplier(FMath::Min(Speed / SlideFullSpeed, 1.f));
+		else if (bWasSliding) SlideAudio->FadeOut(StopFadeTime, 0.f);
+	}
+
+	bWasSliding = bSliding;
 }
 
 

@@ -8,6 +8,7 @@
 #include "TPSCharacterFXComponent.generated.h"
 
 class  USoundBase;
+class  UAudioComponent;
 class  USkeletalMeshComponent;
 struct FHitResult;
 
@@ -145,6 +146,26 @@ protected:
 	// 옷·장비 소리 (몸이 크게 움직일 때 + 매 걸음, 사운드 큐: 여러 소리 중 무작위, 겹침은 큐의 Concurrency: 캐릭터별 하나)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Movement")
 	TObjectPtr<USoundBase> MovementSound;
+
+
+	//~=====================================================================
+	//~ 슬라이딩
+	//~=====================================================================
+
+protected:
+	//~ [설정]
+	// 미끄러지는 소리 (시작할 때 재생하고 속도에 맞춰 작아짐, 내 화면은 2D, 다른 화면은 캐릭터를 따라다니는 3D)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide") TObjectPtr<USoundBase> SlideSound;
+
+private:
+	//~ [동작]
+	// 슬라이딩 시작·끝 감지와 소리 크기 (모든 화면, 걸음 감지와 같은 Tick)
+	void UpdateSlide(bool bSliding);
+
+	//~ [상태]
+	bool  bWasSliding	 = false;	// 이전 프레임에 슬라이딩 중이었는지
+	float SlideFullSpeed = 0.f;		// 소리가 가장 클 때의 속도 (슬라이딩을 시작한 순간 실제로 잰 속도)
+	TWeakObjectPtr<UAudioComponent> SlideAudio;	// 재생 중인 미끄러지는 소리 (크기를 바꾸고 끝날 때 끄기 위해)
 
 
 	//~=====================================================================
