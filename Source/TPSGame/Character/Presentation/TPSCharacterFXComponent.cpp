@@ -12,6 +12,9 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "AnimationRuntime.h"
 #include "Audio/TPSAudioLibrary.h"
 #include "Core/TPSTypes.h"
@@ -25,6 +28,14 @@ UTPSCharacterFXComponent::UTPSCharacterFXComponent()
 	//	- 'TG_PostUpdateWork'	: 이번 프레임 애니메이션이 끝난 뒤 (발 뼈 위치가 이번 프레임 자세)
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup	  = TG_PostUpdateWork;
+
+	// 면 종류별 슬라이딩 먼지 색 (A = 진하기, 0 = 먼지 없음)
+	SurfaceSlideDustColors.Add(TPS_SURFACE_METAL, FLinearColor(0.f, 0.f, 0.f, 0.f));
+	SurfaceSlideDustColors.Add(TPS_SURFACE_WATER, FLinearColor(0.f, 0.f, 0.f, 0.f));
+	SurfaceSlideDustColors.Add(TPS_SURFACE_GLASS, FLinearColor(0.f, 0.f, 0.f, 0.f));
+	SurfaceSlideDustColors.Add(TPS_SURFACE_WOOD,  FLinearColor(0.85f, 0.76f, 0.62f, 0.6f));
+	SurfaceSlideDustColors.Add(TPS_SURFACE_DIRT,  FLinearColor(0.7f, 0.52f, 0.35f, 1.f));
+	SurfaceSlideDustColors.Add(TPS_SURFACE_GRASS, FLinearColor(0.65f, 0.6f, 0.42f, 0.7f));
 }
 
 /**
@@ -246,10 +257,12 @@ void UTPSCharacterFXComponent::PlayMovement() const
 //======================================================================
 
 /**
- * 슬라이딩 소리 (매 프레임, 모든 화면)
- *	- 시작: 미끄러지는 소리를 캐릭터에 붙여 재생하고, 그 순간의 속도를 기억
+ * 슬라이딩 소리와 먼지 (매 프레임, 모든 화면)
+ *	- 시작: 미끄러지는 소리와 먼지를 캐릭터에 붙이고, 그 순간의 속도를 기억
  *	- 슬라이딩 중: 소리 크기 = 지금 속도 / 시작한 순간의 속도 -> 느려지는 만큼 작아져 멈추는 순간 0
+ *				   먼지 양은 Niagara가 움직인 거리로 정함 (여기서 조절하지 않음)
  *	- 끝: 벽·낙하로 도중에 끝나면 소리가 아직 크므로 StopFadeTime 동안 줄이며 끔 (끝까지 미끄러졌으면 이미 0)
+ *		  먼지는 새로 만들기만 멈춤 (남은 먼지가 사라지면 컴포넌트도 저절로 삭제)
  */
 void UTPSCharacterFXComponent::UpdateSlide(bool bSliding)
 {
@@ -258,8 +271,9 @@ void UTPSCharacterFXComponent::UpdateSlide(bool bSliding)
 
 	if (bSliding && !bWasSliding)
 	{
-		SlideAudio	   = UTPSAudioLibrary::PlaySoundAttached(GetOwner(), SlideSound.Get());
-		SlideFullSpeed = FMath::Max(Speed, 1.f);
+		SlideAudio		   = UTPSAudioLibrary::PlaySoundAttached(GetOwner(), SlideSound.Get());
+		SlideDustComponent = SpawnSlideDust();
+		SlideFullSpeed	   = FMath::Max(Speed, 1.f);
 	}
 
 	if (SlideAudio.IsValid())
@@ -268,7 +282,43 @@ void UTPSCharacterFXComponent::UpdateSlide(bool bSliding)
 		else if (bWasSliding) SlideAudio->FadeOut(StopFadeTime, 0.f);
 	}
 
+	if (!bSliding && bWasSliding && SlideDustComponent.IsValid()) SlideDustComponent->Deactivate();
+
 	bWasSliding = bSliding;
+}
+
+/**
+ * 먼지 시작
+ *	- 바닥 면 종류는 발소리와 같은 방법으로 찾음 (시작할 때 한 번, 바닥을 못 찾으면 기본 색)
+ *	- 보이는 메시에 붙임: 메시의 원점이 발바닥 높이라 앉은 캡슐 높이와 상관없이 바닥에서 나옴
+ *	- 비활성으로 만든 뒤 색을 넣고 켬 (첫 먼지부터 맞는 색)
+ */
+UNiagaraComponent* UTPSCharacterFXComponent::SpawnSlideDust() const
+{
+	const ATPSCharacterBase* Character = GetOwnerCharacter();
+	USkeletalMeshComponent*  Mesh	   = Character ? Character->GetMesh() : nullptr;
+
+	if (!SlideDust || !Mesh) return nullptr;
+
+	FLinearColor Color = SlideDustColor;
+	FHitResult	 GroundHit;
+
+	if (FindGround(Mesh->GetComponentLocation(), GroundHit) && GroundHit.PhysMaterial.IsValid())
+	{
+		if (const FLinearColor* SurfaceColor = SurfaceSlideDustColors.Find(GroundHit.PhysMaterial->SurfaceType)) Color = *SurfaceColor;
+	}
+
+	if (Color.A <= 0.f) return nullptr;
+
+	UNiagaraComponent* Component = UNiagaraFunctionLibrary::SpawnSystemAttached(SlideDust, Mesh, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true, false);
+
+	if (Component)
+	{
+		Component->SetVariableLinearColor(TEXT("Dust Color"), Color);
+		Component->Activate(true);
+	}
+
+	return Component;
 }
 
 

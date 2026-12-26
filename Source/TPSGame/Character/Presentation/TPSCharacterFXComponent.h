@@ -9,6 +9,8 @@
 
 class  USoundBase;
 class  UAudioComponent;
+class  UNiagaraSystem;
+class  UNiagaraComponent;
 class  USkeletalMeshComponent;
 struct FHitResult;
 
@@ -157,15 +159,30 @@ protected:
 	// 미끄러지는 소리 (시작할 때 재생하고 속도에 맞춰 작아짐, 내 화면은 2D, 다른 화면은 캐릭터를 따라다니는 3D)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide") TObjectPtr<USoundBase> SlideSound;
 
+	// 먼지 (캐릭터에 붙어 움직인 거리만큼 생김, 모든 화면)
+	//	- SlideDust				: 먼지 시스템 (사용자 파라미터 Dust Color를 채워 생성)
+	//	- SlideDustColor		: 표에 없는 면(콘크리트·돌)의 색, A = 진하기
+	//	- SurfaceSlideDustColors: 면 종류별 색 (A가 0이면 먼지 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide") TObjectPtr<UNiagaraSystem> SlideDust;
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide") FLinearColor				  SlideDustColor = FLinearColor(1.f, 0.98f, 0.95f, 1.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide")
+	TMap<TEnumAsByte<EPhysicalSurface>, FLinearColor> SurfaceSlideDustColors;
+
 private:
 	//~ [동작]
 	// 슬라이딩 시작·끝 감지와 소리 크기 (모든 화면, 걸음 감지와 같은 Tick)
 	void UpdateSlide(bool bSliding);
 
+	// 먼지 시작 (바닥 면 종류로 색을 고름, 먼지가 없는 면이면 nullptr)
+	UNiagaraComponent* SpawnSlideDust() const;
+
 	//~ [상태]
 	bool  bWasSliding	 = false;	// 이전 프레임에 슬라이딩 중이었는지
 	float SlideFullSpeed = 0.f;		// 소리가 가장 클 때의 속도 (슬라이딩을 시작한 순간 실제로 잰 속도)
-	TWeakObjectPtr<UAudioComponent> SlideAudio;	// 재생 중인 미끄러지는 소리 (크기를 바꾸고 끝날 때 끄기 위해)
+
+	TWeakObjectPtr<UAudioComponent>	  SlideAudio;			// 재생 중인 미끄러지는 소리 (크기를 바꾸고 끝날 때 끄기 위해)
+	TWeakObjectPtr<UNiagaraComponent> SlideDustComponent;	// 나오고 있는 먼지 (끝날 때 멈추기 위해)
 
 
 	//~=====================================================================
