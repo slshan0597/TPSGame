@@ -174,7 +174,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Combat") void StartFire();
 	UFUNCTION(BlueprintCallable, Category = "Combat") void StopFire();
 	UFUNCTION(BlueprintCallable, Category = "Combat") void Reload();
-	UFUNCTION(BlueprintCallable, Category = "Combat") void CycleFireMode();	// 사격 모드 변경 요청 (사격 가능 상태 + 쏘는 중 아님일 때만, 서버가 목록 순서대로 다음 모드로)
+	UFUNCTION(BlueprintCallable, Category = "Combat") void CycleFireMode();	// 사격 모드 변경 요청 (상체 동작 없음 + 쏘는 중 아님일 때만, 서버가 목록 순서대로 다음 모드로)
 
 	//~ [동작] 서버 요청
 	/**

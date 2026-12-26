@@ -272,16 +272,16 @@ void ATPSCharacterBase::Reload()
 
 /**
  * 사격 모드 변경 요청 (서버에서 호출하면 바로 실행됨)
- *	- 사격 가능 상태(CanFireNow: 살아 있음·무장·상체 동작 없음 + 이동 상태 규칙)이면서 쏘는 중이 아닐 때만
- *	  -> 서 있음·걷기·조준·사격 자세 유지·총이 올라오는 준비 시간: 가능
- *	  -> 달리기·공중·재장전·쏘는 중(방아쇠 누름 또는 보장한 발 남음): 무시
+ *	- 상체가 비어 있고(IsUpperBodyFree: 살아 있음·무장·상체 동작 없음) 쏘는 중이 아닐 때만, 이동 상태는 보지 않음
+ *	  -> 서 있음·걷기·조준·달리기·공중·슬라이딩: 가능
+ *	  -> 재장전·쏘는 중(방아쇠 누름 또는 보장한 발 남음): 무시
  *	- 쏘는 중에 막는 이유: 쏘는 도중 발 수 제한이 바뀌지 않게
  *	  (서버가 모드를 정해 핑만큼 늦게 바뀌므로, 쏘는 도중 바뀌면 어느 발부터 새 모드인지가 지연에 따라 달라짐)
  *	- 쏘는 쪽에서만 막음 (방아쇠 상태는 쏘는 쪽만 알고, 이동 상태는 서버와 순간적으로 어긋날 수 있어 서버 검사는 정상 요청을 거부할 수 있음, 막아서 얻는 보안 이득도 없음)
  */
 void ATPSCharacterBase::CycleFireMode()
 {
-	if (!CurrentWeapon || !CanFireNow() || CurrentWeapon->GetFireComponent()->IsTriggerActive()) return;
+	if (!CurrentWeapon || !IsUpperBodyFree() || CurrentWeapon->GetFireComponent()->IsTriggerActive()) return;
 
 	ServerCycleFireMode(CurrentWeapon);
 }

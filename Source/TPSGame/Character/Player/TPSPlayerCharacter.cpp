@@ -110,7 +110,7 @@ ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitial
 
 	MoveStateRules.Add(ETPSMoveState::Sprinting, SprintRules);
 
-	// 슬라이딩 규칙: 사격만 가능 (조준·재장전은 불가, 11-4에서 다시 검토)
+	// 슬라이딩 규칙: 사격만 가능 (조준·재장전은 불가)
 	FTPSActionRules SlideRules;
 
 	SlideRules.bCanADS		   = false;
