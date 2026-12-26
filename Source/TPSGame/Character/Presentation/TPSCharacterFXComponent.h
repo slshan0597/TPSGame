@@ -19,7 +19,8 @@ DECLARE_MULTICAST_DELEGATE(FTPSOnStep);
 
 /**
  * 캐릭터 연출 (캐릭터가 기본 컴포넌트로 가짐, 화면용이라 복제하지 않음)
- *	- 효과음(SFX): 옷·장비·발소리, 이후 캐릭터 파티클 (보이스는 캐릭터 보이스 컴포넌트, 점프·착지 전용 효과음 없음: 착지는 걸음 감지의 발소리)
+ *	- 효과음(SFX): 옷·장비·발소리 (보이스는 캐릭터 보이스 컴포넌트, 점프·착지 전용 효과음 없음: 착지는 걸음 감지의 발소리)
+ *	- 먼지		: 달리는 걸음·점프·착지·슬라이딩, 바닥 면 종류별 색 (모든 화면)
  *	- 캐릭터가 몸이 크게 움직일 때 호출 (점프·착지·달리기 자세), 어느 화면에서 불려도 됨 -> 누구에게 들릴지는 공용 재생 함수가 거름
  *	- 걸음		: 발 뼈 높이로 발이 땅에 닿는 순간을 직접 감지 (애니메이션마다 노티파이를 두지 않음, 걷기·달리기·제자리 회전 공용)
  *				  -> 발소리(바닥 면 종류별) + 옷·장비 소리 + 무기 흔들림
@@ -135,6 +136,54 @@ private:
 
 
 	//~=====================================================================
+	//~ 먼지 (바닥 면 종류별 색, 달리기·점프·착지·슬라이딩 공용)
+	//~=====================================================================
+
+protected:
+	//~ [설정]
+	// 먼지 색 (A = 진하기, 0이면 먼지 없음)
+	//	- DustColor			: 표에 없는 면(콘크리트·돌)의 색
+	//	- SurfaceDustColors	: 면 종류별 색
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Dust") FLinearColor DustColor = FLinearColor(1.f, 1.f, 1.f, 1.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Dust")
+	TMap<TEnumAsByte<EPhysicalSurface>, FLinearColor> SurfaceDustColors;
+
+	// 달리기·점프 먼지 (그 자리에 한 번)
+	//	- DustBurst		: 먼지 시스템 (사용자 파라미터 Dust Color·Dust Scale을 채워 생성)
+	//	- StepDustScale	: 달리는 걸음마다의 크기
+	//	- JumpDustScale	: 점프하는 순간의 크기
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Dust") TObjectPtr<UNiagaraSystem> DustBurst;
+
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Dust", meta = (ClampMin = "0")) float StepDustScale = 0.3f;
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Dust", meta = (ClampMin = "0")) float JumpDustScale = 0.5f;
+
+	// 착지 먼지 (발밑에서 주변으로 한 번 퍼짐)
+	//	- LandDust				: 먼지 시스템 (사용자 파라미터 Dust Color·Dust Scale을 채워 생성)
+	//	- LandDustScaleRange	: 크기 (떨어진 속도 LandSpeedRange에 따라, 그보다 느리면 먼지 없음)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Dust") TObjectPtr<UNiagaraSystem> LandDust;
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Dust") FVector2D					 LandDustScaleRange = FVector2D(0.3, 0.5);
+
+	// 슬라이딩 먼지 (캐릭터에 붙어 움직인 거리만큼 계속 나옴, 사용자 파라미터 Dust Color를 채워 생성)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|Dust") TObjectPtr<UNiagaraSystem> SlideDust;
+
+private:
+	//~ [동작]
+	// 먼지 한 번 (GroundHit: 먼지가 날 바닥)
+	void PlayDust(UNiagaraSystem* System, const FHitResult& GroundHit, float Scale) const;
+
+	// 발밑에서 먼지 한 번 (점프·착지, 캐릭터 바로 아래 바닥을 찾아 재생)
+	void PlayDustAtFeet(UNiagaraSystem* System, float Scale) const;
+
+	// 슬라이딩 먼지 시작 (색을 골라 SlideDustColor에 기억, 먼지가 없는 면이면 nullptr, 켜고 끄는 때는 UpdateSlide가 정함)
+	UNiagaraComponent* SpawnSlideDust();
+
+	//~ [조회]
+	// 바닥 면 종류에 맞는 먼지 색 (바닥을 못 찾았으면 기본 색)
+	FLinearColor GetDustColor(const FHitResult& GroundHit) const;
+
+
+	//~=====================================================================
 	//~ 옷·장비 소리
 	//~=====================================================================
 
@@ -159,30 +208,19 @@ protected:
 	// 미끄러지는 소리 (시작할 때 재생하고 속도에 맞춰 작아짐, 내 화면은 2D, 다른 화면은 캐릭터를 따라다니는 3D)
 	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide") TObjectPtr<USoundBase> SlideSound;
 
-	// 먼지 (캐릭터에 붙어 움직인 거리만큼 생김, 모든 화면)
-	//	- SlideDust				: 먼지 시스템 (사용자 파라미터 Dust Color를 채워 생성)
-	//	- SlideDustColor		: 표에 없는 면(콘크리트·돌)의 색, A = 진하기
-	//	- SurfaceSlideDustColors: 면 종류별 색 (A가 0이면 먼지 없음)
-	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide") TObjectPtr<UNiagaraSystem> SlideDust;
-	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide") FLinearColor				  SlideDustColor = FLinearColor(1.f, 0.98f, 0.95f, 1.f);
-
-	UPROPERTY(EditDefaultsOnly, Category = "FX|Slide")
-	TMap<TEnumAsByte<EPhysicalSurface>, FLinearColor> SurfaceSlideDustColors;
-
 private:
 	//~ [동작]
-	// 슬라이딩 시작·끝 감지와 소리 크기 (모든 화면, 걸음 감지와 같은 Tick)
+	// 슬라이딩 시작·끝 감지, 소리 크기, 먼지 켜고 끄기 (모든 화면, 걸음 감지와 같은 Tick)
 	void UpdateSlide(bool bSliding);
-
-	// 먼지 시작 (바닥 면 종류로 색을 고름, 먼지가 없는 면이면 nullptr)
-	UNiagaraComponent* SpawnSlideDust() const;
 
 	//~ [상태]
 	bool  bWasSliding	 = false;	// 이전 프레임에 슬라이딩 중이었는지
 	float SlideFullSpeed = 0.f;		// 소리가 가장 클 때의 속도 (슬라이딩을 시작한 순간 실제로 잰 속도)
 
 	TWeakObjectPtr<UAudioComponent>	  SlideAudio;			// 재생 중인 미끄러지는 소리 (크기를 바꾸고 끝날 때 끄기 위해)
-	TWeakObjectPtr<UNiagaraComponent> SlideDustComponent;	// 나오고 있는 먼지 (끝날 때 멈추기 위해)
+	TWeakObjectPtr<UNiagaraComponent> SlideDustComponent;	// 나오고 있는 먼지 (진하기를 바꾸고 끝날 때 멈추기 위해)
+
+	FLinearColor SlideDustColor = FLinearColor::White;		// 이번 슬라이딩 먼지의 원래 색 (바닥 면 종류, 속도에 맞춰 진하기를 줄이는 기준)
 
 
 	//~=====================================================================
