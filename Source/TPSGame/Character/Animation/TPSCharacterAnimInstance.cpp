@@ -40,6 +40,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateBodyLean(DeltaSeconds);
 	UpdateJump();
 	UpdateRootYawOffset(DeltaSeconds);
+	UpdateSlideFloor(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
 	UpdateHoldPose(DeltaSeconds);
 	UpdateUpperBodyAlpha();
@@ -133,6 +134,37 @@ void UTPSCharacterAnimInstance::UpdateSlidePose()
 	else if (SlidePose == 0)				SlidePose = 1;
 
 	bFootPlacement = !bIsSliding;
+}
+
+/**
+ * 슬라이딩 자세를 바닥에 맞춤 (발 IK 대신 자세 전체를 바닥 면에 붙임)
+ *	- 'CurrentFloor'			: 이동 컴포넌트가 찾아 둔 바닥 (내 화면, 서버, 다른 화면 모두 갱신됨)
+ *	- 'RootNormal'				: 바닥이 향하는 방향 (뒤의 Orientation Warping이 루트를 RootYawOffset만큼 돌리므로 미리 반대로 돌림)
+ *	- 'LinePlaneIntersection'	: 루트에서 수직으로 내린 선이 바닥 면과 만나는 점 (캡슐이 떠 있는 만큼 내림)
+ *	- 슬라이딩이 끝나면 천천히 0으로 돌아감 (발 IK가 먼저 켜져 경사를 넘겨받은 뒤에 풀려야 발이 뜨거나 묻히지 않음)
+ */
+void UTPSCharacterAnimInstance::UpdateSlideFloor(float DeltaSeconds)
+{
+	const float				InterpSpeed = bIsSliding ? 10.f : 5.f;	// 바닥 기울기를 따라가는 빠르기 (슬라이딩 중), 끝난 뒤 푸는 빠르기
+	const FFindFloorResult& Floor		= MovementComponent->CurrentFloor;
+
+	FRotator TargetRotation = FRotator::ZeroRotator;
+	double	 TargetOffset	= 0.0;
+
+	if (bIsSliding && Floor.IsWalkableFloor())
+	{
+		const FTransform& MeshTransform = GetSkelMeshComponent()->GetComponentTransform();
+		const FVector	  Root			= MeshTransform.GetLocation();
+		const FVector	  FloorPoint	= Floor.HitResult.ImpactPoint;
+		const FVector	  FloorNormal	= Floor.HitResult.ImpactNormal;
+		const FVector	  RootNormal	= MeshTransform.InverseTransformVectorNoScale(FloorNormal).RotateAngleAxis(-RootYawOffset, FVector::UpVector);
+
+		TargetRotation = FQuat::FindBetweenNormals(FVector::UpVector, RootNormal).Rotator();
+		TargetOffset   = FMath::LinePlaneIntersection(Root, Root - FVector::UpVector, FloorPoint, FloorNormal).Z - Root.Z;
+	}
+
+	SlideFloorRotation = FMath::RInterpTo(SlideFloorRotation, TargetRotation, DeltaSeconds, InterpSpeed);
+	SlideFloorOffset.Z = FMath::FInterpTo(SlideFloorOffset.Z, TargetOffset, DeltaSeconds, InterpSpeed);
 }
 
 /**

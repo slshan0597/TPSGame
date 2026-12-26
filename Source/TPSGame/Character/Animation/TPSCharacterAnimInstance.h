@@ -79,6 +79,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") int32	SlidePose	   = 0;		// 0 = 없음, 1 = 내려앉아 미끄러짐, 2 = 일어나기
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bFootPlacement = true;	// 발 IK(Foot Placement)를 쓰는지 (슬라이딩 자세에서는 골반을 들어 올리므로 끔)
 
+	// 슬라이딩 자세를 바닥에 맞춤 (메시 공간, 루트 뼈에 더함, 슬라이딩이 아니면 0)
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") FRotator SlideFloorRotation = FRotator::ZeroRotator;	// 바닥 기울기만큼 회전
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") FVector	 SlideFloorOffset	= FVector::ZeroVector;		// 실제 바닥까지 내림
+
 	// 몸의 관성 (속도가 바뀐 쪽으로 온몸이 기욺, 메시 공간, 발 IK 앞에서 골반에 더함)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") FRotator BodyLean		= FRotator::ZeroRotator;	// 골반 회전
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") FVector	 BodyLeanOffset = FVector::ZeroVector;		// 골반 이동 (발을 축으로 기울도록)
@@ -99,6 +103,9 @@ private:
 
 	// 슬라이딩 자세 단계 갱신
 	void UpdateSlidePose();
+
+	// 슬라이딩 자세를 바닥 기울기와 높이에 맞춤
+	void UpdateSlideFloor(float DeltaSeconds);
 
 	// 몸의 관성 기울기 갱신
 	void UpdateBodyLean(float DeltaSeconds);
