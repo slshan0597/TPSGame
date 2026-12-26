@@ -75,21 +75,30 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsCrouched = false;	// 앉아 있는지 (서기·앉기 하체를 섞는 기준)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsSliding  = false;	// 슬라이딩 중인지 (켜져 있으면 bShouldMove는 꺼짐)
 
+	// 슬라이딩 자세 (단계별 클립을 고르는 번호, 발 IK 켜기/끄기)
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") int32	SlidePose	   = 0;		// 0 = 없음, 1 = 내려앉아 미끄러짐, 2 = 일어나기
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bFootPlacement = true;	// 발 IK(Foot Placement)를 쓰는지 (슬라이딩 자세에서는 골반을 들어 올리므로 끔)
+
 	// 몸의 관성 (속도가 바뀐 쪽으로 온몸이 기욺, 메시 공간, 발 IK 앞에서 골반에 더함)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") FRotator BodyLean		= FRotator::ZeroRotator;	// 골반 회전
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") FVector	 BodyLeanOffset = FVector::ZeroVector;		// 골반 이동 (발을 축으로 기울도록)
 
 	//~ [설정]
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold = 0.01f;	// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float BodyLeanAngle		= 1.f;		// 몸이 기우는 세기 (속도 차이 100cm/s마다 각도, 0 = 끔)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float BodyLeanSpeed		= 6.f;		// 기울기가 돌아오는 빠르기 (작을수록 오래 남음)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float MoveSpeedThreshold  = 0.01f;	// 이 속도보다 빨라야 이동 중 (기존 BP 값 = 0.01)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float BodyLeanAngle		 = 1.f;		// 몸이 기우는 세기 (속도 차이 100cm/s마다 각도, 0 = 끔)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float BodyLeanSpeed		 = 6.f;		// 기울기가 돌아오는 빠르기 (작을수록 오래 남음)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float SlideRiseSpeedRatio = 0.25f;	// 슬라이딩이 시작한 순간 속도의 이 비율보다 느려지면 일어나기 시작 (클수록 일찍, 0.25 = 멈추기 약 0.3초 전)
 
 private:
 	//~ [상태]
-	FVector LeanVelocity = FVector::ZeroVector;	// 실제 속도를 천천히 따라가는 속도 (실제 속도와의 차이 = 기울기)
+	FVector LeanVelocity   = FVector::ZeroVector;	// 실제 속도를 천천히 따라가는 속도 (실제 속도와의 차이 = 기울기)
+	float	SlideRiseSpeed = 0.f;					// 일어나기 시작할 속도 (슬라이딩을 시작할 때 실제 속도 x SlideRiseSpeedRatio로 계산)
 
 	//~ [동작]
 	void UpdateMovement();
+
+	// 슬라이딩 자세 단계 갱신
+	void UpdateSlidePose();
 
 	// 몸의 관성 기울기 갱신
 	void UpdateBodyLean(float DeltaSeconds);

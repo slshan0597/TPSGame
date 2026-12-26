@@ -2,6 +2,8 @@
 
 
 #include "Character/Movement/TPSCharacterMovementComponent.h"
+#include "Character/Movement/TPSCharacterMoveStateComponent.h"
+#include "Character/Player/TPSPlayerCharacter.h"
 #include "GameFramework/Character.h"
 #include "Net/UnrealNetwork.h"
 
@@ -137,21 +139,28 @@ void UTPSCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float De
 /**
  * 시작 검사
  *	- 달린 시간·최소 속도는 키를 누른 쪽(이동 상태 컴포넌트)이 이미 확인함
- *	- 여기서는 서버도 함께 보는 최소한의 조건만: 땅 위 + 앉아 걷기보다 빠름
- *	  -> 지연으로 서버의 속도가 조금 달라도 거부되지 않음, 지금 속도에서 줄어들기만 하므로 느릴 때 시작해도 얻는 이득이 없음
+ *	- 여기서는 서버도 함께 보는 최소한의 조건만: 땅 위 + 시작 속도의 절반 이상
+ *	  -> 시작하면 빨라지므로 걷는 속도로는 시작하지 못하게 막음, 키 조건보다 낮아 지연으로 서버의 속도가 조금 달라도 거부되지 않음
  */
 bool UTPSCharacterMovementComponent::CanStartSlide() const
 {
-	return IsMovingOnGround() && Velocity.Size2D() > MaxWalkSpeedCrouched;
+	constexpr float MinSpeedRatio = 0.5f;
+
+	return IsMovingOnGround() && Velocity.Size2D() >= GetSlideStartSpeed() * MinSpeedRatio;
+}
+
+float UTPSCharacterMovementComponent::GetSlideStartSpeed() const
+{
+	return CastChecked<ATPSPlayerCharacter>(CharacterOwner)->GetMoveStateComponent()->GetSlideStartSpeed();
 }
 
 /**
- * 시작: 지금 속도(방향과 빠르기)를 기억
+ * 시작: 지금 이동하는 방향 x (달리기 최고 속도 x 배율)
  *	- 캐릭터(캡슐)는 돌리지 않음, 하체를 미끄러지는 방향으로 돌리는 것은 애님 인스턴스 (UpdateRootYawOffset)
  */
 void UTPSCharacterMovementComponent::StartSlide()
 {
-	SlideStartVelocity = Velocity;
+	SlideStartVelocity = Velocity.GetSafeNormal2D() * GetSlideStartSpeed();
 	SlideTimeRemaining = SlideDuration;
 
 	if (CharacterOwner->HasAuthority()) bReplicatedSliding = true;

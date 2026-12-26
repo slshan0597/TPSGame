@@ -68,7 +68,7 @@ protected:
 	virtual void CalcVelocity(float DeltaTime, float Friction, bool bFluid, float BrakingDeceleration) override;
 
 	//~ [설정]
-	// 시작하는 순간의 속도에서 끝 속도까지 정해진 시간 동안 고르게 줄어듦 (거리 = 두 속도의 평균 x 시간, 800으로 시작하면 4.8m)
+	// 시작 속도(달리기 최고 속도 x 배율, 이동 상태 컴포넌트)에서 끝 속도까지 정해진 시간 동안 고르게 줄어듦 (거리 = 두 속도의 평균 x 시간)
 	UPROPERTY(EditDefaultsOnly, Category = "Slide", meta = (ClampMin = "0"))	float SlideEndSpeed = 0.f;		// 끝 속도 (300 = 앉아 걷기로 이어짐)
 	UPROPERTY(EditDefaultsOnly, Category = "Slide", meta = (ClampMin = "0.1"))	float SlideDuration = 1.2f;		// 시간 (초)
 
@@ -78,8 +78,11 @@ private:
 	void EndSlide();
 
 	//~ [조회]
-	// 시작할 수 있는지 (본인·서버 공용: 땅 위 + 앉아 걷기보다 빠름)
+	// 시작할 수 있는지 (본인·서버 공용: 땅 위 + 시작 속도의 절반 이상)
 	bool CanStartSlide() const;
+
+	// 시작 속도 (이동 상태 컴포넌트에서 읽음)
+	float GetSlideStartSpeed() const;
 
 	// 남은 시간에 해당하는 속도
 	float GetSlideSpeedAt(float TimeRemaining) const;

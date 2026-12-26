@@ -36,6 +36,7 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 
 	UpdateAnimSet();
 	UpdateMovement();
+	UpdateSlidePose();
 	UpdateBodyLean(DeltaSeconds);
 	UpdateJump();
 	UpdateRootYawOffset(DeltaSeconds);
@@ -106,12 +107,32 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 	bIsSliding  = Character->GetMoveState() == ETPSMoveState::Sliding;
 	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero() && !bIsSliding;
 
-	// 슬라이딩을 시작한 순간의 이동 방향을 기억 (모든 화면이 속도에서 읽으므로 따로 복제하지 않음)
-	if (bIsSliding && !bWasSliding) SlideYaw = static_cast<float>(Velocity.Rotation().Yaw);
+	// 슬라이딩을 시작한 순간의 이동 방향과 일어나기 시작할 속도를 정함 (모든 화면이 속도에서 읽으므로 따로 복제하지 않음)
+	if (bIsSliding && !bWasSliding)
+	{
+		SlideYaw	   = static_cast<float>(Velocity.Rotation().Yaw);
+		SlideRiseSpeed = GroundSpeed * SlideRiseSpeedRatio;
+	}
 
-	bIsFalling	= MovementComponent->IsFalling();
+	bIsFalling  = MovementComponent->IsFalling();
 	bIsCrouched = Character->IsCrouched();
 	Direction   = UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
+}
+
+/**
+ * 슬라이딩 자세 단계
+ *	- 0 (없음)		: 슬라이딩 중이 아님 (앉기 자세로 섞음)
+ *	- 1 (미끄러짐)	: 슬라이딩을 시작함
+ *	- 2 (일어나기)	: SlideRiseSpeed보다 느려짐 -> 슬라이딩이 끝날 때까지 (속도가 흔들려도 1로 돌아가지 않음)
+ *	- 발 IK는 엉덩이가 발보다 충분히 높다고 보고 골반을 올리므로, 슬라이딩하는 동안에는 끔
+ */
+void UTPSCharacterAnimInstance::UpdateSlidePose()
+{
+	if		(!bIsSliding)					SlidePose = 0;
+	else if (GroundSpeed <= SlideRiseSpeed)	SlidePose = 2;
+	else if (SlidePose == 0)				SlidePose = 1;
+
+	bFootPlacement = !bIsSliding;
 }
 
 /**

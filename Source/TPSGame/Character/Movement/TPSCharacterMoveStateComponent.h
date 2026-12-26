@@ -193,10 +193,16 @@ public:
 	// 걷기 최고 속도 (HUD 임시 처리용: 달리기 판정인데 실제 속도가 이보다 느린지 확인)
 	float GetDefaultWalkSpeed() const { return DefaultWalkSpeed; }
 
+	// 슬라이딩 시작 속도 = 달리기 최고 속도 x 배율 (이동 컴포넌트가 시작할 때 읽음)
+	float GetSlideStartSpeed() const { return SprintSpeed * SlideStartSpeedRatio; }
+
 protected:
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float DefaultWalkSpeed = 400.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float ADSWalkSpeed	  = 200.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float SprintSpeed	  = 800.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Movement") float CrouchWalkSpeed  = 300.f;	// 앉아 걷기 (조준 중에는 ADSWalkSpeed와 비교해 느린 쪽)
+
+	// 슬라이딩 시작 속도 배율 (달리기 최고 속도 SprintSpeed 기준)
+	UPROPERTY(EditDefaultsOnly, Category = "Movement", meta = (ClampMin = "0")) float SlideStartSpeedRatio = 1.25f;
 };
