@@ -24,7 +24,7 @@
  *	- 효과는 화면이 있는 컴퓨터만 (데디케이티드 서버 제외), 이 화면에 맞게 고름
  *	  예광탄			: 예광탄인 발 (탄약의 예광탄 주기, 모든 화면에서 같은 발 번호 -> 같은 결과)
  *	  지나가는 소리		: 쏜 사람이 아닌 화면, 모든 발 (실제 탄은 모두 지나가는 소리를 냄, 겹침은 사운드 큐의 Concurrency가 제한)
- *	- 예광탄: 총구에서 생성, 이후 Tick에서 한 프레임 늦게 총알 위치를 따라감
+ *	- 예광탄은 총알이 처음 이동할 때 Tick에서 생성 (StartTracer)
  */
 void UTPSBulletBallisticsSubsystem::FireBullet(const UTPSAmmoFragment& Ammo, const FTPSBulletLaunch& Launch)
 {
@@ -37,20 +37,26 @@ void UTPSBulletBallisticsSubsystem::FireBullet(const UTPSAmmoFragment& Ammo, con
 
 	if (GetWorld()->GetNetMode() == NM_DedicatedServer) return;
 
-	if (Ammo.IsTracerShot(Launch.ShotIndex)) Bullet.Tracer = SpawnTracer(Ammo.TracerSystem.Get(), Launch.Origin, Launch.Velocity);
-
 	Bullet.bFlybyPending = !Launch.bShooterView && Ammo.FlybySound != nullptr;
 }
 
-UNiagaraComponent* UTPSBulletBallisticsSubsystem::SpawnTracer(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const
-{
-	if (!System) return nullptr;
+// 예광탄이 총구에서 총알 속력까지 가속하는 시간 (초, 화면용, 판정과 무관)
+//	- 총알은 한 프레임에 약 15m를 가서, 그대로 따라가면 총구 근처의 움직임이 보이지 않음
+//	- 가속이 끝난 뒤에는 총알과 같은 속력이고, 이 시간의 절반만큼 늦게 도착
+static constexpr double TracerEaseTime = 0.1;
 
-	return UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+/**
+ * 예광탄 생성 (총알이 처음 이동한 프레임, 위치·길이는 MoveTracer가 정함)
+ */
+void UTPSBulletBallisticsSubsystem::StartTracer(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo) const
+{
+	if (!Ammo.TracerSystem || !Ammo.IsTracerShot(Bullet.Launch.ShotIndex)) return;
+
+	Bullet.Tracer = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
 		this,
-		System,
-		Origin,
-		Velocity.Rotation(),
+		Ammo.TracerSystem.Get(),
+		Bullet.Launch.Origin,
+		Bullet.Launch.Velocity.Rotation(),
 		FVector::OneVector,
 		false,
 		true,
@@ -58,10 +64,38 @@ UNiagaraComponent* UTPSBulletBallisticsSubsystem::SpawnTracer(UNiagaraSystem* Sy
 }
 
 /**
+ * 예광탄 이동
+ *	- 앞 끝	: 총구에서 TracerEaseTime 동안 가속, 그 뒤 총알과 같은 속력 (발사 후 시간으로 계산해 프레임 속도와 무관, 총알이 도달한 위치를 넘지 않음)
+ *	- 길이	: TracerLength, 총구 뒤로 나오지 않음
+ *	- 컴포넌트 위치 = 꼬리, 앞 끝은 진행 방향(X)으로 길이만큼 앞 (나이아가라 User 파라미터 'TracerTip')
+ */
+bool UTPSBulletBallisticsSubsystem::MoveTracer(const FTPSBullet& Bullet, const FVector& End)
+{
+	UNiagaraComponent*		Tracer = Bullet.Tracer.Get();
+	const UTPSAmmoFragment* Ammo   = Bullet.Ammo.Get();
+
+	if (!Tracer || !Ammo) return true;
+
+	const FVector& Origin	 = Bullet.Launch.Origin;
+	const FVector  Direction = (End - Origin).GetSafeNormal();
+	const double   Traveled  = FVector::Dist(Origin, End);
+	const double   Speed	 = Bullet.Launch.Velocity.Size();
+	const double   Time		 = Bullet.Age;
+	const double   Eased	 = Time < TracerEaseTime ? Speed * Time * Time / (2.0 * TracerEaseTime) : Speed * (Time - TracerEaseTime * 0.5);
+	const double   Head		 = FMath::Min(Traveled, Eased);
+	const double   Length	 = FMath::Min<double>(Head, Ammo->TracerLength);
+
+	Tracer->SetVariableVec3(TEXT("TracerTip"), FVector(Length, 0.0, 0.0));
+	Tracer->SetWorldLocationAndRotation(Origin + Direction * (Head - Length), Direction.Rotation());
+
+	return Head >= Traveled;
+}
+
+/**
  * 모든 총알 처리 (단계별)
- *	- Stopping	: 예광탄을 끝 위치로 -> Ending
+ *	- Stopping	: 뒤따라오는 예광탄이 끝 위치에 닿으면 -> Ending
  *	- Ending	: 예광탄 끄기 -> Done
- *	- Flying	: 예광탄을 이동 전 위치로 (총알보다 한 프레임 늦게 따라감, 생성된 프레임에는 총구) -> 이동 -> 지나가는 소리 -> 명중·수명이면 끝내기
+ *	- Flying	: 이동 -> 첫 이동이면 예광탄 생성 -> 예광탄 이동 -> 지나가는 소리 -> 명중·수명이면 끝내기
  *	- 명중 데미지는 이동이 모두 끝난 뒤 (데미지로 다른 일이 일어나도 총알 목록을 도는 중이 아니게), 그 뒤 Done 제거
  */
 void UTPSBulletBallisticsSubsystem::Tick(float DeltaTime)
@@ -83,9 +117,9 @@ void UTPSBulletBallisticsSubsystem::Tick(float DeltaTime)
 
 		if (Bullet.Phase == EBulletPhase::Stopping)
 		{
-			if (UNiagaraComponent* Tracer = Bullet.Tracer.Get()) Tracer->SetWorldLocation(Bullet.Location);
+			Bullet.Age += DeltaTime;
 
-			Bullet.Phase = EBulletPhase::Ending;
+			if (MoveTracer(Bullet, Bullet.Location)) Bullet.Phase = EBulletPhase::Ending;
 
 			continue;
 		}
@@ -110,12 +144,15 @@ void UTPSBulletBallisticsSubsystem::Tick(float DeltaTime)
 			continue;
 		}
 
-		if (UNiagaraComponent* Tracer = Bullet.Tracer.Get()) Tracer->SetWorldLocationAndRotation(Bullet.Location, Bullet.Velocity.Rotation());
-
-		const FVector Start = Bullet.Location;
+		const bool	  bFirstStep = Bullet.Age <= 0.f;
+		const FVector Start		 = Bullet.Location;
 		FHitResult	  Hit;
-		const bool	  bHit  = StepBullet(Bullet, *Ammo, DeltaTime, Hit);
-		const FVector End   = bHit ? FVector(Hit.ImpactPoint) : Bullet.Location;
+		const bool	  bHit		 = StepBullet(Bullet, *Ammo, DeltaTime, Hit);
+		const FVector End		 = bHit ? FVector(Hit.ImpactPoint) : Bullet.Location;
+
+		if (bFirstStep && bHasScreen) StartTracer(Bullet, *Ammo);
+
+		MoveTracer(Bullet, End);
 
 		if (Bullet.bFlybyPending && bHasListener) TryPlayFlyby(Bullet, *Ammo, Start, End, ListenerLocation);
 

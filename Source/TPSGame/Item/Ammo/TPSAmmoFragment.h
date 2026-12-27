@@ -54,11 +54,15 @@ public:
 	// 예광탄 (탄도를 따라가는 빛나는 줄, 탄도 서브시스템이 매 프레임 옮김)
 	//	- TracerSystem		: 예광탄 (모든 화면, 예광탄인 발만)
 	//	- TracerInterval	: N발마다 예광탄 (발 번호 % N == 0, 첫 발 포함, 0 = 예광탄 없음, 탄창에 예광탄을 섞어 넣는 비율)
+	//	- TracerLength		: 빛줄기 길이 (cm, 총구에서 막 나왔을 때는 총구까지만)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ammo|Tracer")
 	TObjectPtr<UNiagaraSystem> TracerSystem;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ammo|Tracer", meta = (ClampMin = "0"))
 	int32 TracerInterval = 3;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ammo|Tracer", meta = (ClampMin = "10"))
+	float TracerLength = 350.f;
 
 	// 지나가는 소리 (모든 발, 쏜 사람이 아닌 화면에서 듣는 위치 근처를 지나가면 가장 가까운 지점에서 한 번 재생, 겹침은 사운드 큐의 Concurrency)
 	//	- FlybySound	: 소리 (사운드 큐: 여러 소리 중 무작위, 높낮이·크기 변화, 감쇠)

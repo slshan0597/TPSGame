@@ -8,7 +8,6 @@
 #include "TPSBulletBallisticsSubsystem.generated.h"
 
 class AController;
-class UNiagaraSystem;
 class UNiagaraComponent;
 class UTPSAmmoFragment;
 
@@ -57,8 +56,8 @@ private:
 	/**
 	 * 총알 단계
 	 *	- Flying	: 날아가는 중
-	 *	- Stopping	: 이번 프레임에 끝남 (명중·수명) -> 다음 Tick에서 예광탄을 끝 위치로 옮김 (마지막 구간이 그려짐)
-	 *	- Ending	: 끝 위치로 옮김 -> 다음 Tick에서 예광탄을 끔 (남은 꼬리가 사라지면 풀로 반환)
+	 *	- Stopping	: 총알은 끝남 (명중·수명) -> 뒤따라오는 예광탄이 끝 위치에 닿을 때까지 기다림
+	 *	- Ending	: 예광탄이 끝 위치에 닿음 -> 다음 Tick에서 끔 (풀로 반환)
 	 *	- Done		: 목록에서 제거
 	 */
 	enum class EBulletPhase : uint8
@@ -82,7 +81,7 @@ private:
 		float								   Age			 = 0.f;
 		EBulletPhase						   Phase		 = EBulletPhase::Flying;
 		bool								   bFlybyPending = false;	// 지나가는 소리를 낼 총알인데 아직 재생 안 함
-		TWeakObjectPtr<UNiagaraComponent>	   Tracer;					// 예광탄 (총알 위치를 따라감)
+		TWeakObjectPtr<UNiagaraComponent>	   Tracer;					// 예광탄 (총구에서 가속해 총알을 뒤따라감)
 	};
 
 	// 한 총알을 이번 프레임만큼 이동 (명중하면 OutHit을 채우고 true, 계속 날아가면 false)
@@ -91,8 +90,11 @@ private:
 	// 명중 데미지 (판정용 총알만)
 	void ApplyHit(const FTPSBullet& Bullet, const FHitResult& Hit) const;
 
-	// 예광탄 컴포넌트 생성 (총구, 진행 방향, 풀링, 시스템이 없으면 nullptr)
-	UNiagaraComponent* SpawnTracer(UNiagaraSystem* System, const FVector& Origin, const FVector& Velocity) const;
+	// 예광탄 생성 (총구, 예광탄인 발만)
+	void StartTracer(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo) const;
+
+	// 예광탄 이동 (End: 총알이 도달한 위치, 예광탄이 End에 닿았거나 예광탄이 없으면 true)
+	static bool MoveTracer(const FTPSBullet& Bullet, const FVector& End);
 
 	// 총알 끝내기 (끝 위치 기록, 예광탄이 있으면 Stopping, 없으면 바로 Done)
 	static void FinishBullet(FTPSBullet& Bullet, const FVector& EndLocation);
