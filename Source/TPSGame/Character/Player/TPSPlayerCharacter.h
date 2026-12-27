@@ -76,6 +76,9 @@ public:
 	// 이동 상태 (HUD가 달리기·일어서기 불가 표시에 사용)
 	UTPSCharacterMoveStateComponent* GetMoveStateComponent() const { return MoveStateComponent; }
 
+	// 파쿠르 판정과 경로 (이동 컴포넌트가 사용)
+	const UTPSCharacterParkourComponent* GetParkourComponent() const { return ParkourComponent; }
+
 protected:
 	//~ [조회]
 	// 점프 가능 조건 (엔진 기본값은 앉아 있으면 불가 -> 일어설 자리가 있으면 앉아서도 가능, 서버도 같은 조건으로 판정)

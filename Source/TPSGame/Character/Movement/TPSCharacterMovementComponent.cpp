@@ -4,6 +4,7 @@
 #include "Character/Movement/TPSCharacterMovementComponent.h"
 #include "Character/Movement/TPSCharacterMoveStateComponent.h"
 #include "Character/Player/TPSPlayerCharacter.h"
+#include "Components/CapsuleComponent.h"
 #include "GameFramework/Character.h"
 #include "Net/UnrealNetwork.h"
 
@@ -30,6 +31,11 @@ public:
 		bWantsToSlide	   = false;
 		SlideTimeRemaining = 0.f;
 		SlideStartVelocity = FVector::ForwardVector;
+
+		bWantsToParkour = false;
+		bParkouring	    = false;
+		Parkour		    = FTPSParkourTarget();
+		ParkourTime		= 0.f;
 	}
 
 	virtual void SetMoveFor(ACharacter* C, float InDeltaTime, FVector const& NewAccel, FNetworkPredictionData_Client_Character& ClientData) override
@@ -41,6 +47,11 @@ public:
 		bWantsToSlide	   = MoveComp->bWantsToSlide;
 		SlideTimeRemaining = MoveComp->SlideTimeRemaining;
 		SlideStartVelocity = MoveComp->SlideStartVelocity;
+
+		bWantsToParkour = MoveComp->bWantsToParkour;
+		bParkouring		= MoveComp->IsParkouring();
+		Parkour			= MoveComp->Parkour;
+		ParkourTime		= MoveComp->ParkourTime;
 	}
 
 	virtual void PrepMoveFor(ACharacter* C) override
@@ -51,26 +62,37 @@ public:
 
 		MoveComp->SlideTimeRemaining = SlideTimeRemaining;
 		MoveComp->SlideStartVelocity = SlideStartVelocity;
+
+		MoveComp->Parkour	  = Parkour;
+		MoveComp->ParkourTime = ParkourTime;
 	}
 
+	// 의사를 엔진이 비워 둔 칸에 실음 (슬라이딩 0, 파쿠르 1)
 	virtual uint8 GetCompressedFlags() const override
 	{
 		uint8 Flags = Super::GetCompressedFlags();
 
-		if (bWantsToSlide) Flags |= FLAG_Custom_0;
+		if (bWantsToSlide)	 Flags |= FLAG_Custom_0;
+		if (bWantsToParkour) Flags |= FLAG_Custom_1;
 
 		return Flags;
 	}
 
+	// 파쿠르 중에도 이동을 합치지 않음 (합치면 클립 시간을 두 번 셈)
 	virtual bool CanCombineWith(const FSavedMovePtr& NewMove, ACharacter* InCharacter, float MaxDelta) const override
 	{
-		return !bWantsToSlide && Super::CanCombineWith(NewMove, InCharacter, MaxDelta);
+		return !bWantsToSlide && !bParkouring && Super::CanCombineWith(NewMove, InCharacter, MaxDelta);
 	}
 
 private:
 	bool	bWantsToSlide	   = false;
 	float	SlideTimeRemaining = 0.f;
 	FVector SlideStartVelocity = FVector::ForwardVector;
+
+	bool			  bWantsToParkour = false;
+	bool			  bParkouring	  = false;
+	FTPSParkourTarget Parkour;
+	float			  ParkourTime	  = 0.f;
 };
 
 /**
@@ -134,6 +156,9 @@ void UTPSCharacterMovementComponent::UpdateCharacterStateBeforeMovement(float De
 	else if (!bSlidingNow)										bWantsToSlide = false;
 
 	Super::UpdateCharacterStateBeforeMovement(DeltaSeconds);
+
+	// 엔진이 앉기를 처리한 뒤에 시작 (앉아 있다가 요청하면 같은 이동에서 일어선 다음 시작함)
+	if (bWantsToParkour) StartParkour();
 }
 
 /**
@@ -228,6 +253,104 @@ void UTPSCharacterMovementComponent::OnMovementModeChanged(EMovementMode Previou
 
 
 //======================================================================
+// 파쿠르
+//======================================================================
+
+const UTPSCharacterParkourComponent* UTPSCharacterMovementComponent::GetParkourComponent() const
+{
+	return CastChecked<ATPSPlayerCharacter>(CharacterOwner)->GetParkourComponent();
+}
+
+/**
+ * 파쿠르 요청 (이동 상태 컴포넌트가 점프 키를 처리할 때 먼저 물어봄)
+ *	- 여기서는 할 수 있는지만 확인하고, 실제 시작은 다음 이동에서 서버와 같은 순서로
+ */
+bool UTPSCharacterMovementComponent::RequestParkour()
+{
+	FTPSParkourTarget Target;
+
+	bWantsToParkour = GetParkourComponent()->FindParkour(Target) && GetParkourComponent()->GetClip(Target);
+
+	return bWantsToParkour;
+}
+
+/**
+ * 시작 (본인·서버가 같은 이동에서 실행)
+ *	- 서버도 직접 판정하므로 본인이 보낸 것은 "지금 하겠다"는 의사뿐 (위치·대상을 믿고 받지 않음)
+ */
+void UTPSCharacterMovementComponent::StartParkour()
+{
+	bWantsToParkour = false;
+
+	FTPSParkourTarget Target;
+
+	if (IsCrouching() || !GetParkourComponent()->FindParkour(Target) || !GetParkourComponent()->GetClip(Target)) return;
+
+	Parkour		= Target;
+	ParkourTime = Target.StartTime;
+
+	SetMovementMode(MOVE_Custom);
+}
+
+/**
+ * 경로를 따라 이동
+ *	- 위치를 시간으로 바로 정함 -> 프레임이 달라도 본인과 서버의 경로가 같음
+ *	- 충돌 검사 없이 옮김: 지나갈 공간은 시작할 때 이미 확인했고, 턱에 닿는 동작이라 검사하면 걸림
+ *	- 발 위치에 지금 캡슐의 절반 높이를 더함 (도중에 앉아도 발 위치가 같음)
+ *	- 끝나고 남은 시간은 걷기·낙하가 이어서 씀 (Velocity가 이어지므로 멈칫하지 않음)
+ *	- 다른 화면: 엔진이 복제된 속도로 위치를 이어 줄 때 불림 -> 속도만큼만 옮김
+ */
+void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iterations)
+{
+	if (DeltaTime < MIN_TICK_TIME) return;
+
+	const FQuat Rotation = UpdatedComponent->GetComponentQuat();
+
+	if (CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy)
+	{
+		MoveUpdatedComponent(Velocity * DeltaTime, Rotation, false);
+
+		return;
+	}
+
+	const UTPSCharacterParkourComponent* ParkourComponent = GetParkourComponent();
+	const FTPSParkourClip*				 Clip			  = ParkourComponent->GetClip(Parkour);
+
+	// 서버만 파쿠르로 판정한 드문 경우 (본인은 대상을 모름): 떨어지는 상태로 두고 서버의 위치를 따름
+	if (!Clip)
+	{
+		SetMovementMode(MOVE_Falling);
+		StartNewPhysics(DeltaTime, Iterations);
+
+		return;
+	}
+
+	const float	  TimeLeft = FMath::Max((Clip->EndTime - ParkourTime) / Clip->PlayRate, 0.f);
+	const float	  Step	   = FMath::Min(DeltaTime, TimeLeft);
+	const FVector OldFeet  = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
+
+	ParkourTime += Step * Clip->PlayRate;
+
+	const FVector NewFeet	  = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
+	const FVector NewLocation = NewFeet + FVector(0.f, 0.f, CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+
+	if (Step > UE_KINDA_SMALL_NUMBER) Velocity = (NewFeet - OldFeet) / Step;
+
+	MoveUpdatedComponent(NewLocation - UpdatedComponent->GetComponentLocation(), Rotation, false);
+
+	if (DeltaTime < TimeLeft) return;
+
+	SetMovementMode(Parkour.bDropAtEnd ? MOVE_Falling : MOVE_Walking);
+	StartNewPhysics(DeltaTime - Step, Iterations);
+}
+
+bool UTPSCharacterMovementComponent::CanCrouchInCurrentState() const
+{
+	return IsParkouringToCrouch() || Super::CanCrouchInCurrentState();
+}
+
+
+//======================================================================
 // 이동 예측 (본인이 먼저 움직이고 서버가 확인, 다르면 지난 이동을 다시 계산)
 //======================================================================
 
@@ -247,15 +370,18 @@ void UTPSCharacterMovementComponent::UpdateFromCompressedFlags(uint8 Flags)
 {
 	Super::UpdateFromCompressedFlags(Flags);
 
-	bWantsToSlide = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
+	bWantsToSlide   = (Flags & FSavedMove_Character::FLAG_Custom_0) != 0;
+	bWantsToParkour = (Flags & FSavedMove_Character::FLAG_Custom_1) != 0;
 }
 
 bool UTPSCharacterMovementComponent::ClientUpdatePositionAfterServerUpdate()
 {
-	const bool bRealWantsToSlide = bWantsToSlide;
-	const bool bResult			 = Super::ClientUpdatePositionAfterServerUpdate();
+	const bool bRealWantsToSlide   = bWantsToSlide;
+	const bool bRealWantsToParkour = bWantsToParkour;
+	const bool bResult			   = Super::ClientUpdatePositionAfterServerUpdate();
 
-	bWantsToSlide = bRealWantsToSlide;
+	bWantsToSlide	= bRealWantsToSlide;
+	bWantsToParkour = bRealWantsToParkour;
 
 	return bResult;
 }

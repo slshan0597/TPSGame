@@ -29,7 +29,8 @@ enum class ETPSMoveState : uint8
 	Default,
 	Sprinting,
 	InAir,
-	Sliding
+	Sliding,
+	Parkour
 };
 
 /**

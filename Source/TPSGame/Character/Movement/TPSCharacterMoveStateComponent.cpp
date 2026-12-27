@@ -165,7 +165,7 @@ void UTPSCharacterMoveStateComponent::OnCrouchPressed()
 
 	UTPSCharacterMovementComponent* MoveComp = GetOwnerCharacter()->GetCharacterMovement<UTPSCharacterMovementComponent>();
 
-	if (bToggleCrouch && (MoveComp->IsFalling() || MoveComp->WantsToSlide())) return;
+	if (bToggleCrouch && (MoveComp->IsFalling() || MoveComp->WantsToSlide() || MoveComp->IsParkouring())) return;
 
 	if (CanStartSlide())
 	{
@@ -216,11 +216,14 @@ void UTPSCharacterMoveStateComponent::OnJumpPressed()
 	ATPSCharacterBase*				Character = GetOwnerCharacter();
 	UTPSCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement<UTPSCharacterMovementComponent>();
 
-	if (MoveComp->IsFalling() || MoveComp->WantsToSlide() || !TryStandUp()) return;
+	if (MoveComp->IsFalling() || MoveComp->WantsToSlide() || MoveComp->IsParkouring() || !TryStandUp()) return;
 
 	if (bToggleCrouch) bCrouchWanted = false;
 
 	MoveComp->bWantsToCrouch = false;
+
+	// 앞으로 이동하는 중이고 앞에 넘거나 올라설 것이 있으면 점프 대신 파쿠르
+	if (IsMovingForward() && MoveComp->RequestParkour()) return;
 
 	Character->Jump();
 }
@@ -246,6 +249,18 @@ void UTPSCharacterMoveStateComponent::RefreshCrouch()
 	if (MoveComp->WantsToSlide())
 	{
 		MoveComp->bWantsToCrouch = true;
+
+		return;
+	}
+
+	// 파쿠르: 서서 함, 끝나는 자리의 천장이 낮으면 앉음 (토글은 끝난 뒤에도 앉아 있음 / 홀드는 천장을 벗어나면 일어섬)
+	if (MoveComp->IsParkouring())
+	{
+		const bool bToCrouch = MoveComp->IsParkouringToCrouch();
+
+		if (bToCrouch && bToggleCrouch) bCrouchWanted = true;
+
+		MoveComp->bWantsToCrouch = bToCrouch;
 
 		return;
 	}

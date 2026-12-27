@@ -121,6 +121,15 @@ ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitial
 	SlideRules.bCanStartAction = false;
 
 	MoveStateRules.Add(ETPSMoveState::Sliding, SlideRules);
+
+	// 파쿠르 규칙: 모두 불가 (손과 몸을 다 쓰는 동작)
+	FTPSActionRules ParkourRules;
+
+	ParkourRules.bCanADS		 = false;
+	ParkourRules.bCanFire		 = false;
+	ParkourRules.bCanStartAction = false;
+
+	MoveStateRules.Add(ETPSMoveState::Parkour, ParkourRules);
 }
 
 void ATPSPlayerCharacter::BeginPlay()
@@ -333,15 +342,17 @@ void ATPSPlayerCharacter::Look(const FInputActionValue& Value)
 // 이동 상태 (달리기·앉기·점프 판단은 이동 상태 컴포넌트)
 //======================================================================
 
-// 이동 상태 (우선순위: 공통 상태(공중) > 슬라이딩 > 달리기 > 기본)
+// 이동 상태 (우선순위: 공통 상태(공중) > 파쿠르 > 슬라이딩 > 달리기 > 기본)
 //	- 새 상태가 생기면 우선순위에 맞는 위치에 판정 한 줄을 추가
 ETPSMoveState ATPSPlayerCharacter::GetMoveState() const
 {
-	const ETPSMoveState BaseState = Super::GetMoveState();
+	const ETPSMoveState					  BaseState = Super::GetMoveState();
+	const UTPSCharacterMovementComponent* MoveComp  = GetCharacterMovement<UTPSCharacterMovementComponent>();
 
-	if (BaseState != ETPSMoveState::Default)								 return BaseState;
-	if (GetCharacterMovement<UTPSCharacterMovementComponent>()->IsSliding()) return ETPSMoveState::Sliding;
-	if (MoveStateComponent->IsSprintActive())								 return ETPSMoveState::Sprinting;
+	if (BaseState != ETPSMoveState::Default)  return BaseState;
+	if (MoveComp->IsParkouring())			  return ETPSMoveState::Parkour;
+	if (MoveComp->IsSliding())				  return ETPSMoveState::Sliding;
+	if (MoveStateComponent->IsSprintActive()) return ETPSMoveState::Sprinting;
 
 	return ETPSMoveState::Default;
 }

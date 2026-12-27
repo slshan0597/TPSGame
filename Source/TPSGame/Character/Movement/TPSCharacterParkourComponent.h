@@ -7,6 +7,7 @@
 #include "CollisionShape.h"
 #include "TPSCharacterParkourComponent.generated.h"
 
+class  UAnimSequence;
 struct FHitResult;
 
 /**
@@ -22,18 +23,45 @@ enum class ETPSParkourType : uint8
 };
 
 /**
+ * 파쿠르 동작 하나의 클립과 시간 (시간은 모두 클립 안의 초)
+ *	- 몸의 이동 경로는 클립의 루트 뼈에서 읽음 (거리·높이를 따로 적지 않음)
+ */
+USTRUCT()
+struct FTPSParkourClip
+{
+	GENERATED_BODY()
+
+	FTPSParkourClip() = default;
+	FTPSParkourClip(float InStartTime, float InAlignTime, float InLedgeTime, float InEndTime, float InPlayRate)
+		: StartTime(InStartTime), AlignTime(InAlignTime), LedgeTime(InLedgeTime), EndTime(InEndTime), PlayRate(InPlayRate)
+	{
+	}
+
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour") TObjectPtr<UAnimSequence> Animation;	// 숨은 마네킹용 클립 (비우면 이 동작을 하지 않음)
+
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float StartTime = 0.f;	// 가장 이른 시작 (장애물이 가까우면 발을 떼기 직전까지 건너뛰고 시작)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float AlignTime = 0.f;	// 시작한 자리와 클립의 차이가 다 사라지는 순간
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float LedgeTime = 0.f;	// 몸이 턱의 앞 모서리를 지나는 순간
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float EndTime   = 0.f;	// 끝 (이어서 걷거나 떨어짐)
+
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0.1")) float PlayRate = 1.f;	// 빠르기 (이동과 재생이 함께 빨라짐)
+};
+
+/**
  * 파쿠르 대상 (앞의 장애물을 잰 결과)
  */
 struct FTPSParkourTarget
 {
 	ETPSParkourType Type = ETPSParkourType::None;
 
+	FVector StartLocation = FVector::ZeroVector;	// 시작한 순간의 발 위치
 	FVector LedgeLocation = FVector::ZeroVector;	// 턱의 앞 모서리 (캐릭터 정면이 닿는 곳, 손을 짚을 높이)
 	FVector WallNormal	  = FVector::ForwardVector;	// 장애물 앞면이 향하는 방향 (수평, 캐릭터 쪽)
 	FVector LandLocation  = FVector::ZeroVector;	// 끝나는 자리의 바닥 (떨어지는 경우 턱 너머의 떨어지기 시작하는 자리)
 
-	float Height = 0.f;		// 발바닥부터 턱까지 (cm)
-	float Depth  = 0.f;		// 턱의 두께 (cm, 넘을 수 있는 두께보다 크면 더 재지 않고 그 값보다 크게만 둠)
+	float Height	= 0.f;	// 발바닥부터 턱까지 (cm)
+	float Depth		= 0.f;	// 턱의 두께 (cm, 넘을 수 있는 두께보다 크면 더 재지 않고 그 값보다 크게만 둠)
+	float StartTime = 0.f;	// 클립의 시작 위치 (초, 장애물까지의 거리에 맞춤)
 
 	bool bRunning	  = false;	// 달려와서 하는 동작인지 (달리기용 클립)
 	bool bCrouchAtEnd = false;	// 끝나는 자리의 천장이 낮아 앉아야 하는지
@@ -41,9 +69,10 @@ struct FTPSParkourTarget
 };
 
 /**
- * 파쿠르 판정 (플레이어 캐릭터가 기본 컴포넌트로 가짐)
+ * 파쿠르 판정과 이동 경로 (플레이어 캐릭터가 기본 컴포넌트로 가짐)
  *	- 앞의 장애물을 재서 넘기·올라서기·매달려 오르기 중 하나를 고르고, 턱과 끝나는 자리를 정함
- *	- 값만 계산하고 캐릭터를 움직이지 않음
+ *	- 클립의 루트 이동을 실제 장애물 크기에 맞춰 시간마다의 발 위치를 알려 줌
+ *	- 값만 계산하고 캐릭터를 움직이지 않음 (이동은 이동 컴포넌트)
  *	- 레벨에 표시를 붙일 필요 없음: 캐릭터(캡슐)를 막는 모든 물체가 대상
  *	- 하지 않는 것: 계단·경사, 움직이는 물체, 다른 캐릭터, 둥근 면
  *	- 확인: 콘솔 TPS.Parkour.Debug 1
@@ -60,6 +89,12 @@ public:
 	//~ [조회]
 	// 지금 위치와 방향에서 할 수 있는 파쿠르를 찾음 (없으면 false)
 	bool FindParkour(FTPSParkourTarget& OutTarget) const;
+
+	// 이 대상에 쓸 클립 (애니메이션을 지정하지 않았으면 nullptr = 하지 않음)
+	const FTPSParkourClip* GetClip(const FTPSParkourTarget& Target) const;
+
+	// 클립 시간 Time일 때의 발 위치
+	FVector GetFeetAt(const FTPSParkourTarget& Target, float Time) const;
 
 	//~ [동작]
 	// 확인용 표시 (본인 화면, 캐릭터의 Tick이 호출, 콘솔 TPS.Parkour.Debug 1일 때만)
@@ -79,8 +114,17 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0", ClampMax = "80")) float MaxFacingAngle = 45.f;	// 장애물 정면에서 비스듬해도 되는 최대 각도
 
+	//~ [설정] 동작별 클립 (시작, 맞춤, 턱, 끝, 빠르기)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip HurdleRun  = FTPSParkourClip(0.40f, 0.75f, 0.80f, 1.00f, 1.2f);	// 달려와서 넘기
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip HurdleWalk = FTPSParkourClip(0.50f, 0.95f, 1.07f, 1.47f, 1.0f);	// 걷다가·제자리에서 넘기
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip MantleRun  = FTPSParkourClip(0.25f, 0.60f, 0.68f, 0.77f, 1.2f);	// 달려와서 올라서기
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip MantleWalk = FTPSParkourClip(0.00f, 0.55f, 0.75f, 1.13f, 1.0f);	// 걷다가·제자리에서 올라서기
+
 private:
 	//~ [조회]
+	// 클립을 시작할 위치 (Distance: 장애물까지의 거리)
+	float FindStartTime(const FTPSParkourClip& Clip, float Distance) const;
+
 	// 막힌 면 바로 위의 턱 (FreeHeight: 비어 있기 시작한 칸의 가운데 높이)
 	bool FindLedge(const FHitResult& Front, const FVector& Feet, float FreeHeight, FTPSParkourTarget& OutTarget) const;
 

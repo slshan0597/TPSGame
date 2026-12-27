@@ -373,8 +373,8 @@ void ATPSCharacterBase::SetActionMontagePaused(UAnimMontage* Montage, bool bPaus
 
 /**
  * 이동 모드 변경 (엔진이 호출)
- *	- 공중에 뜨는 순간(점프/낙하): 진행 중인 상체 동작을 중단
- *	- 그 외(착지 등): 끊긴 상체 동작을 멈춘 위치부터 재개 (사격 키 상태와 무관, 사격은 재개된 동작이 끝난 뒤)
+ *	- 땅에서 벗어나는 순간(점프/낙하/파쿠르): 진행 중인 상체 동작을 중단
+ *	- 땅에 돌아온 순간(착지 등): 끊긴 상체 동작을
  *	- 재장전 상태는 서버가 관리하므로 서버에서만 처리, 결과는 복제됨
  *	  (클라이언트 요청 없이 서버가 바로 재개 -> 착지 판정이 화면마다 조금 어긋나도 요청이 거절되지 않음, AI도 같음)
  */
@@ -384,8 +384,8 @@ void ATPSCharacterBase::OnMovementModeChanged(EMovementMode PrevMovementMode, ui
 
 	if (!HasAuthority()) return;
 
-	if (GetCharacterMovement()->IsFalling()) InterruptAction();
-	else									 ResumeAction();
+	if (GetCharacterMovement()->IsMovingOnGround()) ResumeAction();
+	else											InterruptAction();
 }
 
 /**

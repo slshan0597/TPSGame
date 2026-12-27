@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Character/Movement/TPSCharacterParkourComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "TPSCharacterMovementComponent.generated.h"
 
@@ -97,6 +98,46 @@ private:
 
 	// 다른 화면용 슬라이딩 여부 (서버가 정함)
 	UPROPERTY(Replicated) bool bReplicatedSliding = false;
+
+
+	//~=====================================================================
+	//~ 파쿠르 (판정과 경로는 파쿠르 컴포넌트, 여기서는 그 경로대로 캡슐을 옮김)
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 파쿠르 요청 (본인 화면, 앞에 할 수 있는 것이 없으면 false, 다음 이동에서 시작)
+	bool RequestParkour();
+
+	//~ [조회]
+	// 파쿠르 중인지 (모든 화면: 이동 모드는 엔진이 복제함, 커스텀 이동 모드는 파쿠르에만 씀)
+	bool IsParkouring() const { return MovementMode == MOVE_Custom; }
+
+	// 앉은 채로 끝나는 파쿠르 중인지 (끝나는 자리의 천장이 낮음)
+	bool IsParkouringToCrouch() const { return IsParkouring() && Parkour.bCrouchAtEnd; }
+
+	// 앉을 수 있는 상태인지 (엔진은 커스텀 이동 모드에서 앉기를 막음 -> 앉은 채로 끝나는 파쿠르는 허용)
+	virtual bool CanCrouchInCurrentState() const override;
+
+protected:
+	//~ [이벤트]
+	// 커스텀 이동 모드의 이동 (엔진이 호출): 경로를 따라 옮기고, 끝나면 걷기 또는 낙하로
+	virtual void PhysCustom(float DeltaTime, int32 Iterations) override;
+
+private:
+	//~ [동작]
+	void StartParkour();
+
+	//~ [조회]
+	const UTPSCharacterParkourComponent* GetParkourComponent() const;
+
+	//~ [상태]
+	// 파쿠르 의사 (요청한 이동 하나에만 실려 서버로 감)
+	bool bWantsToParkour = false;
+
+	// 지금 하는 파쿠르의 대상과 클립 시간 (본인·서버)
+	FTPSParkourTarget Parkour;
+	float			  ParkourTime = 0.f;
 
 
 	//~=====================================================================
