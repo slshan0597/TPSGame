@@ -311,10 +311,15 @@ public:
 
 protected:
 	//~ [이벤트]
-	// 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출): 이어진 사격이 FireReleaseMinShots발 이상이면 사격 종료 보이스
+	// 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출): 이어진 사격이 FireReleaseMinShots발 이상이면 사격 종료 보이스 + 총구 연기
 	void OnFireStanceEnded();
 
 	//~ [동작]
+	// 사격 종료 후 총구 연기를 다른 화면에도 표시 (쏜 사람 -> 서버 -> 모든 화면, 쏜 사람 화면은 이미 재생했으므로 제외)
+	//	- 'Unreliable'	: 화면용이라 빠져도 판정에는 영향 없음
+	UFUNCTION(Server, Unreliable)		void ServerBarrelSmoke();
+	UFUNCTION(NetMulticast, Unreliable) void MulticastBarrelSmoke();
+
 	// 몸이 크게 움직임 (옷·장비 소리 + 들고 있는 무기의 흔들림 소리, 겹침은 각 사운드 큐의 Concurrency)
 	//	- 점프·착지(여기), 달리기 자세 시작·끝, 앉기·일어서기(플레이어 캐릭터)
 	void PlayMotionFX();
@@ -329,7 +334,7 @@ protected:
 	TObjectPtr<UTPSCharacterVoiceComponent> VoiceComponent;
 
 	//~ [설정]
-	// 사격 종료 보이스를 낼 최소 발 수 (이어진 사격 = 사격 자세가 유지되는 동안 쏜 발, 모드·누름과 무관)
+	// 사격 종료 보이스와 총구 연기를 낼 최소 발 수 (이어진 사격 = 사격 자세가 유지되는 동안 쏜 발, 모드·누름과 무관)
 	//	- 마지막 발(또는 놓은 때) 뒤 사격 컴포넌트의 FireStanceHoldTime 안에 다시 쏘면 이어서 셈
 	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "1"))
 	int32 FireReleaseMinShots = 5;

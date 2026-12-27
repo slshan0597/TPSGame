@@ -9,6 +9,7 @@
 
 class USoundBase;
 class UNiagaraSystem;
+class UNiagaraComponent;
 class USkeletalMeshComponent;
 class UCameraShakeBase;
 class APlayerController;
@@ -39,7 +40,10 @@ public:
 	 *	- ShellMesh			: 탄피 메시 (무기가 장전한 탄약의 값, nullptr이면 나이아가라에 지정된 기본 메시)
 	 *	- bChambered		: 쏜 뒤 약실에 다음 탄이 올라왔는지 (노리쇠가 복귀하며 새 탄을 싣는지, 쏜 사람 = 예측 값, 다른 화면 = 서버 값)
 	 */
-	void PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh, bool bChambered) const;
+	void PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh, bool bChambered);
+
+	// 사격 종료 후 총구 연기 (캐릭터가 이어진 사격이 끝날 때 호출, 모든 화면, 다시 쏘면 PlayFireEffects가 멈춤)
+	void PlayBarrelSmoke();
 
 	// 사격 카메라 흔들림 (쏜 사람 화면만, 사격 컴포넌트가 쏜 사람의 발사 처리에서 호출, bADS: 조준 중이면 조준 배율)
 	void PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const;
@@ -91,6 +95,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "FX|MuzzleFlash")
 	FRotator MuzzleFlashRotation = FRotator::ZeroRotator;
 
+	// 사격 종료 후 총구 연기 (총구 소켓에 붙여 생성, 최소 발 수는 캐릭터의 FireReleaseMinShots)
+	UPROPERTY(EditDefaultsOnly, Category = "FX|BarrelSmoke")
+	TObjectPtr<UNiagaraSystem> BarrelSmokeSystem;
+
 	UPROPERTY(EditDefaultsOnly, Category = "FX|ShellEject")
 	TObjectPtr<UNiagaraSystem> ShellEjectSystem;
 
@@ -111,4 +119,6 @@ private:
 	void PlayBoltRearward(USkeletalMeshComponent* WeaponMesh, UStaticMesh* ShellMesh) const;
 
 	void SpawnShellEject(USkeletalMeshComponent* WeaponMesh, UStaticMesh* ShellMesh) const;
+
+	TWeakObjectPtr<UNiagaraComponent> BarrelSmoke;	// 나오고 있는 총구 연기 (다시 쏘면 멈추기 위해)
 };

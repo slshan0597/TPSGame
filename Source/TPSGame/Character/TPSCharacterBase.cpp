@@ -452,14 +452,30 @@ void ATPSCharacterBase::PlayFireAnimation(bool bDryFire)
 /**
  * 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출)
  *	- 끝나는 경우: 마지막 발(또는 놓은 때) 뒤 사격 자세 유지 시간이 지남 / 점프·재장전 등으로 사격 자세가 취소됨
- *	- 이어진 사격의 발 수를 무기의 사격 컴포넌트에서 꺼내(0으로) FireReleaseMinShots발 이상이면 사격 종료 보이스 (오래 쏜 뒤 숨을 내쉼)
- *	- 보이스는 내 화면 전용
+ *	- 이어진 사격의 발 수를 무기의 사격 컴포넌트에서 꺼내(0으로) FireReleaseMinShots발 이상이면 사격 종료 보이스 (오래 쏜 뒤 숨을 내쉼) + 총구 연기
+ *	- 보이스는 내 화면 전용, 연기는 내 화면에 바로 재생하고 서버를 거쳐 다른 화면에도 표시
  */
 void ATPSCharacterBase::OnFireStanceEnded()
 {
-	const int32 StanceShots = CurrentWeapon ? CurrentWeapon->GetFireComponent()->ConsumeStanceShots() : 0;
+	if (!CurrentWeapon || CurrentWeapon->GetFireComponent()->ConsumeStanceShots() < FireReleaseMinShots) return;
 
-	if (VoiceComponent && StanceShots >= FireReleaseMinShots) VoiceComponent->PlayFireRelease();
+	if (VoiceComponent) VoiceComponent->PlayFireRelease();
+
+	if (CurrentWeapon->GetFXComponent()) CurrentWeapon->GetFXComponent()->PlayBarrelSmoke();
+
+	ServerBarrelSmoke();
+}
+
+// 서버 (발 수는 쏜 사람 쪽에서 이미 확인함)
+void ATPSCharacterBase::ServerBarrelSmoke_Implementation()
+{
+	MulticastBarrelSmoke();
+}
+
+// 모든 화면 (쏜 사람 화면은 OnFireStanceEnded에서 이미 재생)
+void ATPSCharacterBase::MulticastBarrelSmoke_Implementation()
+{
+	if (!IsLocallyControlled() && CurrentWeapon && CurrentWeapon->GetFXComponent()) CurrentWeapon->GetFXComponent()->PlayBarrelSmoke();
 }
 
 /**

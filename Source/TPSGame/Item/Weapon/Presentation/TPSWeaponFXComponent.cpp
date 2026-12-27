@@ -3,6 +3,7 @@
 
 #include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Item/Weapon/Presentation/TPSWeaponAnimInstance.h"
+#include "Item/Weapon/TPSWeapon.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "NiagaraFunctionLibrary.h"
@@ -34,7 +35,7 @@ UTPSWeaponFXComponent::UTPSWeaponFXComponent()
  *	  무기 애님 인스턴스의 후퇴 시간 뒤에 타이머로 실행 (발마다 따로 예약 -> 한 프레임에 여러 발이 와도 발마다 탄피 하나)
  *	  무기 애님 블루프린트가 없는 무기는 노리쇠가 움직이지 않으므로 발사 순간에 실행
  */
-void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh, bool bChambered) const
+void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, FName MuzzleSocketName, const FVector& ShotOrigin, UStaticMesh* ShellMesh, bool bChambered)
 {
 	if (GetNetMode() == NM_DedicatedServer) return;
 
@@ -58,6 +59,9 @@ void UTPSWeaponFXComponent::PlayFireEffects(USkeletalMeshComponent* WeaponMesh, 
 			true,
 			ENCPoolMethod::AutoRelease);
 	}
+
+	// 다시 쏘면 사격 종료 연기는 새로 만들기만 멈춤 (이미 나온 연기는 자연스럽게 사라지고 컴포넌트도 저절로 삭제)
+	if (BarrelSmoke.IsValid()) BarrelSmoke->Deactivate();
 
 	if (!WeaponMesh) return;
 
@@ -123,6 +127,23 @@ void UTPSWeaponFXComponent::SpawnShellEject(USkeletalMeshComponent* WeaponMesh, 
 	if (ShellMesh) ShellComponent->SetVariableObject(TEXT("ShellMesh"), ShellMesh);
 
 	ShellComponent->Activate(true);
+}
+
+/**
+ * 사격 종료 후 총구 연기 (이어진 사격이 끝나는 순간, 모든 화면)
+ *	- 전용 서버는 화면이 없으므로 생략
+ *	- 'SetAbsolute'	: 위치는 총구를 따라가고 회전만 월드 기준 (총을 기울여도 연기는 위로 오름)
+ */
+void UTPSWeaponFXComponent::PlayBarrelSmoke()
+{
+	const ATPSWeapon* Weapon = GetWeapon();
+
+	if (GetNetMode() == NM_DedicatedServer || !BarrelSmokeSystem || !Weapon)					  return;
+	if (!Weapon->GetMesh() || !Weapon->GetMesh()->DoesSocketExist(Weapon->GetMuzzleSocketName())) return;
+
+	BarrelSmoke = UNiagaraFunctionLibrary::SpawnSystemAttached(BarrelSmokeSystem, Weapon->GetMesh(), Weapon->GetMuzzleSocketName(), FVector::ZeroVector, FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true);
+
+	if (BarrelSmoke.IsValid()) BarrelSmoke->SetAbsolute(false, true, false);
 }
 
 /**

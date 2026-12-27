@@ -413,7 +413,7 @@ bool UTPSWeaponFireComponent::PerformLocalFire()
 	OwnerCharacter->PlayFireAnimation();
 
 	// 쏜 뒤 약실 = 예측 값 (클라이언트: 서버가 아직 처리하지 않은 이번 발까지 반영, 호스트·AI: 방금 처리한 서버 값)
-	if (const UTPSWeaponFXComponent* FXComponent = Weapon->GetFXComponent())
+	if (UTPSWeaponFXComponent* FXComponent = Weapon->GetFXComponent())
 	{
 		FXComponent->PlayFireEffects(Weapon->GetMesh(), Weapon->GetMuzzleSocketName(), ShotOrigin, Weapon->GetShellMesh(), Weapon->GetAmmoComponent()->IsChambered());
 		FXComponent->PlayFireCameraShake(GetLocalPlayerController(), IsOwnerADS());	// 쏜 사람 화면만 (AI면 컨트롤러가 없어 생략)
@@ -474,7 +474,7 @@ void UTPSWeaponFireComponent::MulticastFireEffects_Implementation(FVector_NetQua
 
 	if (ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter()) OwnerCharacter->PlayFireAnimation();
 
-	if (const UTPSWeaponFXComponent* FXComponent = Weapon->GetFXComponent()) FXComponent->PlayFireEffects(Weapon->GetMesh(), Weapon->GetMuzzleSocketName(), ShotOrigin, Weapon->GetShellMesh(), bChambered);
+	if (UTPSWeaponFXComponent* FXComponent = Weapon->GetFXComponent()) FXComponent->PlayFireEffects(Weapon->GetMesh(), Weapon->GetMuzzleSocketName(), ShotOrigin, Weapon->GetShellMesh(), bChambered);
 }
 
 float UTPSWeaponFireComponent::GetMuzzleVelocity() const
