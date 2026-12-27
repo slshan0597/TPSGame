@@ -5,6 +5,7 @@
 #include "Character/TPSCharacterAimSyncComponent.h"
 #include "Character/Movement/TPSCharacterMovementComponent.h"
 #include "Character/Movement/TPSCharacterMoveStateComponent.h"
+#include "Character/Movement/TPSCharacterParkourComponent.h"
 #include "Character/Presentation/TPSCharacterFXComponent.h"
 #include "Character/Presentation/TPSCharacterVoiceComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
@@ -32,7 +33,7 @@ ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitial
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	GetCapsuleComponent()->InitCapsuleSize(30.f, 84.f);		// 캐릭터 충돌 캡슐의 크기 (반지름: 30cm, 절반 높이: 84cm (전체 약 1.7m))
+	GetCapsuleComponent()->InitCapsuleSize(34.f, 84.f);		// 캐릭터 충돌 캡슐의 크기 (반지름: 34cm, 절반 높이: 84cm (전체 약 1.7m))
 
 	// 캐릭터 메시 배치: 캡슐 바닥에 발이 닿게 절반 높이만큼 내리고, 메시 정면(+Y)을 캐릭터 정면(+X)으로 돌림
 	GetMesh()->SetRelativeLocationAndRotation(FVector(0.f, 0.f, -84.f), FRotator(0.f, -90.f, 0.f));
@@ -48,6 +49,9 @@ ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitial
 
 	// 이동 상태 (달리기·앉기·점프의 우선순위와 이동 속도, 달리기 의사를 복제)
 	MoveStateComponent = CreateDefaultSubobject<UTPSCharacterMoveStateComponent>(TEXT("MoveStateComponent"));
+
+	// 파쿠르 판정 (앞의 장애물을 재서 할 수 있는 동작을 찾음)
+	ParkourComponent = CreateDefaultSubobject<UTPSCharacterParkourComponent>(TEXT("ParkourComponent"));
 
 	UCharacterMovementComponent* MoveComp = GetCharacterMovement();
 
@@ -270,6 +274,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 
 	// 슬라이딩 중 카메라 좌우 각도 제한
 	UpdateSlideViewLimit();
+
+	// 파쿠르 판정 확인용 표시 (콘솔 TPS.Parkour.Debug 1일 때만)
+	ParkourComponent->DrawDebug();
 }
 
 /**

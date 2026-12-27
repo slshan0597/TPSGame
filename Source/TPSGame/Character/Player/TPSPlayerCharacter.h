@@ -14,6 +14,7 @@ struct FInputActionValue;
 class  UTPSInventoryComponent;
 class  USkeletalMeshComponent;
 class  UTPSCharacterMoveStateComponent;
+class  UTPSCharacterParkourComponent;
 
 /**
  * 3인칭 숄더뷰 플레이어 캐릭터
@@ -83,6 +84,9 @@ protected:
 	//~ [컴포넌트]
 	// 이동 상태 (달리기·앉기·점프 우선순위와 이동 속도, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Movement") TObjectPtr<UTPSCharacterMoveStateComponent> MoveStateComponent;
+
+	// 파쿠르 판정 (앞의 장애물에서 할 수 있는 동작을 찾음, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components|Movement") TObjectPtr<UTPSCharacterParkourComponent> ParkourComponent;
 
 	//~ [설정]
 	// 점프 높이 (및 중력 배율)
