@@ -116,6 +116,13 @@ public:
 	// 앉은 채로 끝나는 파쿠르 중인지 (끝나는 자리의 천장이 낮음)
 	bool IsParkouringToCrouch() const { return IsParkouring() && Parkour.bCrouchAtEnd; }
 
+	// 지금(마지막) 파쿠르의 대상과 클립 (모든 화면)
+	const FTPSParkourTarget& GetParkour()	  const { return Parkour; }
+	const FTPSParkourClip*	 GetParkourClip() const;
+
+	// 지금 클립 시간 (다른 화면은 시작 시간만 앎)
+	float GetParkourTime() const;
+
 	// 앉을 수 있는 상태인지 (엔진은 커스텀 이동 모드에서 앉기를 막음 -> 앉은 채로 끝나는 파쿠르는 허용)
 	virtual bool CanCrouchInCurrentState() const override;
 
@@ -135,9 +142,11 @@ private:
 	// 파쿠르 의사 (요청한 이동 하나에만 실려 서버로 감)
 	bool bWantsToParkour = false;
 
-	// 지금 하는 파쿠르의 대상과 클립 시간 (본인·서버)
-	FTPSParkourTarget Parkour;
-	float			  ParkourTime = 0.f;
+	// 지금 하는 파쿠르의 대상 (본인과 서버가 각자 판정, 다른 화면은 서버의 것을 받아 같은 동작을 재생)
+	UPROPERTY(Replicated) FTPSParkourTarget Parkour;
+
+	// 클립 시간 (본인·서버)
+	float ParkourTime = 0.f;
 
 
 	//~=====================================================================

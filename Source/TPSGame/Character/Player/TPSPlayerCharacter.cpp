@@ -281,11 +281,22 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 조준 카메라 (줌)
 	UpdateADSCamera(DeltaSeconds);
 
-	// 슬라이딩 중 카메라 좌우 각도 제한
-	UpdateSlideViewLimit();
+	// 슬라이딩·파쿠르 중 카메라 좌우 각도 제한
+	UpdateViewLimit();
 
 	// 파쿠르 판정 확인용 표시 (콘솔 TPS.Parkour.Debug 1일 때만)
 	ParkourComponent->DrawDebug();
+}
+
+/**
+ * 몸(캡슐)을 카메라 방향으로 돌림 (엔진이 매 프레임 호출, 본인·서버)
+ *	- 파쿠르 중에는 돌리지 않음: 몸 방향은 이동 컴포넌트가 장애물 쪽으로 정하고, 끝날 때 카메라 방향으로 되돌림
+ */
+void ATPSPlayerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
+{
+	if (GetCharacterMovement<UTPSCharacterMovementComponent>()->IsParkouring()) return;
+
+	Super::FaceRotation(NewControlRotation, DeltaTime);
 }
 
 /**
@@ -577,11 +588,11 @@ void ATPSPlayerCharacter::UpdateADSCamera(float DeltaSeconds)
 }
 
 /**
- * 슬라이딩 중 카메라 좌우 각도 제한 (본인 화면, Tick)
- *	- 미끄러지는 방향 기준 좌우 SlideMaxViewYaw까지 (상체가 돌아갈 수 있는 범위)
- *	- 엔진의 카메라 관리자가 마우스 회전을 이 범위 안으로 자름, 슬라이딩이 아니면 엔진 기본값(제한 없음)으로 되돌림
+ * 슬라이딩·파쿠르 중 카메라 좌우 각도 제한 (본인 화면, Tick)
+ *	- 미끄러지는 방향 또는 장애물 쪽 기준 좌우 MaxViewYaw까지 (상체가 돌아갈 수 있는 범위)
+ *	- 엔진의 카메라 관리자가 마우스 회전을 이 범위 안으로 자름, 그 외에는 엔진 기본값(제한 없음)으로 되돌림
  */
-void ATPSPlayerCharacter::UpdateSlideViewLimit()
+void ATPSPlayerCharacter::UpdateViewLimit()
 {
 	const APlayerController* PC			   = Cast<APlayerController>(GetController());
 	APlayerCameraManager*	 CameraManager = PC ? PC->PlayerCameraManager.Get() : nullptr;
@@ -590,10 +601,13 @@ void ATPSPlayerCharacter::UpdateSlideViewLimit()
 
 	const UTPSCharacterMovementComponent* MoveComp = GetCharacterMovement<UTPSCharacterMovementComponent>();
 	const APlayerCameraManager*			  Defaults = GetDefault<APlayerCameraManager>(CameraManager->GetClass());
-	const bool							  bSliding = MoveComp->IsSliding();
 
-	CameraManager->ViewYawMin = bSliding ? MoveComp->GetSlideYaw() - SlideMaxViewYaw : Defaults->ViewYawMin;
-	CameraManager->ViewYawMax = bSliding ? MoveComp->GetSlideYaw() + SlideMaxViewYaw : Defaults->ViewYawMax;
+	const bool	bParkouring = MoveComp->IsParkouring();
+	const bool	bLimited	= bParkouring || MoveComp->IsSliding();
+	const float	CenterYaw	= bParkouring ? static_cast<float>((-MoveComp->GetParkour().WallNormal).Rotation().Yaw) : MoveComp->GetSlideYaw();
+
+	CameraManager->ViewYawMin = bLimited ? CenterYaw - MaxViewYaw : Defaults->ViewYawMin;
+	CameraManager->ViewYawMax = bLimited ? CenterYaw + MaxViewYaw : Defaults->ViewYawMax;
 }
 
 

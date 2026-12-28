@@ -9,6 +9,7 @@
 class ATPSCharacterBase;
 class UCharacterMovementComponent;
 class UTPSCharacterWeaponAnimSet;
+class UAnimMontage;
 class UAnimSequence;
 
 /**
@@ -67,13 +68,14 @@ private:
 protected:
 	//~ [상태] ABP가 읽는 값
 	// 이동 (스테이트 머신, 블렌드 스페이스 입력)
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") FVector Velocity	= FVector::ZeroVector;
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	GroundSpeed = 0.f;
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	Direction	= 0.f;
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove = false;
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	= false;
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsCrouched = false;	// 앉아 있는지 (서기·앉기 하체를 섞는 기준)
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsSliding  = false;	// 슬라이딩 중인지 (켜져 있으면 bShouldMove는 꺼짐)
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") FVector Velocity	  = FVector::ZeroVector;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	GroundSpeed   = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	Direction	  = 0.f;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove   = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	  = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsCrouched   = false;	// 앉아 있는지 (서기·앉기 하체를 섞는 기준)
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsSliding    = false;	// 슬라이딩 중인지 (켜져 있으면 bShouldMove는 꺼짐)
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsParkouring = false;	// 파쿠르 중인지 (전신 클립 재생)
 
 	// 슬라이딩 자세 (단계별 클립을 고르는 번호, 발 IK 켜기/끄기)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") int32	SlidePose	   = 0;		// 0 = 없음, 1 = 내려앉아 미끄러짐, 2 = 일어나기
@@ -225,6 +227,9 @@ protected:
 	//	- 들어가고 빠지는 비율은 슬롯이 이미 섞으므로 0과 1만 씀
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float UpperBodyAlpha = 0.f;
 
+	// 전신 동작(파쿠르)의 비율 (그만큼 오른팔에 총 잡는 자세를 덮음)
+	UPROPERTY(BlueprintReadOnly, Category = "Action") float FullBodyAlpha = 0.f;
+
 	// 사격 반동(UpperBodyAdditive 슬롯)을 허리 위에 더할지 (사격 몽타주가 섞여 있으면 1, 없으면 0 = 섞기 계산을 건너뜀)
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float FireAlpha = 0.f;
 
@@ -232,10 +237,13 @@ protected:
 	// 상체 동작 몽타주 슬롯 (재장전 등, 마네킹 ABP의 상체 덮기 슬롯 이름)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName UpperBodySlotName = TEXT("UpperBody");
 
+	// 전신 동작 몽타주 슬롯 (파쿠르)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") FName FullBodySlotName = TEXT("DefaultSlot");
+
 private:
 	//~ [동작]
-	// 상체 동작을 덮을지, 사격 반동을 더할지 갱신
-	void UpdateUpperBodyAlpha();
+	// 상체 동작을 덮을지, 전신 동작의 비율, 사격 반동을 더할지 갱신
+	void UpdateMontageAlphas();
 
 
 	//~=====================================================================
@@ -336,4 +344,32 @@ private:
 	// 이전 프레임 조준 트레이스가 맞은 점과 면의 법선 (같은 면이 이어지는지 판단, 법선 0 = 맞은 곳 없음)
 	FVector PreviousAimHitPoint  = FVector::ZeroVector;
 	FVector PreviousAimHitNormal = FVector::ZeroVector;
+
+
+	//~=====================================================================
+	//~ 9. 파쿠르 (전신 클립 재생, 턱을 짚는 왼손)
+	//~=====================================================================
+
+public:
+	//~ [조회] 리타겟 애님 인스턴스가 사용
+	// 전신 동작의 비율 (그만큼 왼손을 총에서 놓음)
+	float GetFullBodyAlpha() const { return FullBodyAlpha; }
+
+	// 턱을 짚은 왼손의 위치 (월드)와 세기 (짚지 않으면 0)
+	float GetLedgeHand(FVector& OutLocation) const;
+
+protected:
+	//~ [설정]
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float ParkourBlendInTime  = 0.12f;	// 파쿠르 클립이 섞여 들어가는 시간
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float ParkourBlendOutTime = 0.2f;	// 끝난 뒤 걷기·낙하로 섞이는 시간
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float LedgeHandHeight	 = 6.f;		// 짚었을 때 손목 뼈가 턱에서 떠 있는 높이 (cm)
+
+private:
+	//~ [동작]
+	// 파쿠르가 시작·끝나는 순간 클립을 재생·정지
+	void UpdateParkour();
+
+	//~ [상태]
+	// 재생 중인 파쿠르 (없으면 nullptr)
+	UPROPERTY(Transient) TObjectPtr<UAnimMontage> ParkourMontage;
 };

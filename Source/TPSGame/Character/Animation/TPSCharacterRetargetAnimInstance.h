@@ -72,6 +72,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") float    LeftHandIKAlpha    = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FRotator LeftHandIKRotation = FRotator::ZeroRotator;
 
+	// 턱을 짚는 왼손 (파쿠르, 위치만 맞추고 손 방향은 클립 그대로)
+	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FVector LedgeHandIKLocation = FVector::ZeroVector;	// 목표 위치 (컴포넌트 공간)
+	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") float   LedgeHandIKAlpha    = 0.f;					// IK 세기
+
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName RightHandBoneName	   = TEXT("CC_Base_R_Hand");	// 총이 붙은 손 (왼손 위치·총구 위치의 기준 뼈)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName LeftHandBoneName	   = TEXT("CC_Base_L_Hand");	// 확인용 표시에서 실제 손 위치를 읽을 뼈
@@ -86,6 +90,9 @@ protected:
 private:
 	//~ [동작]
 	void UpdateLeftHandIK(const ATPSWeapon* Weapon);
+
+	// 턱을 짚는 왼손 (파쿠르)
+	void UpdateLedgeHandIK();
 
 
 	//~=====================================================================

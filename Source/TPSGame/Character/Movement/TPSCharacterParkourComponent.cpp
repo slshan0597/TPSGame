@@ -25,6 +25,12 @@ static FVector GetClipRoot(const FTPSParkourClip& Clip, float Time)
 	return Clip.Animation->ExtractRootTrackTransform(FAnimExtractContext(static_cast<double>(Time)), nullptr).GetTranslation();
 }
 
+// 시작한 자리·방향과 클립의 차이를 없앤 정도 (0 = 시작한 그대로, 1 = AlignTime부터 클립에 맞음)
+static float GetAlignAlpha(const FTPSParkourClip& Clip, const FTPSParkourTarget& Target, float Time)
+{
+	return FMath::Clamp((Time - Target.StartTime) / (Clip.AlignTime - Target.StartTime), 0.f, 1.f);
+}
+
 // 장애물을 아래에서 위로 훑는 한 칸의 높이 (cm, 칸이 서로 붙어 있어 가는 가로 봉도 놓치지 않음)
 static constexpr float ParkourSliceHeight = 10.f;
 
@@ -91,6 +97,7 @@ bool UTPSCharacterParkourComponent::FindParkour(FTPSParkourTarget& OutTarget) co
 		FTPSParkourTarget Target;
 
 		Target.StartLocation = Feet;
+		Target.StartYaw		 = static_cast<float>(Character->GetActorRotation().Yaw);
 		Target.bRunning		 = bRunning;
 
 		if (FindLedge(Front, Feet, Middle, Target) && FindLanding(Feet, Target))
@@ -316,7 +323,7 @@ FVector UTPSCharacterParkourComponent::GetFeetAt(const FTPSParkourTarget& Target
 	{
 		const FVector Start		  = GetClipRoot(*Clip, Target.StartTime);
 		const FVector StartOffset = Target.StartLocation - (Ledge - Target.WallNormal * (Start.Y - Edge.Y));
-		const double  OffsetScale = 1.0 - FMath::Clamp((Time - Target.StartTime) / (Clip->AlignTime - Target.StartTime), 0.f, 1.f);
+		const double  OffsetScale = 1.0 - GetAlignAlpha(*Clip, Target, Time);
 
 		FVector Feet = Ledge - Target.WallNormal * (Root.Y - Edge.Y) + StartOffset * OffsetScale;
 
@@ -334,6 +341,25 @@ FVector UTPSCharacterParkourComponent::GetFeetAt(const FTPSParkourTarget& Target
 	Feet.Z = FMath::Lerp(Land.Z, Ledge.Z, HeightLeft);
 
 	return Feet;
+}
+
+/**
+ * 클립 시간 Time일 때의 몸 방향
+ *	- 턱을 지나기 전: 시작한 방향 -> 장애물 정면 (AlignTime까지)
+ *	- 턱을 지난 뒤: 장애물 정면 -> 카메라 방향 (끝나는 순간 몸이 카메라 쪽으로 튀지 않게)
+ */
+FRotator UTPSCharacterParkourComponent::GetRotationAt(const FTPSParkourTarget& Target, float Time, float ViewYaw) const
+{
+	const FTPSParkourClip* Clip = GetClip(Target);
+	const FRotator		   View = FRotator(0.f, ViewYaw, 0.f);
+
+	if (!Clip) return View;
+
+	const FRotator Wall = (-Target.WallNormal).Rotation();
+
+	if (Time < Clip->LedgeTime) return FMath::Lerp(FRotator(0.f, Target.StartYaw, 0.f), Wall, GetAlignAlpha(*Clip, Target, Time));
+
+	return FMath::Lerp(Wall, View, FMath::Clamp((Time - Clip->LedgeTime) / (Clip->EndTime - Clip->LedgeTime), 0.f, 1.f));
 }
 
 

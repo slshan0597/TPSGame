@@ -32,6 +32,7 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 
 	UpdateSpineAim(DeltaSeconds, Weapon);
 	UpdateLeftHandIK(Weapon);
+	UpdateLedgeHandIK();
 }
 
 
@@ -138,7 +139,8 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 
 	// 몽타주 자체의 비율 (그래프에서 슬롯을 어떻게 섞는지와 무관 -> 재장전 중 앉고 일어설 때도 왼손이 총열 덮개로 끌려가지 않음)
 	const float ActionWeight	   = Source ? FMath::Clamp(Source->CalcSlotMontageLocalWeight(ActionSlotName), 0.f, 1.f) : 0.f;
-	const float GripWeight		   = 1.f - ActionWeight;
+	const float FullBodyWeight	   = Source ? Source->GetFullBodyAlpha() : 0.f;	// 전신 동작(파쿠르)만큼 총을 놓음
+	const float GripWeight		   = FMath::Max(1.f - ActionWeight - FullBodyWeight, 0.f);
 	const float MagazineGripWeight = bReloadTargets ? MagazineGripCurve : 0.f;
 	const float BoltGripWeight	   = bReloadTargets ? BoltGripCurve : 0.f;
 	const float TotalWeight		   = GripWeight + MagazineGripWeight + BoltGripWeight;
@@ -197,6 +199,22 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 		if (MagazineGripWeight > 0.f) DrawDebugSphere(World, MagazineGripTM.GetLocation(), 2.f, 8, FColor::Blue);	// 탄창을 쥐는 자리
 		if (BoltGripWeight > 0.f)	  DrawDebugSphere(World, BoltGripTM.GetLocation(), 2.f, 8, FColor::Cyan);		// 노리쇠 손잡이
 	}
+}
+
+
+/**
+ * 턱을 짚는 왼손 (파쿠르)
+ *	- 목표 위치와 세기는 마네킹 애님 인스턴스가 클립의 손 위치로 계산, 여기서는 메시 컴포넌트 공간으로 바꾸기만 함
+ */
+void UTPSCharacterRetargetAnimInstance::UpdateLedgeHandIK()
+{
+	const UTPSCharacterAnimInstance* Source = Character ? Character->GetSourceAnimInstance() : nullptr;
+
+	FVector HandLocation = FVector::ZeroVector;
+
+	LedgeHandIKAlpha = Source ? Source->GetLedgeHand(HandLocation) : 0.f;
+
+	if (LedgeHandIKAlpha > 0.f) LedgeHandIKLocation = GetSkelMeshComponent()->GetComponentTransform().InverseTransformPosition(HandLocation);
 }
 
 

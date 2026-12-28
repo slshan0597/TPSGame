@@ -4,9 +4,11 @@
 #include "Character/Animation/TPSCharacterAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
 #include "Character/Animation/TPSCharacterWeaponAnimSet.h"
+#include "Character/Movement/TPSCharacterMovementComponent.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
+#include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -43,7 +45,8 @@ void UTPSCharacterAnimInstance::NativeUpdateAnimation(float DeltaSeconds)
 	UpdateSlideFloor(DeltaSeconds);
 	UpdateADSAlpha(DeltaSeconds);
 	UpdateHoldPose(DeltaSeconds);
-	UpdateUpperBodyAlpha();
+	UpdateParkour();
+	UpdateMontageAlphas();
 	UpdateFireKick(DeltaSeconds);
 	UpdateTriggerFinger(DeltaSeconds);
 	UpdateAim(DeltaSeconds);
@@ -103,10 +106,11 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 {
 	const bool bWasSliding = bIsSliding;
 
-	Velocity	= MovementComponent->Velocity;
-	GroundSpeed = Velocity.Size2D();
-	bIsSliding  = Character->GetMoveState() == ETPSMoveState::Sliding;
-	bShouldMove = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero() && !bIsSliding;
+	Velocity	  = MovementComponent->Velocity;
+	GroundSpeed   = Velocity.Size2D();
+	bIsSliding	  = Character->GetMoveState() == ETPSMoveState::Sliding;
+	bIsParkouring = Character->GetMoveState() == ETPSMoveState::Parkour;
+	bShouldMove   = GroundSpeed > MoveSpeedThreshold && !MovementComponent->GetCurrentAcceleration().IsZero() && !bIsSliding;
 
 	// 슬라이딩을 시작한 순간의 이동 방향과 일어나기 시작할 속도를 정함 (모든 화면이 속도에서 읽으므로 따로 복제하지 않음)
 	if (bIsSliding && !bWasSliding)
@@ -133,7 +137,7 @@ void UTPSCharacterAnimInstance::UpdateSlidePose()
 	else if (GroundSpeed <= SlideRiseSpeed)	SlidePose = 2;
 	else if (SlidePose == 0)				SlidePose = 1;
 
-	bFootPlacement = !bIsSliding;
+	bFootPlacement = !bIsSliding && !bIsParkouring;	// 파쿠르에서는 공중의 몸을 바닥으로 끌어당기므로 끔
 }
 
 /**
@@ -178,7 +182,10 @@ void UTPSCharacterAnimInstance::UpdateBodyLean(float DeltaSeconds)
 	const USkeletalMeshComponent* MeshComp			 = GetSkelMeshComponent();
 	const FVector				  HorizontalVelocity = FVector(Velocity.X, Velocity.Y, 0.f);
 
-	LeanVelocity = FMath::VInterpTo(LeanVelocity, HorizontalVelocity, DeltaSeconds, BodyLeanSpeed);
+	// 파쿠르 중에는 속도가 바로 바뀌어도 기울지 않게 빠르게 따라감 (몸의 움직임은 클립이 맡음)
+	constexpr float ParkourLeanSpeed = 25.f;
+
+	LeanVelocity = FMath::VInterpTo(LeanVelocity, HorizontalVelocity, DeltaSeconds, bIsParkouring ? ParkourLeanSpeed : BodyLeanSpeed);
 
 	// 기울기 (메시 공간 방향, 크기 = 라디안)
 	const float	  RadiansPerSpeed = FMath::DegreesToRadians(BodyLeanAngle) / 100.f;
@@ -261,8 +268,8 @@ void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
 	LastActorYaw  = ActorYaw;
 	RootYawOffset = FRotator::NormalizeAxis(RootYawOffset - YawDelta);
 
-	if (!bShouldMove && !bIsFalling && !bIsSliding) ProcessTurnYawCurve();
-	else											RootYawOffset = FMath::FInterpTo(RootYawOffset, TargetOffset, DeltaSeconds, RootYawOffsetBlendOutSpeed);
+	if (!bShouldMove && !bIsFalling && !bIsSliding && !bIsParkouring) ProcessTurnYawCurve();
+	else															  RootYawOffset = FMath::FInterpTo(RootYawOffset, TargetOffset, DeltaSeconds, RootYawOffsetBlendOutSpeed);
 
 	RootYawOffset = FMath::Clamp(RootYawOffset, -RootYawOffsetLimit, RootYawOffsetLimit);
 }
@@ -387,9 +394,10 @@ void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
  *	- 'CalcSlotMontageLocalWeight'	: 이 슬롯에서 재생 중인 몽타주의 비율 (엔진이 몽타주를 먼저 갱신하므로 이번 프레임 값)
  *	- 슬롯 노드가 계산되어야 채워지는 GetSlotMontageGlobalWeight는 쓰지 않음 (0으로 꺼 두면 다시 켜지지 않음)
  */
-void UTPSCharacterAnimInstance::UpdateUpperBodyAlpha()
+void UTPSCharacterAnimInstance::UpdateMontageAlphas()
 {
 	UpperBodyAlpha = (CalcSlotMontageLocalWeight(UpperBodySlotName) > 0.f) ? 1.f : 0.f;
+	FullBodyAlpha  = FMath::Clamp(CalcSlotMontageLocalWeight(FullBodySlotName), 0.f, 1.f);
 	FireAlpha	   = (CalcSlotMontageLocalWeight(FireSlotName) > 0.f) ? 1.f : 0.f;
 }
 
@@ -546,4 +554,64 @@ bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const
 	OutAimPoint = SmoothedAimPoint;
 
 	return true;
+}
+
+
+//======================================================================
+// 9. 파쿠르 (전신 클립 재생, 턱을 짚는 왼손)
+//======================================================================
+
+/**
+ * 파쿠르가 시작·끝나는 순간 클립을 재생·정지
+ *	- 이동 상태(모든 화면에 있음)가 바뀌는 것만 봄 -> 재생을 알리는 RPC가 없고, 서버와 맞추느라 다시 계산해도 다시 재생하지 않음
+ *	- 지금 클립 시간에서 이동과 같은 빠르기로 재생 -> 몸의 이동과 손발이 맞음
+ *	- 끝나면 클립이 이어서 재생되며 섞여 나감
+ */
+void UTPSCharacterAnimInstance::UpdateParkour()
+{
+	if (bIsParkouring && !ParkourMontage)
+	{
+		const UTPSCharacterMovementComponent* MoveComp = CastChecked<UTPSCharacterMovementComponent>(MovementComponent);
+		const FTPSParkourClip*				  Clip	   = MoveComp->GetParkourClip();
+
+		if (Clip) ParkourMontage = PlaySlotAnimationAsDynamicMontage(Clip->Animation.Get(), FullBodySlotName, ParkourBlendInTime, ParkourBlendOutTime, Clip->PlayRate, 1, -1.f, MoveComp->GetParkourTime());
+	}
+	else if (!bIsParkouring && ParkourMontage)
+	{
+		Montage_Stop(ParkourBlendOutTime, ParkourMontage);
+
+		ParkourMontage = nullptr;
+	}
+}
+
+/**
+ * 턱을 짚은 왼손
+ *	- 좌우·앞뒤: 클립의 손 위치 그대로 (이번 프레임 마네킹 자세), 턱의 두께를 벗어나면 안쪽으로
+ *	- 높이: 실제 턱의 높이 -> 턱이 클립보다 높거나 낮아도, 보이는 캐릭터의 팔 길이가 달라도 손이 턱을 향함
+ *	- 세기: 짚는 시간 앞뒤로 FadeTime 동안 켜고 끔 (클립 시간)
+ */
+float UTPSCharacterAnimInstance::GetLedgeHand(FVector& OutLocation) const
+{
+	if (!bIsParkouring || !ParkourMontage) return 0.f;
+
+	constexpr float FadeTime = 0.1f;
+
+	const UTPSCharacterMovementComponent* MoveComp = CastChecked<UTPSCharacterMovementComponent>(MovementComponent);
+	const FTPSParkourClip*				  Clip	   = MoveComp->GetParkourClip();
+
+	if (!Clip) return 0.f;
+
+	const float Time  = Montage_GetPosition(ParkourMontage);
+	const float Alpha = FMath::Clamp(FMath::Min(Time - Clip->HandStartTime, Clip->HandEndTime - Time) / FadeTime + 1.f, 0.f, 1.f);
+
+	if (Alpha <= 0.f) return 0.f;
+
+	const FTPSParkourTarget& Parkour = MoveComp->GetParkour();
+	const FVector			 Hand	 = GetSkelMeshComponent()->GetSocketLocation(TEXT("hand_l"));
+	const double			 Inside  = FVector::DotProduct(Parkour.LedgeLocation - Hand, Parkour.WallNormal);	// 턱의 앞 모서리에서 안쪽으로 들어간 거리
+
+	OutLocation   = Hand + Parkour.WallNormal * (Inside - FMath::Clamp(Inside, 0.0, static_cast<double>(Parkour.Depth)));
+	OutLocation.Z = Parkour.LedgeLocation.Z + LedgeHandHeight;
+
+	return Alpha;
 }

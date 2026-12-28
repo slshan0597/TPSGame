@@ -65,6 +65,9 @@ public:
 
 		MoveComp->Parkour	  = Parkour;
 		MoveComp->ParkourTime = ParkourTime;
+
+		// 요청한 이동은 그때의 몸 방향으로 다시 판정 (지금은 이미 장애물 쪽으로 돌아가 있음)
+		if (bWantsToParkour) C->SetActorRotation(StartRotation);
 	}
 
 	// 의사를 엔진이 비워 둔 칸에 실음 (슬라이딩 0, 파쿠르 1)
@@ -125,6 +128,7 @@ void UTPSCharacterMovementComponent::GetLifetimeReplicatedProps(TArray<FLifetime
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME_CONDITION(UTPSCharacterMovementComponent, bReplicatedSliding, COND_SimulatedOnly);	// 본인은 직접 계산하므로 다른 화면에만
+	DOREPLIFETIME_CONDITION(UTPSCharacterMovementComponent, Parkour, COND_SimulatedOnly);
 }
 
 
@@ -261,6 +265,16 @@ const UTPSCharacterParkourComponent* UTPSCharacterMovementComponent::GetParkourC
 	return CastChecked<ATPSPlayerCharacter>(CharacterOwner)->GetParkourComponent();
 }
 
+const FTPSParkourClip* UTPSCharacterMovementComponent::GetParkourClip() const
+{
+	return GetParkourComponent()->GetClip(Parkour);
+}
+
+float UTPSCharacterMovementComponent::GetParkourTime() const
+{
+	return CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy ? Parkour.StartTime : ParkourTime;
+}
+
 /**
  * 파쿠르 요청 (이동 상태 컴포넌트가 점프 키를 처리할 때 먼저 물어봄)
  *	- 여기서는 할 수 있는지만 확인하고, 실제 시작은 다음 이동에서 서버와 같은 순서로
@@ -304,11 +318,9 @@ void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iteration
 {
 	if (DeltaTime < MIN_TICK_TIME) return;
 
-	const FQuat Rotation = UpdatedComponent->GetComponentQuat();
-
 	if (CharacterOwner->GetLocalRole() == ROLE_SimulatedProxy)
 	{
-		MoveUpdatedComponent(Velocity * DeltaTime, Rotation, false);
+		MoveUpdatedComponent(Velocity * DeltaTime, UpdatedComponent->GetComponentQuat(), false);
 
 		return;
 	}
@@ -331,12 +343,14 @@ void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iteration
 
 	ParkourTime += Step * Clip->PlayRate;
 
-	const FVector NewFeet	  = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
-	const FVector NewLocation = NewFeet + FVector(0.f, 0.f, CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	// 몸 방향도 여기서 정함 (카메라를 따라 도는 것은 파쿠르 중에 멈춤, 플레이어 캐릭터의 FaceRotation)
+	const FVector  NewFeet	   = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
+	const FRotator NewRotation = ParkourComponent->GetRotationAt(Parkour, ParkourTime, static_cast<float>(CharacterOwner->GetControlRotation().Yaw));
+	const FVector  NewLocation = NewFeet + FVector(0.f, 0.f, CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 
 	if (Step > UE_KINDA_SMALL_NUMBER) Velocity = (NewFeet - OldFeet) / Step;
 
-	MoveUpdatedComponent(NewLocation - UpdatedComponent->GetComponentLocation(), Rotation, false);
+	MoveUpdatedComponent(NewLocation - UpdatedComponent->GetComponentLocation(), NewRotation, false);
 
 	if (DeltaTime < TimeLeft) return;
 
