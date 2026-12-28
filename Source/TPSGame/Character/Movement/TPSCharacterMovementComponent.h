@@ -113,8 +113,8 @@ public:
 	// 파쿠르 중인지 (모든 화면: 이동 모드는 엔진이 복제함, 커스텀 이동 모드는 파쿠르에만 씀)
 	bool IsParkouring() const { return MovementMode == MOVE_Custom; }
 
-	// 앉은 채로 끝나는 파쿠르 중인지 (끝나는 자리의 천장이 낮음)
-	bool IsParkouringToCrouch() const { return IsParkouring() && Parkour.bCrouchAtEnd; }
+	// 파쿠르를 요청했거나 하는 중인지 (본인 화면)
+	bool WantsToParkour() const { return bWantsToParkour || IsParkouring(); }
 
 	// 지금(마지막) 파쿠르의 대상과 클립 (모든 화면)
 	const FTPSParkourTarget& GetParkour()	  const { return Parkour; }
@@ -122,9 +122,6 @@ public:
 
 	// 지금 클립 시간 (다른 화면은 시작 시간만 앎)
 	float GetParkourTime() const;
-
-	// 앉을 수 있는 상태인지 (엔진은 커스텀 이동 모드에서 앉기를 막음 -> 앉은 채로 끝나는 파쿠르는 허용)
-	virtual bool CanCrouchInCurrentState() const override;
 
 protected:
 	//~ [이벤트]

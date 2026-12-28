@@ -310,7 +310,7 @@ void UTPSCharacterMovementComponent::StartParkour()
  * 경로를 따라 이동
  *	- 위치를 시간으로 바로 정함 -> 프레임이 달라도 본인과 서버의 경로가 같음
  *	- 충돌 검사 없이 옮김: 지나갈 공간은 시작할 때 이미 확인했고, 턱에 닿는 동작이라 검사하면 걸림
- *	- 발 위치에 지금 캡슐의 절반 높이를 더함 (도중에 앉아도 발 위치가 같음)
+ *	- 발 위치에 캡슐의 절반 높이를 더함
  *	- 끝나면 앞으로 가던 속도를 없앰, 떨어지는 경우에는 내려가던 속도만 남김 (모두 없애면 공중에서 한 번 멈춤)
  *	- 다른 화면: 엔진이 복제된 속도로 위치를 이어 줄 때 불림 -> 속도만큼만 옮김
  */
@@ -336,20 +336,21 @@ void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iteration
 		return;
 	}
 
-	const float	  TimeLeft = FMath::Max(Parkour.EndTime - ParkourTime, 0.f);
-	const float	  Step	   = FMath::Min(DeltaTime, TimeLeft);
-	const FVector OldFeet  = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
+	// ParkourTime은 클립 시간이므로, 실제 시간에 재생 배율을 곱해 더함
+	const float TimeLeft = FMath::Max((Parkour.EndTime - ParkourTime) / Parkour.PlayRate, 0.f);
+	const float Step	 = FMath::Min(DeltaTime, TimeLeft);
 
-	ParkourTime += Step;
+	ParkourTime += Step * Parkour.PlayRate;
 
 	// 몸 방향도 여기서 정함 (카메라를 따라 도는 것은 파쿠르 중에 멈춤, 플레이어 캐릭터의 FaceRotation)
 	const FVector  NewFeet	   = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
 	const FRotator NewRotation = ParkourComponent->GetRotationAt(Parkour, ParkourTime, static_cast<float>(CharacterOwner->GetControlRotation().Yaw));
 	const FVector  NewLocation = NewFeet + FVector(0.f, 0.f, CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
+	const FVector  Delta	   = NewLocation - UpdatedComponent->GetComponentLocation();
 
-	if (Step > UE_KINDA_SMALL_NUMBER) Velocity = (NewFeet - OldFeet) / Step;
+	if (Step > UE_KINDA_SMALL_NUMBER) Velocity = Delta / Step;
 
-	MoveUpdatedComponent(NewLocation - UpdatedComponent->GetComponentLocation(), NewRotation, false);
+	MoveUpdatedComponent(Delta, NewRotation, false);
 
 	if (DeltaTime < TimeLeft) return;
 
@@ -358,12 +359,6 @@ void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iteration
 	SetMovementMode(Parkour.bDropAtEnd ? MOVE_Falling : MOVE_Walking);
 	StartNewPhysics(DeltaTime - Step, Iterations);
 }
-
-bool UTPSCharacterMovementComponent::CanCrouchInCurrentState() const
-{
-	return IsParkouringToCrouch() || Super::CanCrouchInCurrentState();
-}
-
 
 //======================================================================
 // 이동 예측 (본인이 먼저 움직이고 서버가 확인, 다르면 지난 이동을 다시 계산)

@@ -125,9 +125,10 @@ ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitial
 	// 파쿠르 규칙: 모두 불가 (손과 몸을 다 쓰는 동작)
 	FTPSActionRules ParkourRules;
 
-	ParkourRules.bCanADS		 = false;
-	ParkourRules.bCanFire		 = false;
-	ParkourRules.bCanStartAction = false;
+	ParkourRules.bCanADS		    = false;
+	ParkourRules.bCanFire			= false;
+	ParkourRules.bCanStartAction    = false;
+	ParkourRules.bCanSwitchFireMode = false;
 
 	MoveStateRules.Add(ETPSMoveState::Parkour, ParkourRules);
 }

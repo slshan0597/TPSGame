@@ -231,7 +231,7 @@ void UTPSCharacterMoveStateComponent::OnJumpPressed()
 /**
  * 앉기 요청 갱신 (본인 화면, Tick)
  *	- 우선순위: 공중 > 앉기·달리기 (나중에 누른 쪽) > 서기, 조준·사격·재장전 중에는 달릴 수 없으므로 앉기가 유지됨
- *	- 공중: 자세를 바꾸지 않음, 착지하면 그때의 의사대로 (점프를 막 누른 프레임도 같음: 다시 앉으면 점프가 취소됨)
+ *	- 공중·파쿠르: 자세를 바꾸지 않음, 끝나면 그때의 의사대로 (점프 키를 막 누른 프레임도 같음: 다시 앉으면 점프·파쿠르가 취소됨)
  *	- 슬라이딩: 끝날 때까지 앉은 높이를 유지 (홀드에서 키를 떼거나 달리기 키를 눌러도), 끝나면 그때의 의사대로
  *	- 달리기: 달리기 키를 나중에 눌렀고 실제로 달릴 조건이 갖춰지면 일어섬
  *	  토글은 앉기를 끝냄 / 홀드는 달리는 동안만 일어서고 끝나면 다시 앉음
@@ -244,23 +244,11 @@ void UTPSCharacterMoveStateComponent::RefreshCrouch()
 	const ATPSCharacterBase*		Character = GetOwnerCharacter();
 	UTPSCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement<UTPSCharacterMovementComponent>();
 
-	if (MoveComp->IsFalling() || Character->bPressedJump) return;
+	if (MoveComp->IsFalling() || Character->bPressedJump || MoveComp->WantsToParkour()) return;
 
 	if (MoveComp->WantsToSlide())
 	{
 		MoveComp->bWantsToCrouch = true;
-
-		return;
-	}
-
-	// 파쿠르: 서서 함, 끝나는 자리의 천장이 낮으면 앉음 (토글은 끝난 뒤에도 앉아 있음 / 홀드는 천장을 벗어나면 일어섬)
-	if (MoveComp->IsParkouring())
-	{
-		const bool bToCrouch = MoveComp->IsParkouringToCrouch();
-
-		if (bToCrouch && bToggleCrouch) bCrouchWanted = true;
-
-		MoveComp->bWantsToCrouch = bToCrouch;
 
 		return;
 	}

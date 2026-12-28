@@ -24,7 +24,7 @@ enum class ETPSParkourType : uint8
 /**
  * 파쿠르 동작 하나의 클립과 시간 (시간은 모두 클립 안의 초)
  *	- 몸의 이동 경로는 클립의 루트 뼈에서 읽음 (거리·높이를 따로 적지 않음)
- *	- 재생 속도는 1로 고정 -> 걸리는 시간은 시작과 끝으로 조절
+ *	- 시작부터 끝까지를 파쿠르 시간(WalkDuration, RunDuration)에 맞춰 늘리거나 줄임 (클립 에셋의 Rate Scale은 1로 둠)
  */
 USTRUCT()
 struct FTPSParkourClip
@@ -32,15 +32,14 @@ struct FTPSParkourClip
 	GENERATED_BODY()
 
 	FTPSParkourClip() = default;
-	FTPSParkourClip(float InStartTime, float InAlignTime, float InLedgeTime, float InEndTime, float InHandStartTime, float InHandEndTime)
-		: StartTime(InStartTime), AlignTime(InAlignTime), LedgeTime(InLedgeTime), EndTime(InEndTime), HandStartTime(InHandStartTime), HandEndTime(InHandEndTime)
+	FTPSParkourClip(float InStartTime, float InLedgeTime, float InEndTime, float InHandStartTime, float InHandEndTime)
+		: StartTime(InStartTime), LedgeTime(InLedgeTime), EndTime(InEndTime), HandStartTime(InHandStartTime), HandEndTime(InHandEndTime)
 	{
 	}
 
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour") TObjectPtr<UAnimSequence> Animation;	// 숨은 마네킹용 클립 (비우면 이 동작을 하지 않음)
 
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float StartTime	  = 0.f;	// 시작
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float AlignTime	  = 0.f;	// 시작한 자리와 클립의 차이가 다 사라지는 순간
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float LedgeTime	  = 0.f;	// 몸이 턱의 앞 모서리를 지나는 순간
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float EndTime		  = 0.f;	// 끝 (멈춰 섬)
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour") float HandStartTime = 0.f;	// 왼손이 턱을 짚는 순간
@@ -62,15 +61,14 @@ struct FTPSParkourTarget
 	UPROPERTY() FVector WallNormal	  = FVector::ForwardVector;	// 장애물 앞면이 향하는 방향 (수평, 캐릭터 쪽)
 	UPROPERTY() FVector LandLocation  = FVector::ZeroVector;	// 끝나는 자리의 바닥 (떨어지는 경우 턱 너머의 떨어지기 시작하는 자리)
 
-	UPROPERTY() float Height	= 0.f;	// 발바닥부터 턱까지 (cm)
 	UPROPERTY() float Depth		= 0.f;	// 턱의 두께 (cm, 넘을 수 있는 두께보다 크면 더 재지 않고 그 값보다 크게만 둠)
 	UPROPERTY() float StartYaw  = 0.f;	// 시작한 순간의 몸 방향 (월드 Yaw)
 	UPROPERTY() float StartTime = 0.f;	// 클립의 시작 위치 (초)
-	UPROPERTY() float EndTime	= 0.f;	// 클립의 끝 위치 (초, 넘은 뒤 떨어지면 내려오는 도중)
+	UPROPERTY() float EndTime   = 0.f;	// 클립의 끝 위치 (초, 넘은 뒤 떨어지면 내려오는 도중)
+	UPROPERTY() float PlayRate  = 1.f;	// 재생 배율 (파쿠르 시간에 맞춰 자동으로 정함, 이동과 재생이 같은 값을 씀)
 
-	UPROPERTY() bool bRunning	  = false;	// 달려와서 하는 동작인지 (달리기용 클립)
-	UPROPERTY() bool bCrouchAtEnd = false;	// 끝나는 자리의 천장이 낮아 앉아야 하는지
-	UPROPERTY() bool bDropAtEnd   = false;	// 건너편 바닥이 없거나 너무 깊은지 (넘은 뒤 낙하)
+	UPROPERTY() bool bRunning   = false;	// 달려와서 하는 동작인지 (달리기용 클립)
+	UPROPERTY() bool bDropAtEnd = false;	// 건너편 바닥이 없거나 너무 깊은지 (넘은 뒤 낙하)
 };
 
 /**
@@ -113,6 +111,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float MaxLowHeight   = 120.f;	// 이 높이까지 (높으면 점프)
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float MaxHurdleDepth = 60.f;		// 넘기: 이 두께까지 (두꺼우면 올라서기)
 
+	//~ [설정] 파쿠르 시간 (초, 시작부터 끝까지, 클립을 이 시간에 맞춰 재생)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0.1")) float WalkDuration = 1.f;		// 걷기·제자리
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0.1")) float RunDuration  = 0.75f;	// 달리기
+
 	//~ [설정] 시작 조건
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float RunMinSpeed = 500.f;	// 이 속도부터 달려와서 하는 동작 (걷기 400, 달리기 800)
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float WalkReach	 = 100.f;	// 걷기·제자리: 캐릭터 중심에서 장애물까지 최대 거리
@@ -120,28 +122,25 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0", ClampMax = "80")) float MaxFacingAngle = 45.f;	// 장애물 정면에서 비스듬해도 되는 최대 각도
 
-	//~ [설정] 동작별 클립 (시작, 맞춤, 턱, 끝, 왼손 짚음, 왼손 뗌)
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip HurdleRun  = FTPSParkourClip(0.44f, 0.75f, 0.80f, 1.04f, 0.73f, 0.90f);	// 달려와서 넘기
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip HurdleWalk = FTPSParkourClip(0.66f, 0.95f, 1.07f, 1.60f, 0.87f, 1.27f);	// 걷다가·제자리에서 넘기
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip MantleRun  = FTPSParkourClip(0.30f, 0.60f, 0.68f, 0.80f, 0.55f, 0.60f);	// 달려와서 올라서기
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip MantleWalk = FTPSParkourClip(0.25f, 0.55f, 0.75f, 1.13f, 0.35f, 0.50f);	// 걷다가·제자리에서 올라서기
+	//~ [설정] 동작별 클립 (시작, 턱, 끝, 왼손 짚음, 왼손 뗌)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip HurdleRun  = FTPSParkourClip(0.44f, 0.80f, 1.04f, 0.73f, 0.90f);	// 달려와서 넘기
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip HurdleWalk = FTPSParkourClip(0.66f, 1.07f, 1.60f, 0.87f, 1.27f);	// 걷다가·제자리에서 넘기
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip MantleRun  = FTPSParkourClip(0.30f, 0.68f, 0.80f, 0.55f, 0.60f);	// 달려와서 올라서기
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip MantleWalk = FTPSParkourClip(0.25f, 0.75f, 1.13f, 0.35f, 0.50f);	// 걷다가·제자리에서 올라서기
 
 private:
 	//~ [조회]
 	// 넘은 뒤 떨어질 때 클립을 끝낼 위치
 	float FindDropTime(const FTPSParkourClip& Clip) const;
 
-	// 막힌 면 바로 위의 턱 (FreeHeight: 비어 있기 시작한 칸의 가운데 높이)
-	bool FindLedge(const FHitResult& Front, const FVector& Feet, float FreeHeight, FTPSParkourTarget& OutTarget) const;
-
 	// 동작 종류와 끝나는 자리 (턱을 찾은 뒤)
-	bool FindLanding(const FVector& Feet, FTPSParkourTarget& OutTarget) const;
+	bool FindLanding(FTPSParkourTarget& OutTarget) const;
 
 	// 캐릭터(캡슐)를 막는 것이 있는지 쓸어 봄 (Shape를 비우면 선)
 	bool Sweep(FHitResult& OutHit, const FVector& Start, const FVector& End, const FCollisionShape& Shape = FCollisionShape(), const FQuat& Rotation = FQuat::Identity) const;
 
-	// 이 바닥 위에 절반 높이 HalfHeight의 캡슐이 들어가는지
-	bool FitsAt(const FVector& Floor, const FVector& FloorNormal, float HalfHeight) const;
+	// 이 바닥 위에 선 캡슐이 들어가는지
+	bool FitsStanding(const FVector& Floor, const FVector& FloorNormal) const;
 
 	// 선 자세의 캡슐 절반 높이 (앉아 있어도 선 높이)
 	float GetStandHalfHeight() const;

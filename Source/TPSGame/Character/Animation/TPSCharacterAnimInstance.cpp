@@ -564,7 +564,7 @@ bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const
 /**
  * 파쿠르가 시작·끝나는 순간 클립을 재생·정지
  *	- 이동 상태(모든 화면에 있음)가 바뀌는 것만 봄 -> 재생을 알리는 RPC가 없고, 서버와 맞추느라 다시 계산해도 다시 재생하지 않음
- *	- 지금 클립 시간에서 원래 빠르기(1)로 재생, 이동도 같은 시간을 씀 -> 몸의 이동과 손발이 맞음
+ *	- 지금 클립 시간에서 이동과 같은 배율로 재생 -> 몸의 이동과 손발이 맞음
  *	- 끝나면 클립이 이어서 재생되며 섞여 나감
  */
 void UTPSCharacterAnimInstance::UpdateParkour()
@@ -574,7 +574,7 @@ void UTPSCharacterAnimInstance::UpdateParkour()
 		const UTPSCharacterMovementComponent* MoveComp = CastChecked<UTPSCharacterMovementComponent>(MovementComponent);
 		const FTPSParkourClip*				  Clip	   = MoveComp->GetParkourClip();
 
-		if (Clip) ParkourMontage = PlaySlotAnimationAsDynamicMontage(Clip->Animation.Get(), FullBodySlotName, ParkourBlendInTime, ParkourBlendOutTime, 1.f, 1, -1.f, MoveComp->GetParkourTime());
+		if (Clip) ParkourMontage = PlaySlotAnimationAsDynamicMontage(Clip->Animation.Get(), FullBodySlotName, ParkourBlendInTime, ParkourBlendOutTime, MoveComp->GetParkour().PlayRate, 1, -1.f, MoveComp->GetParkourTime());
 	}
 	else if (!bIsParkouring && ParkourMontage)
 	{

@@ -43,9 +43,10 @@ struct FTPSActionRules
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanADS			= true;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanFire		= true;
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanStartAction = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanADS			   = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanFire		   = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanStartAction    = true;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Rules") bool bCanSwitchFireMode = true;
 };
 
 /**
