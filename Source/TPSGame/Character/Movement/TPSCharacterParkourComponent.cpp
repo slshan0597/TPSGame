@@ -179,7 +179,7 @@ bool UTPSCharacterParkourComponent::FindLanding(FTPSParkourTarget& OutTarget) co
 
 	if (bThin) OutTarget.HandGap = FMath::Max(Clip->HandDepth - FMath::Max(OutTarget.Depth, HandLength), 0.f);
 
-	OutTarget.StartTime = Clip->StartTime;
+	OutTarget.StartTime = OutTarget.bRunning ? FindStartTime(*Clip, FVector::DotProduct(OutTarget.StartLocation - Ledge, Normal) - OutTarget.HandGap) : Clip->StartTime;
 	OutTarget.EndTime   = Clip->EndTime;
 	OutTarget.PlayRate  = (Clip->EndTime - Clip->StartTime) / (OutTarget.bInAir ? HighDuration : OutTarget.bRunning ? RunDuration : WalkDuration);
 
@@ -266,6 +266,29 @@ const FTPSParkourClip* UTPSCharacterParkourComponent::GetClip(const FTPSParkourT
 	else if (Target.Type == ETPSParkourType::Mantle) Clip = Target.bInAir ? &MantleHigh : Target.bRunning ? &MantleRun : &MantleWalk;
 
 	return Clip && Clip->Animation ? Clip : nullptr;
+}
+
+/**
+ * 달려와서 하는 동작의 클립을 시작할 위치
+ *	- 클립의 앞부분은 멀리서 달려오는 구간이라, 가까이서 처음부터 재생하면 제자리에서 달리다가 올라감
+ *	- 클립이 지금 거리(StartDistance)까지 다가온 순간부터, 단 발이 땅에서 떨어지기 전까지만 건너뜀 (뛰어오르는 동작은 항상 처음부터)
+ */
+float UTPSCharacterParkourComponent::FindStartTime(const FTPSParkourClip& Clip, double StartDistance) const
+{
+	constexpr float TimeStep = 0.01f;
+	const double	LedgeY   = GetClipRoot(Clip, Clip.LedgeTime).Y;
+	float			Time	 = Clip.StartTime;
+
+	while (Time + TimeStep < Clip.HandStartTime)
+	{
+		const FVector Next = GetClipRoot(Clip, Time + TimeStep);
+
+		if (LedgeY - Next.Y < StartDistance || Next.Z > 1.0) break;
+
+		Time += TimeStep;
+	}
+
+	return Time;
 }
 
 /**

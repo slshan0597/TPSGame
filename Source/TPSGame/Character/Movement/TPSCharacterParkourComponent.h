@@ -141,6 +141,9 @@ protected:
 
 private:
 	//~ [조회]
+	// 달려와서 하는 동작의 클립을 시작할 위치 (이미 가까이 있으면 달려오는 구간을 건너뜀)
+	float FindStartTime(const FTPSParkourClip& Clip, double StartDistance) const;
+
 	// 넘은 뒤 떨어질 때 클립을 끝낼 위치 (턱에서 DropHeight만큼 내려온 순간)
 	float FindDropTime(const FTPSParkourClip& Clip, double DropHeight) const;
 

@@ -51,6 +51,7 @@ void UTPSCharacterMoveStateComponent::RefreshMoveState(float DeltaSeconds)
  *	- 달리기 의사(bIsSprinting)를 조준과 같은 방식으로 로컬 적용 + 서버 전달, 실제로 달리는지는 IsSprintActive
  *	- 홀드(bToggleSprint 끔): 누르고 있는 동안
  *	- 토글(켬): 누르면 켜지고 떼어도 유지, 다시 누르거나 앉거나 달릴 조건이 깨지면 끝 (RefreshSprint)
+ *	- 벽 등에 막혀 있으면 켜지 않음 (홀드는 벗어나 움직이면 RefreshSprint가 켬, 토글은 다시 눌러야 함)
  */
 void UTPSCharacterMoveStateComponent::OnSprintPressed()
 {
@@ -67,7 +68,7 @@ void UTPSCharacterMoveStateComponent::OnSprintPressed()
 	bSprintOverCrouch = true;	// 앉아 있으면, 실제로 달리기 시작할 때 일어섬 (RefreshCrouch)
 	SprintBrokenTime  = 0.f;
 
-	SetSprinting(true);
+	if (!IsForwardBlocked()) SetSprinting(true);
 }
 
 void UTPSCharacterMoveStateComponent::OnSprintReleased()
@@ -78,7 +79,9 @@ void UTPSCharacterMoveStateComponent::OnSprintReleased()
 }
 
 /**
- * 토글 달리기 끝내기 (본인 화면, Tick)
+ * 달리기 의사 갱신 (본인 화면, Tick)
+ *	- 홀드: 키를 누르고 있고 막혀 있지 않은 동안 켬 -> 벽에 막히면 꺼지고, 벗어나 움직이면 저절로 다시 달림
+ *	- 토글: 막히면 끝, 그 밖에는 아래 조건
  *	- 키를 뗀 상태에서 달릴 조건(앞으로 이동, 조준/사격·동작 아님)이 SprintToggleGraceTime 동안 깨져 있으면 끝
  *	  -> 멈추거나 조준·사격·재장전을 하고 나면 저절로 다시 달리지 않음 (다시 달리려면 다시 누름)
  *	- 키를 누르고 있는 동안은 홀드처럼 끝내지 않음 (앞으로 이동 키보다 먼저 눌러도 무시되지 않게)
@@ -86,11 +89,51 @@ void UTPSCharacterMoveStateComponent::OnSprintReleased()
  */
 void UTPSCharacterMoveStateComponent::RefreshSprint(float DeltaSeconds)
 {
-	if (!bToggleSprint || !bIsSprinting) return;
+	UpdateForwardBlocked(DeltaSeconds);
+
+	if (!bToggleSprint)
+	{
+		const bool bSprint = bSprintHeld && !IsForwardBlocked();
+
+		if (bIsSprinting != bSprint) SetSprinting(bSprint);
+
+		return;
+	}
+
+	if (!bIsSprinting) return;
 
 	SprintBrokenTime = (bSprintHeld || WantsSprint()) ? 0.f : SprintBrokenTime + DeltaSeconds;
 
-	if (SprintBrokenTime > SprintToggleGraceTime) StopSprint();
+	if (SprintBrokenTime > SprintToggleGraceTime || IsForwardBlocked()) StopSprint();
+}
+
+/**
+ * 앞으로 가려는데 걷기 속도도 나오지 않은 시간 (벽을 밀고 있음)
+ *	- 기준: 걷기 최고 속도의 비율, 달리는 중에도 같음 (달리기 속도를 기준으로 하면 달리기를 풀자마자 기준이 낮아져 다시 켜짐)
+ *	  앉기·조준처럼 걷기보다 느린 이동은 그 최고 속도를 기준으로
+ *	- 0.95가 최대: 더 올리면 달리기가 풀린 뒤 걷기 최고 속도로도 기준을 넘지 못해 다시 달리지 못함
+ *	- 공중: 바꾸지 않음 (벽 앞에서 점프했다가 착지해도 그대로) / 파쿠르: 처음부터 다시 셈 (끝나는 순간 속도가 0이므로)
+ */
+void UTPSCharacterMoveStateComponent::UpdateForwardBlocked(float DeltaSeconds)
+{
+	constexpr float BlockedRatio = 0.95f;
+
+	const UTPSCharacterMovementComponent* MoveComp = GetOwnerCharacter()->GetCharacterMovement<UTPSCharacterMovementComponent>();
+
+	if (MoveComp->IsFalling()) return;
+
+	const float MinSpeed = FMath::Min(MoveComp->GetMaxSpeed(), DefaultWalkSpeed) * BlockedRatio;
+	const bool	bBlocked = IsMovingForward() && !MoveComp->IsParkouring() && MoveComp->Velocity.Size2D() < MinSpeed;
+
+	ForwardBlockedTime = bBlocked ? ForwardBlockedTime + DeltaSeconds : 0.f;
+}
+
+// 정지에서 출발하거나 반대로 돌 때도 잠깐 느려지므로(최대 약 0.27초) 이 시간 이상 이어져야 막힌 것
+bool UTPSCharacterMoveStateComponent::IsForwardBlocked() const
+{
+	constexpr float BlockedDelay = 0.35f;
+
+	return ForwardBlockedTime >= BlockedDelay;
 }
 
 void UTPSCharacterMoveStateComponent::StopSprint()

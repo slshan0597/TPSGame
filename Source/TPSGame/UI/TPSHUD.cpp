@@ -119,7 +119,7 @@ void ATPSHUD::DrawCrosshair(float CenterX, float CenterY, bool bAiming, float De
  *	- 위치: 착탄 지점에서 카메라 쪽으로 MarkerCameraOffset (카메라를 향한 선 위라 화면 위치는 그대로, 깊이만 앞으로)
  *	- 크기: 화면에서 MarkerPixelSize 픽셀 (깊이 x 2 x tan(시야각 절반) / 화면 너비 = 픽셀 하나의 월드 크기)
  *	- 달리기/공중/재장전 등 사격 불가 상태는 총을 내려 총구 방향이 조준과 무관하므로 표시하지 않음 (검사도 생략)
- *	- 임시: 달리기 판정이지만 실제 속도가 걷기 속도보다 느린 경우(벽에 막힘 등)는 표시 (달리기 판정이 입력 기준이라 생기는 문제, 판정 개선 시 제거)
+ *	- 실제로 쏠 수 있을 때만 표시: 달리기·공중·파쿠르·재장전 등 사격 불가 상태와 그 뒤의 준비 시간에는 총구 방향이 조준과 무관함 (검사도 생략)
  */
 void ATPSHUD::UpdateMuzzleMarker()
 {
@@ -132,20 +132,13 @@ void ATPSHUD::UpdateMuzzleMarker()
 	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(GetOwningPawn());
 	const ATPSWeapon*		   Weapon = Player ? Player->GetWeapon() : nullptr;
 
-	if (Weapon && !Player->IsDead())
+	if (Weapon && !Player->IsDead() && Player->IsWeaponReady())
 	{
-		const UTPSCharacterMoveStateComponent* MoveState = Player->GetMoveStateComponent();
+		const UTPSWeaponAimComponent* Aim = Weapon->GetAimComponent();
 
-		const bool bSlowSprint = MoveState->IsSprintActive() && Player->GetVelocity().Size2D() < MoveState->GetDefaultWalkSpeed();	// 임시
+		State = Aim->GetMuzzleBlockState(BlockPoint, BlockNormal);
 
-		if (Player->IsWeaponReady() || bSlowSprint)
-		{
-			const UTPSWeaponAimComponent* Aim = Weapon->GetAimComponent();
-
-			State = Aim->GetMuzzleBlockState(BlockPoint, BlockNormal);
-
-			Aim->GetAimView(ViewLocation, ViewDirection);
-		}
+		Aim->GetAimView(ViewLocation, ViewDirection);
 	}
 
 	int32 ViewportWidth  = 0;

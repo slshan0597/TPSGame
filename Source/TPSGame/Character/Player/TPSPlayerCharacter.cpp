@@ -59,11 +59,12 @@ ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitial
 	MoveComp->bUseControllerDesiredRotation = false;	// 회전은 위의 컨트롤러 Yaw가 맡음
 	MoveComp->MaxWalkSpeed					= MoveStateComponent->GetDefaultWalkSpeed();
 
-	// 모서리: 캡슐의 둥근 옆면만 걸친 곳은 바닥으로 보지 않음 (절벽 끝에 매달리듯 서거나, 점프 높이보다 높은 곳에 올라서지 않게)
-	MoveComp->PerchRadiusThreshold  = 25.f;	// 캡슐 가장자리에서 제외할 거리 (반지름 34 - 25 = 중심에서 9cm 안에 닿아야 섬)
-	MoveComp->PerchAdditionalHeight = 0.f;	// 걸어 올라가는 높이보다 깊은 턱에는 걸쳐 서지 않음 (엔진 기본값 40)
+	// 공중 조작: 공중에서 방향키로 붙는 가속도의 비율 (엔진 기본값 0.05는 거의 움직이지 않아, 제자리 점프로 옆 턱에 올라설 수 없음)
+	MoveComp->AirControl = 0.35f;
 
-	// 앉기 (엔진 내장 기능: 캡슐 높이 변경, 이동 예측, 머리 위가 막히면 앉은 채 유지, 다른 화면 복제)
+	// 모서리: 캡슐의 둥근 옆면만 걸친 곳은 바닥으로 보지 않음 (절벽 끝에 매달리듯 서거나, 점프 높이보다 높은 곳에 올라서지 않게)
+	MoveComp->PerchRadiusThreshold = 25.f;	// 캡슐 가장자리에서 제외할 거리 (반지름 34 - 25 = 중심에서 9cm 안에 닿아야 섬)
+	MoveComp->PerchAdditionalHeight = 0.f;	// 걸어 올라가는 높이보다 깊은 턱에는 걸쳐 서지 않음 (엔진 기본값 40)
 
 	// 앉기 (엔진 내장 기능: 캡슐 높이 변경, 이동 예측, 머리 위가 막히면 앉은 채 유지, 다른 화면 복제)
 	MoveComp->GetNavAgentPropertiesRef().bCanCrouch = true;		// 앉기 허용 (엔진 기본값은 꺼짐)

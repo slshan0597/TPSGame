@@ -52,7 +52,7 @@ public:
 	void OnSprintReleased();
 
 	//~ [조회]
-	// 실제로 달리는 중인지 (달리기 키 + 앉지 않음 + 조준/사격 키·상태 아님 + 앞으로 이동)
+	// 실제로 달리는 중인지 (달리기 의사 + 앉지 않음 + 조준/사격 키·상태 아님 + 앞으로 이동), 벽에 막히면 달리기 의사가 꺼짐
 	UFUNCTION(BlueprintPure, Category = "Movement") bool IsSprintActive() const;
 
 protected:
@@ -68,8 +68,11 @@ protected:
 
 private:
 	//~ [동작]
-	// 토글 달리기를 끝낼지 확인
+	// 달리기 의사를 키와 막힘에 맞춤 (토글이면 끝낼지 확인)
 	void RefreshSprint(float DeltaSeconds);
+
+	// 앞으로 가려는데 움직이지 못한 시간을 셈
+	void UpdateForwardBlocked(float DeltaSeconds);
 
 	// 달리기 의사를 끝냄 (홀드: 키를 뗌, 토글: 다시 누름·앉기·달릴 조건이 깨짐)
 	void StopSprint();
@@ -87,6 +90,9 @@ private:
 	// 앞쪽(+/- SprintMaxAngle)으로 이동 입력 중인지 확인
 	bool IsMovingForward() const;
 
+	// 앞으로 가려는데 벽 등에 막혀 있는지 (본인 컴퓨터 전용)
+	bool IsForwardBlocked() const;
+
 	//~ [상태]
 	// 달리기 의사 (본인은 바로 적용, 서버를 거쳐 다른 화면에 복제)
 	UPROPERTY(Replicated) bool bIsSprinting = false;
@@ -94,6 +100,9 @@ private:
 	// 달리기 키 누름 상태와, 토글로 달리는 중 달릴 조건이 깨져 있던 시간 (본인 컴퓨터 전용)
 	bool  bSprintHeld	   = false;
 	float SprintBrokenTime = 0.f;
+
+	// 앞으로 가려는데 움직이지 못한 시간 (초, 본인 컴퓨터 전용, 다른 화면에는 달리기 의사로 전달됨)
+	float ForwardBlockedTime = 0.f;
 
 	// 달리기 키를 앉기 키보다 나중에 눌렀는지 (앉기와 달리기는 나중에 누른 쪽이 우선, 본인 컴퓨터 전용)
 	bool bSprintOverCrouch = false;
@@ -193,7 +202,7 @@ public:
 	void UpdateMoveSpeed(bool bADS);
 
 	//~ [조회]
-	// 걷기 최고 속도 (HUD 임시 처리용: 달리기 판정인데 실제 속도가 이보다 느린지 확인)
+	// 걷기 최고 속도 (플레이어 캐릭터가 이동 컴포넌트의 처음 값으로 씀)
 	float GetDefaultWalkSpeed() const { return DefaultWalkSpeed; }
 
 	// 슬라이딩 시작 속도 = 달리기 최고 속도 x 배율 (이동 컴포넌트가 시작할 때 읽음)
