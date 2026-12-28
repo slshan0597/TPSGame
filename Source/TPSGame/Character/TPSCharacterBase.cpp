@@ -145,7 +145,7 @@ bool ATPSCharacterBase::IsDead() const
  */
 void ATPSCharacterBase::UpdateWeaponReady(float DeltaSeconds)
 {
-	if (!CanFireNow()) WeaponReadyRemaining = CurrentWeapon ? CurrentWeapon->GetFireComponent()->GetReadyTime() : 0.f;
+	if (!CanFireNow()) WeaponReadyRemaining = ReadyTime;
 	else			   WeaponReadyRemaining = FMath::Max(WeaponReadyRemaining - DeltaSeconds, 0.f);
 }
 

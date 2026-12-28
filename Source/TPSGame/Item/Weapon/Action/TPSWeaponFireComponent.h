@@ -36,9 +36,6 @@ public:
 	// 서버 검증 기록(발 번호·발사 예산·시계 차·검증 전용 반동) 초기화 (무기의 주인이 바뀌면 무기의 SetOwner가 호출)
 	void ResetServerShotRecords();
 
-	// 사격 불가 -> 가능이 된 뒤 발사할 수 있기까지의 시간 (총이 올라오는 동안)
-	float GetReadyTime() const { return ReadyTime; }
-
 	// 총신이 겨눌 점 (상체 보정의 목표) = 조준점 + 영점 + 총구 튐
 	FVector GetBarrelAimPoint(const FVector& AimPoint) const;
 
@@ -97,7 +94,6 @@ protected:
 	virtual void BeginPlay() override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float RoundPerMinute		= 600.f;	// 분당 발사 수
-	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float ReadyTime		    = 0.2f;		// 사격 불가 -> 가능 후 발사까지 (달리기 멈춤, 착지 등, 총이 올라오는 시간)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon|Stats") float FireStanceHoldTime = 0.3f;		// 마지막 발(또는 방아쇠를 놓은 때) 뒤 사격 자세 유지 시간 (이 동안 달리기·자동 재장전을 미루고, 다시 누르면 준비 시간 없이 바로 사격)
 
 	// 탄도 (탄 자체의 값(기준 총구 속도·공기저항)은 탄약 조각, 여기는 총의 값)

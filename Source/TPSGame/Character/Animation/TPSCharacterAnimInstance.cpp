@@ -119,7 +119,7 @@ void UTPSCharacterAnimInstance::UpdateMovement()
 		SlideRiseSpeed = GroundSpeed * SlideRiseSpeedRatio;
 	}
 
-	bIsFalling  = MovementComponent->IsFalling();
+	bIsFalling  = MovementComponent->IsFalling() || IsParkourInAir();
 	bIsCrouched = Character->IsCrouched();
 	Direction   = UKismetAnimationLibrary::CalculateDirection(Velocity, Character->GetActorRotation());
 }
@@ -268,8 +268,8 @@ void UTPSCharacterAnimInstance::UpdateRootYawOffset(float DeltaSeconds)
 	LastActorYaw  = ActorYaw;
 	RootYawOffset = FRotator::NormalizeAxis(RootYawOffset - YawDelta);
 
-	if (!bShouldMove && !bIsFalling && !bIsSliding && !bIsParkouring) ProcessTurnYawCurve();
-	else															  RootYawOffset = FMath::FInterpTo(RootYawOffset, TargetOffset, DeltaSeconds, RootYawOffsetBlendOutSpeed);
+	if (!bShouldMove && !bIsFalling && !bIsSliding && Character->CanTurnBody()) ProcessTurnYawCurve();
+	else																		RootYawOffset = FMath::FInterpTo(RootYawOffset, TargetOffset, DeltaSeconds, RootYawOffsetBlendOutSpeed);
 
 	RootYawOffset = FMath::Clamp(RootYawOffset, -RootYawOffsetLimit, RootYawOffsetLimit);
 }
@@ -364,13 +364,13 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 /**
  * 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
  *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1
- *						  공중에서는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
+ *						  점프·낙하 중에는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
  *	- SwayAlpha			: 걷기 흔들림, 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 비조준·조준 세기를 ADSAlpha로 섞음
  *	- HoldSpineAlpha	: 허리, 걷는 동안 WalkTorsoScale만큼 줄여 걷기 클립의 숙임을 일부 따름
  */
 void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
 {
-	if (!bIsFalling)
+	if (!bIsFalling || bIsParkouring)
 	{
 		const float HoldTarget = (Character->GetMoveState() == ETPSMoveState::Sprinting) ? 0.f : 1.f;
 
@@ -472,6 +472,7 @@ void UTPSCharacterAnimInstance::UpdateTriggerFinger(float DeltaSeconds)
  *	        SpinePitchLimit까지는 AO에 넣지 않음 -> 리타겟 ABP의 상체 조준 보정이 허리로 채움
  *	- 좌우: 부드러운 조준 Yaw - 캐릭터 Yaw (발 고정분은 ABP의 Orientation Warping 노드가 허리뼈로 되돌림)
  *	        캐릭터는 카메라 방향으로 즉시 돌기 때문에 이 차이 = 조준이 부드럽게 늦게 따라오는 양
+ *	- 몸 방향이 고정된 동작(파쿠르 등) 중과 끝난 뒤 사격 준비 시간 동안은 몸 방향 그대로 (몸이 이미 부드럽게 카메라 쪽으로 돌고 있으므로 또 늦추지 않음)
  *	- 무기 없음: 카메라 각도 그대로
  *	- 조준(ADS): 부드러운 방향을 ADSAlpha만큼 실제 카메라 방향 쪽으로 섞음 -> 조준하면 총신이 크로스헤어에 바로 붙음 (깊이 보간은 유지)
  */
@@ -504,7 +505,10 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 
 	if (bHasSmoothedAim)
 	{
-		SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, Character->GetAimFollowSpeed());
+		BodyTurnRemaining = Character->CanTurnBody() ? FMath::Max(BodyTurnRemaining - DeltaSeconds, 0.f) : Character->GetReadyTime();
+
+		if (BodyTurnRemaining > 0.f) SmoothedAimRotation = FRotator(ViewRotation.Pitch, Character->GetActorRotation().Yaw, 0.0);
+		else						 SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, Character->GetAimFollowSpeed());
 
 		// 같은 면이 이어지는지 (이번 조준점이 이전 프레임에 맞은 면 위에 있는지, 둘 다 허공이면 같은 면)
 		const bool bSameSurface = PreviousAimHitNormal.IsZero()
@@ -566,27 +570,59 @@ bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const
  *	- 이동 상태(모든 화면에 있음)가 바뀌는 것만 봄 -> 재생을 알리는 RPC가 없고, 서버와 맞추느라 다시 계산해도 다시 재생하지 않음
  *	- 지금 클립 시간에서 이동과 같은 배율로 재생 -> 몸의 이동과 손발이 맞음
  *	- 끝나면 클립이 이어서 재생되며 섞여 나감
+ *	- 높은 담장을 넘으면 떨어지기 전부터 낙하 자세로 섞음 (떨어지는 시간이 짧아, 떨어진 뒤에 섞으면 너무 급하거나 낙하 자세가 보이지 않음)
  */
 void UTPSCharacterAnimInstance::UpdateParkour()
 {
-	if (bIsParkouring && !ParkourMontage)
-	{
-		const UTPSCharacterMovementComponent* MoveComp = CastChecked<UTPSCharacterMovementComponent>(MovementComponent);
-		const FTPSParkourClip*				  Clip	   = MoveComp->GetParkourClip();
+	if (!bIsParkouring && !ParkourMontage) return;
 
-		if (Clip) ParkourMontage = PlaySlotAnimationAsDynamicMontage(Clip->Animation.Get(), FullBodySlotName, ParkourBlendInTime, ParkourBlendOutTime, MoveComp->GetParkour().PlayRate, 1, -1.f, MoveComp->GetParkourTime());
-	}
-	else if (!bIsParkouring && ParkourMontage)
+	constexpr float DropBlendLead = 0.2f;	// 떨어지기 이만큼 전부터 (초)
+	constexpr float DropBlendTime = 0.4f;	// 이 시간 동안 섞음 (초)
+
+	const UTPSCharacterMovementComponent* MoveComp = CastChecked<UTPSCharacterMovementComponent>(MovementComponent);
+	const FTPSParkourTarget&			  Parkour  = MoveComp->GetParkour();
+
+	if (!ParkourMontage)
 	{
+		const FTPSParkourClip* Clip = MoveComp->GetParkourClip();
+
+		if (Clip) ParkourMontage = PlaySlotAnimationAsDynamicMontage(Clip->Animation.Get(), FullBodySlotName, ParkourBlendInTime, ParkourBlendOutTime, Parkour.PlayRate, 1, -1.f, MoveComp->GetParkourTime());
+	}
+	else if (!bIsParkouring)
+	{
+		// 이미 섞여 나가는 중이면 그대로 이어짐
 		Montage_Stop(ParkourBlendOutTime, ParkourMontage);
 
 		ParkourMontage = nullptr;
 	}
+	else if (Parkour.bInAir && Parkour.bDropAtEnd && Montage_GetPosition(ParkourMontage) >= Parkour.EndTime - DropBlendLead * Parkour.PlayRate)
+	{
+		Montage_Stop(DropBlendTime, ParkourMontage);
+	}
+}
+
+/**
+ * 파쿠르 클립 밑에서 공중 자세를 유지할지
+ *	- 이동 컴포넌트는 파쿠르 중에 낙하가 아니므로, 그대로 두면 클립 밑의 스테이트 머신이 착지 -> 서기로 넘어가 있다가 끝날 때 섞임
+ *	- 턱을 지나기 전: 공중에서 잡았으면 / 지난 뒤: 넘고 떨어질 것이면
+ *	- 클립 시간은 몽타주에서 읽음 (다른 화면은 이동 컴포넌트의 파쿠르 시간을 모름)
+ */
+bool UTPSCharacterAnimInstance::IsParkourInAir() const
+{
+	if (!bIsParkouring) return false;
+
+	const UTPSCharacterMovementComponent* MoveComp = CastChecked<UTPSCharacterMovementComponent>(MovementComponent);
+	const FTPSParkourTarget&			  Parkour  = MoveComp->GetParkour();
+	const FTPSParkourClip*				  Clip	   = MoveComp->GetParkourClip();
+
+	const bool bPastLedge = Clip && ParkourMontage && Montage_GetPosition(ParkourMontage) >= Clip->LedgeTime;
+
+	return bPastLedge ? Parkour.bDropAtEnd : Parkour.bInAir;
 }
 
 /**
  * 턱을 짚은 왼손
- *	- 좌우·앞뒤: 클립의 손 위치 그대로 (이번 프레임 마네킹 자세), 턱의 두께를 벗어나면 안쪽으로
+ *	- 좌우·앞뒤: 클립의 손 위치 그대로 (이번 프레임 마네킹 자세), 얇은 담장이면 몸 전체가 이미 뒤에 있음 (파쿠르 대상의 HandGap)
  *	- 높이: 실제 턱의 높이 -> 턱이 클립보다 높거나 낮아도, 보이는 캐릭터의 팔 길이가 달라도 손이 턱을 향함
  *	- 세기: 짚는 시간 앞뒤로 FadeTime 동안 켜고 끔 (클립 시간)
  */
@@ -601,16 +637,14 @@ float UTPSCharacterAnimInstance::GetLedgeHand(FVector& OutLocation) const
 
 	if (!Clip) return 0.f;
 
+	const FTPSParkourTarget& Parkour = MoveComp->GetParkour();
+
 	const float Time  = Montage_GetPosition(ParkourMontage);
 	const float Alpha = FMath::Clamp(FMath::Min(Time - Clip->HandStartTime, Clip->HandEndTime - Time) / FadeTime + 1.f, 0.f, 1.f);
 
 	if (Alpha <= 0.f) return 0.f;
 
-	const FTPSParkourTarget& Parkour = MoveComp->GetParkour();
-	const FVector			 Hand	 = GetSkelMeshComponent()->GetSocketLocation(TEXT("hand_l"));
-	const double			 Inside  = FVector::DotProduct(Parkour.LedgeLocation - Hand, Parkour.WallNormal);	// 턱의 앞 모서리에서 안쪽으로 들어간 거리
-
-	OutLocation   = Hand + Parkour.WallNormal * (Inside - FMath::Clamp(Inside, 0.0, static_cast<double>(Parkour.Depth)));
+	OutLocation   = GetSkelMeshComponent()->GetSocketLocation(TEXT("hand_l"));
 	OutLocation.Z = Parkour.LedgeLocation.Z + LedgeHandHeight;
 
 	return Alpha;

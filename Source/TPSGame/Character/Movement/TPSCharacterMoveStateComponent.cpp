@@ -38,6 +38,7 @@ void UTPSCharacterMoveStateComponent::RefreshMoveState(float DeltaSeconds)
 	RefreshSprint(DeltaSeconds);
 	RefreshSlideInput(DeltaSeconds);
 	RefreshCrouch();
+	RefreshHighParkour();
 }
 
 
@@ -226,6 +227,18 @@ void UTPSCharacterMoveStateComponent::OnJumpPressed()
 	if (IsMovingForward() && MoveComp->RequestParkour()) return;
 
 	Character->Jump();
+}
+
+/**
+ * 높은 파쿠르 (본인 화면, Tick)
+ *	- 점프한 뒤 앞으로 이동하다 벽에 닿으면 키를 더 누르지 않아도 자동으로 시작
+ *	- 점프로 떴는지, 벽에 닿았는지, 잡을 수 있는 높이인지는 FindParkour가 확인 (서버도 같은 판정을 다시 함)
+ */
+void UTPSCharacterMoveStateComponent::RefreshHighParkour()
+{
+	UTPSCharacterMovementComponent* MoveComp = GetOwnerCharacter()->GetCharacterMovement<UTPSCharacterMovementComponent>();
+
+	if (MoveComp->IsFalling() && IsMovingForward()) MoveComp->RequestParkour();
 }
 
 /**

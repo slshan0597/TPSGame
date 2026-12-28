@@ -44,6 +44,7 @@ UTPSCharacterParkourComponent::UTPSCharacterParkourComponent()
 
 /**
  * 할 수 있는 파쿠르 찾기
+ *	- 땅: 낮은 파쿠르 (MaxLowHeight까지) / 공중: 점프로 떴고 벽 앞이고 턱이 기준 높이(HighHeight) 근처일 때만 높은 파쿠르
  *	- 앞면: 걸어 올라갈 수 없는 높이부터 최대 높이까지를 한 번에 앞으로 밀어 봄, 거의 수직이고 캐릭터가 마주 보고 있어야 함
  *	- 윗면: 앞면의 바로 안쪽을 최대 높이에서 아래로 재어 턱의 높이를 정함 (더 높은 벽은 재기 시작한 곳이 막혀 있어 제외됨)
  *	- 앞면 바로 앞에서 걸어 올라갈 수 있는 높이(MaxStepHeight) 안에 디딜 곳이 있으면 계단으로 보고 하지 않음
@@ -56,16 +57,27 @@ bool UTPSCharacterParkourComponent::FindParkour(FTPSParkourTarget& OutTarget) co
 	const ATPSCharacterBase*		   Character = GetOwnerCharacter();
 	const UCharacterMovementComponent* MoveComp  = Character ? Character->GetCharacterMovement() : nullptr;
 
-	if (!MoveComp || !MoveComp->IsMovingOnGround()) return false;
+	if (!MoveComp) return false;
 
-	const bool	  bRunning	= Character->GetVelocity().Size2D() >= RunMinSpeed;
+	const bool bInAir = MoveComp->IsFalling();
+
+	if (!bInAir && !MoveComp->IsMovingOnGround()) return false;
+
+	// 공중에서는 점프로 떴을 때만 (걸어서 떨어지거나 담장을 넘고 떨어지는 중이면 점프 횟수가 0), 너무 빠르게 떨어지면 못 잡음
+	constexpr float MaxFallSpeed = 700.f;
+
+	if (bInAir && (Character->JumpCurrentCount == 0 || MoveComp->Velocity.Z < -MaxFallSpeed)) return false;
+
+	const bool	  bRunning	= !bInAir && Character->GetVelocity().Size2D() >= RunMinSpeed;
+	const float	  Reach		= bInAir ? HighReach : bRunning ? RunReach : WalkReach;
+	const float	  MaxHeight = bInAir ? HighHeight + HighTolerance : MaxLowHeight;
 	const FVector Feet		= Character->GetActorLocation() - FVector(0.f, 0.f, Character->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const FVector Forward	= Character->GetActorForwardVector().GetSafeNormal2D();
-	const float	  HalfRange = (MaxLowHeight - MoveComp->MaxStepHeight) * 0.5f;
+	const float	  HalfRange = (MaxHeight - MoveComp->MaxStepHeight) * 0.5f;
 
 	// 앞면
 	const FVector FrontStart = Feet + FVector(0.f, 0.f, MoveComp->MaxStepHeight + HalfRange);
-	const FVector FrontEnd	 = FrontStart + Forward * (bRunning ? RunReach : WalkReach);
+	const FVector FrontEnd	 = FrontStart + Forward * Reach;
 
 	FHitResult Front;
 
@@ -86,7 +98,7 @@ bool UTPSCharacterParkourComponent::FindParkour(FTPSParkourTarget& OutTarget) co
 	// 윗면 (캐릭터 정면이 앞면과 만나는 곳에서 3cm 안쪽)
 	FVector Edge = Feet + Forward * (FVector::DotProduct(Feet - Front.ImpactPoint, Normal) / FacingDot);
 
-	const FVector TopStart = Edge - Normal * 3.f + FVector(0.f, 0.f, MaxLowHeight);
+	const FVector TopStart = Edge - Normal * 3.f + FVector(0.f, 0.f, MaxHeight);
 	const FVector TopEnd   = Edge - Normal * 3.f + FVector(0.f, 0.f, MoveComp->MaxStepHeight);
 
 	FHitResult Hit;
@@ -94,6 +106,9 @@ bool UTPSCharacterParkourComponent::FindParkour(FTPSParkourTarget& OutTarget) co
 	if (!Sweep(Hit, TopStart, TopEnd) || Hit.bStartPenetrating || Hit.ImpactNormal.Z < MoveComp->GetWalkableFloorZ()) return false;
 
 	Edge.Z = Hit.ImpactPoint.Z;
+
+	// 공중에서 기준보다 너무 위에 있으면 하지 않음 (떨어지며 기준 높이 근처에 오면 그때 잡음)
+	if (bInAir && Edge.Z - Feet.Z < HighHeight - HighTolerance) return false;
 
 	// 계단
 	const FVector StepStart = Edge + Normal * 5.f;
@@ -107,6 +122,17 @@ bool UTPSCharacterParkourComponent::FindParkour(FTPSParkourTarget& OutTarget) co
 	Target.LedgeLocation = Edge;
 	Target.WallNormal	 = Normal;
 	Target.bRunning		 = bRunning;
+	Target.bInAir		 = bInAir;
+	Target.HangZ		 = static_cast<float>(Feet.Z);
+
+	// 공중: 기준 높이로 맞춤, 그 아래에 바닥이 있으면 바닥까지만
+	if (bInAir)
+	{
+		Target.StartSpeedZ = FMath::Clamp(static_cast<float>(MoveComp->Velocity.Z), -150.f, 300.f);	// 더 이어받으면 기준 높이를 지나쳤다가 돌아오거나 발이 바닥에 묻힘
+		Target.HangZ	   = static_cast<float>(Edge.Z) - HighHeight;
+
+		if (Sweep(Hit, Feet, FVector(Feet.X, Feet.Y, Target.HangZ))) Target.HangZ = static_cast<float>(Hit.ImpactPoint.Z);
+	}
 
 	if (!FindLanding(Target)) return false;
 
@@ -148,13 +174,18 @@ bool UTPSCharacterParkourComponent::FindLanding(FTPSParkourTarget& OutTarget) co
 
 	if (!Clip) return false;
 
+	// 담장이 클립의 손 위치보다 얇으면 모자란 만큼 몸을 뒤에 둠 (손보다 얇은 담장이면 손 길이까지만)
+	constexpr float HandLength = 17.f;	// 손목에서 손끝까지 (cm)
+
+	if (bThin) OutTarget.HandGap = FMath::Max(Clip->HandDepth - FMath::Max(OutTarget.Depth, HandLength), 0.f);
+
 	OutTarget.StartTime = Clip->StartTime;
 	OutTarget.EndTime   = Clip->EndTime;
-	OutTarget.PlayRate  = (Clip->EndTime - Clip->StartTime) / (OutTarget.bRunning ? RunDuration : WalkDuration);
+	OutTarget.PlayRate  = (Clip->EndTime - Clip->StartTime) / (OutTarget.bInAir ? HighDuration : OutTarget.bRunning ? RunDuration : WalkDuration);
 
 	// 턱에서 끝나는 자리까지의 거리: 클립이 나아가는 거리, 막혀 있으면 막히는 곳까지 줄임 (MinDistance: 몸이 턱에서 벗어나는 최소 거리)
 	const FVector Edge		   = GetClipRoot(*Clip, Clip->LedgeTime);
-	const float	  ClipDistance = static_cast<float>(GetClipRoot(*Clip, Clip->EndTime).Y - Edge.Y);
+	const float	  ClipDistance = static_cast<float>(GetClipRoot(*Clip, Clip->EndTime).Y - Edge.Y) - OutTarget.HandGap;
 	const float	  MinDistance  = bThin ? OutTarget.Depth + Radius + 5.f : Radius + 10.f;
 	float		  Distance	   = FMath::Max(ClipDistance, bThin ? MinDistance + Radius : MinDistance);
 
@@ -180,16 +211,23 @@ bool UTPSCharacterParkourComponent::FindLanding(FTPSParkourTarget& OutTarget) co
 
 		const FVector Beyond	  = Ledge - Normal * Distance + BodyOffset;
 		const FVector LowestFloor = FVector(Beyond.X, Beyond.Y, Ledge.Z - MaxLandDepth + CrouchHalfHeight);
+		const bool	  bHasFloor   = Sweep(Floor, Beyond, LowestFloor, Body) && Floor.ImpactNormal.Z >= MoveComp->GetWalkableFloorZ();
 
-		// 디딜 바닥이 없음: 몸이 턱을 벗어나 내려오는 도중에 끝내고 떨어짐
-		if (!Sweep(Floor, Beyond, LowestFloor, Body) || Floor.ImpactNormal.Z < MoveComp->GetWalkableFloorZ())
+		// 높은 담장이거나 디딜 바닥이 없음: 몸이 턱을 벗어나 내려오는 도중에 끝내고 떨어짐
+		//	- 높은 담장: 잡았던 높이(HighHeight)까지 / 낮은 담장: 턱의 절반까지 (더 뒤는 클립이 착지하느라 느려짐)
+		if (OutTarget.bInAir || !bHasFloor)
 		{
+			double DropHeight = OutTarget.bInAir ? HighHeight : Edge.Z * 0.5;
+
+			// 건너편 바닥이 그보다 높으면 그 바닥까지만 내려옴
+			if (bHasFloor) DropHeight = FMath::Min(DropHeight, Ledge.Z - (Floor.Location.Z - CrouchHalfHeight));
+
 			OutTarget.bDropAtEnd = true;
-			OutTarget.EndTime	 = FindDropTime(*Clip);
+			OutTarget.EndTime	 = FindDropTime(*Clip, DropHeight);
 
-			const FVector End = GetClipRoot(*Clip, OutTarget.EndTime);
+			const float DropDistance = static_cast<float>(GetClipRoot(*Clip, OutTarget.EndTime).Y - Edge.Y) - OutTarget.HandGap;
 
-			OutTarget.LandLocation = Ledge - Normal * FMath::Clamp(static_cast<float>(End.Y - Edge.Y), MinDistance, Distance) + FVector(0.0, 0.0, End.Z - Edge.Z);
+			OutTarget.LandLocation = Ledge - Normal * FMath::Clamp(DropDistance, MinDistance, Distance) - FVector(0.0, 0.0, DropHeight);
 
 			return true;
 		}
@@ -224,23 +262,23 @@ const FTPSParkourClip* UTPSCharacterParkourComponent::GetClip(const FTPSParkourT
 {
 	const FTPSParkourClip* Clip = nullptr;
 
-	if		(Target.Type == ETPSParkourType::Hurdle) Clip = Target.bRunning ? &HurdleRun : &HurdleWalk;
-	else if (Target.Type == ETPSParkourType::Mantle) Clip = Target.bRunning ? &MantleRun : &MantleWalk;
+	if		(Target.Type == ETPSParkourType::Hurdle) Clip = Target.bInAir ? &HurdleHigh : Target.bRunning ? &HurdleRun : &HurdleWalk;
+	else if (Target.Type == ETPSParkourType::Mantle) Clip = Target.bInAir ? &MantleHigh : Target.bRunning ? &MantleRun : &MantleWalk;
 
 	return Clip && Clip->Animation ? Clip : nullptr;
 }
 
 /**
  * 넘은 뒤 떨어질 때 클립을 끝낼 위치
- *	- 턱을 넘어 절반쯤 내려온 순간 (가장 빠르게 내려오는 때라 낙하로 끊김 없이 이어짐, 더 뒤는 클립이 착지하느라 느려짐)
+ *	- 턱을 넘어 DropHeight만큼 내려온 순간 (내려오던 속도가 낙하로 끊김 없이 이어짐)
  */
-float UTPSCharacterParkourComponent::FindDropTime(const FTPSParkourClip& Clip) const
+float UTPSCharacterParkourComponent::FindDropTime(const FTPSParkourClip& Clip, double DropHeight) const
 {
-	constexpr float TimeStep   = 0.01f;
-	const double	HalfHeight = GetClipRoot(Clip, Clip.LedgeTime).Z * 0.5;
-	float			Time	   = Clip.LedgeTime;
+	constexpr float TimeStep = 0.01f;
+	const double	EndZ	 = GetClipRoot(Clip, Clip.LedgeTime).Z - DropHeight;
+	float			Time	 = Clip.LedgeTime;
 
-	while (Time < Clip.EndTime && GetClipRoot(Clip, Time).Z > HalfHeight) Time += TimeStep;
+	while (Time < Clip.EndTime && GetClipRoot(Clip, Time).Z > EndZ) Time += TimeStep;
 
 	return FMath::Min(Time, Clip.EndTime);
 }
@@ -249,9 +287,13 @@ float UTPSCharacterParkourComponent::FindDropTime(const FTPSParkourClip& Clip) c
  * 클립 시간 Time일 때의 발 위치
  *	- 턱을 지나기 전: 거리는 클립 그대로, 높이는 실제 턱 높이에 맞춘 비율
  *	  클립보다 가까이 있으면 제자리에서 준비하다가, 클립이 지금 자리를 지나는 순간부터 함께 나아감 (몸이 벽 안으로 먼저 들어가지 않게)
+ *	  넘기는 손이 닿을 때의 클립 거리보다 가까우면 그만큼 물러남 (짚은 손과 몸의 간격이 클립과 같게)
+ *	  얇은 담장이면 몸 전체를 HandGap만큼 뒤에 둠 (손만 당기면 팔과 몸이 어긋남)
  *	  클립보다 멀리 있는 거리와 좌우 차이는 턱까지 고르게 없앰 -> 비스듬히 시작해도 장애물 정면으로 넘음
+ *	  공중에서 잡았으면 손이 턱에 닿을 때까지 기준 높이(HangZ)와 클립의 거리로 옮김 (벽에 붙어 있었으면 조금 물러남) -> 그 뒤로는 몸이 클립과 똑같이 움직임
  *	- 턱을 지난 뒤: 턱에서 끝나는 자리까지, 클립에서 나아간 비율만큼
- *	  높이는 넘기면 클립이 내려오는 모양 그대로, 올라서기면 나아간 비율대로 (윗면이 기울어 있어도 맞게)
+ *	  넘고 떨어지면 앞으로 가던 속도가 끝에서 0이 되게 서서히 줄임 (끝난 뒤에는 수직으로 떨어지므로)
+ *	  높이는 낮은 넘기면 클립이 내려오는 모양 그대로, 올라서기면 나아간 비율대로 (윗면이 기울어 있어도 맞게), 높은 넘기면 떨어지듯 점점 빠르게
  */
 FVector UTPSCharacterParkourComponent::GetFeetAt(const FTPSParkourTarget& Target, float Time) const
 {
@@ -260,7 +302,7 @@ FVector UTPSCharacterParkourComponent::GetFeetAt(const FTPSParkourTarget& Target
 	if (!Clip) return Target.StartLocation;
 
 	const FVector FloorGap = FVector(0.f, 0.f, 2.f);	// 걷는 캡슐이 바닥에서 떠 있는 높이
-	const FVector Ledge    = Target.LedgeLocation + FloorGap;
+	const FVector Ledge    = Target.LedgeLocation + Target.WallNormal * Target.HandGap + FloorGap;	// 클립의 턱 시간에 몸이 있을 자리
 	const FVector Land	   = Target.LandLocation + FloorGap;
 	const FVector Edge	   = GetClipRoot(*Clip, Clip->LedgeTime);
 	const FVector Root	   = GetClipRoot(*Clip, Time);
@@ -269,20 +311,58 @@ FVector UTPSCharacterParkourComponent::GetFeetAt(const FTPSParkourTarget& Target
 	{
 		const FVector ToStart		= Target.StartLocation - Ledge;
 		const double  StartDistance = FVector::DotProduct(ToStart, Target.WallNormal);
-		const double  FarDistance	= FMath::Max(StartDistance - (Edge.Y - GetClipRoot(*Clip, Target.StartTime).Y), 0.0);
+		const double  StartGap		= StartDistance - (Edge.Y - GetClipRoot(*Clip, Target.StartTime).Y);	// 클립보다 멀리(+) 또는 가까이(-) 있는 거리
 		const double  OffsetScale	= 1.0 - GetAlignAlpha(*Clip, Target, Time);
-		const double  Distance		= FMath::Min(Edge.Y - Root.Y, StartDistance) + FarDistance * OffsetScale;
+
+		// 손이 닿을 때까지의 시간과 진행 정도, 그때 클립의 거리
+		const double HandClipTime = Clip->HandStartTime - Target.StartTime;
+		const double HandAlpha	  = FMath::Min((Time - Target.StartTime) / HandClipTime, 1.0);
+		const double HandDistance = Edge.Y - GetClipRoot(*Clip, Clip->HandStartTime).Y;
+
+		// 나아가기 전에 머무는 거리
+		const double WaitDistance = Target.Type == ETPSParkourType::Hurdle
+			? FMath::Lerp(StartDistance, FMath::Max(StartDistance, HandDistance), FMath::SmoothStep(0.0, 1.0, HandAlpha))
+			: StartDistance;
+
+		double Distance    = FMath::Min(Edge.Y - Root.Y, WaitDistance) + FMath::Max(StartGap, 0.0) * OffsetScale;
+		double HangOffsetZ = 0.0;
+
+		if (Target.bInAir)
+		{
+			const double HangSpeed = Target.StartSpeedZ * HandClipTime / Target.PlayRate;	// 잡은 순간의 상하 속도에서 부드럽게 멈춤
+
+			Distance    = Edge.Y - Root.Y + FMath::CubicInterp(StartGap, 0.0, 0.0, 0.0, HandAlpha);
+			HangOffsetZ = FMath::CubicInterp(Target.StartLocation.Z - Target.HangZ, HangSpeed, 0.0, 0.0, HandAlpha);
+		}
 
 		FVector Feet = Ledge + Target.WallNormal * Distance + (ToStart - Target.WallNormal * StartDistance) * OffsetScale;
 
-		Feet.Z = FMath::Lerp(Target.StartLocation.Z, Ledge.Z, FMath::Clamp(Root.Z / FMath::Max(Edge.Z, 1.0), 0.0, 1.0));
+		Feet.Z = FMath::Lerp(static_cast<double>(Target.HangZ), Ledge.Z, FMath::Clamp(Root.Z / FMath::Max(Edge.Z, 1.0), 0.0, 1.0));
+
+		// 걷기 넘기는 몸이 턱보다 낮을 때 손을 먼저 짚으므로, 낮은 담장에서도 턱에서 몸까지의 높이를 클립과 같게 (시작한 높이까지만 내림)
+		if (Target.Type == ETPSParkourType::Hurdle && !Target.bRunning) Feet.Z = FMath::Clamp(Ledge.Z - (Edge.Z - Root.Z), static_cast<double>(Target.HangZ), Feet.Z);
+
+		Feet.Z += HangOffsetZ;
 
 		return Feet;
 	}
 
 	const FVector End		 = GetClipRoot(*Clip, Target.EndTime);
-	const double  Progress   = FMath::Clamp((Root.Y - Edge.Y) / FMath::Max(End.Y - Edge.Y, 1.0), 0.0, 1.0);
-	const double  HeightLeft = Target.Type == ETPSParkourType::Hurdle ? FMath::Clamp((Root.Z - End.Z) / FMath::Max(Edge.Z - End.Z, 1.0), 0.0, 1.0) : 1.0 - Progress;
+	const double  ClipAlpha  = FMath::Clamp((Root.Y - Edge.Y) / FMath::Max(End.Y - Edge.Y, 1.0), 0.0, 1.0);
+	const double  Progress	 = Target.bDropAtEnd ? FMath::CubicInterp(0.0, 1.0, 1.0, 0.0, ClipAlpha) : ClipAlpha;
+	double		  HeightLeft = 1.0 - Progress;
+
+	if (Target.bInAir && Target.bDropAtEnd)
+	{
+		// 높은 담장: 클립은 담장 위에 떠 있는 구간이므로, 높이는 턱을 지난 순간부터 떨어지듯 점점 빠르게 내림
+		const double DropAlpha = (Time - Clip->LedgeTime) / FMath::Max(Target.EndTime - Clip->LedgeTime, 0.01f);
+
+		HeightLeft = 1.0 - DropAlpha * DropAlpha;
+	}
+	else if (Target.Type == ETPSParkourType::Hurdle)
+	{
+		HeightLeft = FMath::Clamp((Root.Z - End.Z) / FMath::Max(Edge.Z - End.Z, 1.0), 0.0, 1.0);
+	}
 
 	FVector Feet = FMath::Lerp(Ledge, Land, Progress);
 
@@ -293,21 +373,15 @@ FVector UTPSCharacterParkourComponent::GetFeetAt(const FTPSParkourTarget& Target
 
 /**
  * 클립 시간 Time일 때의 몸 방향
- *	- 턱을 지나기 전: 시작한 방향 -> 장애물 정면
- *	- 턱을 지난 뒤: 장애물 정면 -> 카메라 방향 (끝나는 순간 몸이 카메라 쪽으로 튀지 않게)
+ *	- 턱을 지날 때까지 시작한 방향 -> 장애물 정면, 그 뒤로는 끝날 때까지 장애물 정면
+ *	- 끝난 뒤 카메라 방향으로 돌리는 것은 플레이어 캐릭터의 FaceRotation
  */
-FRotator UTPSCharacterParkourComponent::GetRotationAt(const FTPSParkourTarget& Target, float Time, float ViewYaw) const
+FRotator UTPSCharacterParkourComponent::GetRotationAt(const FTPSParkourTarget& Target, float Time) const
 {
 	const FTPSParkourClip* Clip = GetClip(Target);
-	const FRotator		   View = FRotator(0.f, ViewYaw, 0.f);
+	const FRotator		   Wall = (-Target.WallNormal).Rotation();
 
-	if (!Clip) return View;
-
-	const FRotator Wall = (-Target.WallNormal).Rotation();
-
-	if (Time < Clip->LedgeTime) return FMath::Lerp(FRotator(0.f, Target.StartYaw, 0.f), Wall, GetAlignAlpha(*Clip, Target, Time));
-
-	return FMath::Lerp(Wall, View, FMath::Clamp((Time - Clip->LedgeTime) / (Target.EndTime - Clip->LedgeTime), 0.f, 1.f));
+	return Clip ? FMath::Lerp(FRotator(0.f, Target.StartYaw, 0.f), Wall, GetAlignAlpha(*Clip, Target, Time)) : Wall;
 }
 
 
@@ -379,7 +453,7 @@ void UTPSCharacterParkourComponent::DrawDebug() const
 	GEngine->AddOnScreenDebugMessage(MessageKey, 0.f, FColor::Green,
 		FString::Printf(TEXT("PARKOUR  %s%s  Height %.0f  Depth %s%.0f%s"),
 			Name,
-			Target.bRunning ? TEXT(" RUN") : TEXT(""),
+			Target.bInAir ? TEXT(" HIGH") : Target.bRunning ? TEXT(" RUN") : TEXT(""),
 			Target.LedgeLocation.Z - Target.StartLocation.Z,
 			Target.Depth > MaxHurdleDepth ? TEXT("over ") : TEXT(""),
 			FMath::Min(Target.Depth, MaxHurdleDepth),

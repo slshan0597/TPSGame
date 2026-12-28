@@ -276,7 +276,7 @@ float UTPSCharacterMovementComponent::GetParkourTime() const
 }
 
 /**
- * 파쿠르 요청 (이동 상태 컴포넌트가 점프 키를 처리할 때 먼저 물어봄)
+ * 파쿠르 요청 (이동 상태 컴포넌트가 점프 키를 처리할 때와, 점프한 뒤 공중에 있는 동안 물어봄)
  *	- 여기서는 할 수 있는지만 확인하고, 실제 시작은 다음 이동에서 서버와 같은 순서로
  */
 bool UTPSCharacterMovementComponent::RequestParkour()
@@ -344,7 +344,7 @@ void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iteration
 
 	// 몸 방향도 여기서 정함 (카메라를 따라 도는 것은 파쿠르 중에 멈춤, 플레이어 캐릭터의 FaceRotation)
 	const FVector  NewFeet	   = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
-	const FRotator NewRotation = ParkourComponent->GetRotationAt(Parkour, ParkourTime, static_cast<float>(CharacterOwner->GetControlRotation().Yaw));
+	const FRotator NewRotation = ParkourComponent->GetRotationAt(Parkour, ParkourTime);
 	const FVector  NewLocation = NewFeet + FVector(0.f, 0.f, CharacterOwner->GetCapsuleComponent()->GetScaledCapsuleHalfHeight());
 	const FVector  Delta	   = NewLocation - UpdatedComponent->GetComponentLocation();
 

@@ -103,6 +103,9 @@ public:
 	// 사격 가능 + 무기 준비 시간 경과 (실제 발사 판단, 자세와 사격 상태(bIsFiring)는 CanFireNow 기준으로 바로 바뀜)
 	UFUNCTION(BlueprintPure, Category = "Aim") bool IsWeaponReady() const;
 
+	// 몸이 카메라를 따라 도는지 (꺼지는 상태 = 몸 전체를 쓰는 동작, 몸 방향은 그 동작이 정함)
+	bool CanTurnBody() const { return GetCurrentRules().bCanTurnBody; }
+
 protected:
 	//~ [동작]
 	// 무기 준비 시간 갱신 (조작 주체의 Tick에서 호출)
@@ -264,6 +267,9 @@ public:
 	// 조준이 카메라를 따라오는 빠르기 (마네킹 ABP의 부드러운 조준, 무기 반동의 "비조준 상체가 못 따라온 양" 공용)
 	float GetAimFollowSpeed() const { return AimFollowSpeed; }
 
+	// 사격 준비 시간 (본인 화면의 발사 제한, 서버 검증, 몸 방향이 고정된 동작 뒤의 상체 회전 공용)
+	float GetReadyTime() const { return ReadyTime; }
+
 	// 조준 동기화 (무기의 사격 검증이 서버 검증 기록, 조준 컴포넌트가 다른 화면 조준 시점에 사용)
 	UTPSCharacterAimSyncComponent* GetAimSyncComponent() const { return AimSyncComponent; }
 
@@ -280,6 +286,11 @@ protected:
 	//	- 두 곳이 같은 값을 써야 크로스헤어 벌어짐이 실제 총구 어긋남과 맞음
 	UPROPERTY(EditDefaultsOnly, Category = "Aim")
 	float AimFollowSpeed = 20.f;
+
+	// 사격 준비 시간 (초): 쏠 수 없던 상태가 끝난 뒤 총이 조준 자세로 올라와 쏠 수 있기까지 (달리기 멈춤, 착지, 재장전 끝 등)
+	//	- 몸 방향이 고정된 동작(규칙의 bCanTurnBody 끔) 뒤에는 상체도 이 시간 안에 카메라 방향까지 돎 -> 다 돌았을 때 쏠 수 있게 됨
+	UPROPERTY(EditDefaultsOnly, Category = "Aim", meta = (ClampMin = "0.05"))
+	float ReadyTime = 0.2f;
 
 
 	//~=====================================================================

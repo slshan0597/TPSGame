@@ -135,6 +135,7 @@ ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitial
 	ParkourRules.bCanFire			= false;
 	ParkourRules.bCanStartAction    = false;
 	ParkourRules.bCanSwitchFireMode = false;
+	ParkourRules.bCanTurnBody		= false;
 
 	MoveStateRules.Add(ETPSMoveState::Parkour, ParkourRules);
 }
@@ -288,7 +289,7 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 조준 카메라 (줌)
 	UpdateADSCamera(DeltaSeconds);
 
-	// 슬라이딩·파쿠르 중 카메라 좌우 각도 제한
+	// 슬라이딩 중 카메라 좌우 각도 제한
 	UpdateViewLimit();
 
 	// 파쿠르 판정 확인용 표시 (콘솔 TPS.Parkour.Debug 1일 때만)
@@ -297,11 +298,28 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 
 /**
  * 몸(캡슐)을 카메라 방향으로 돌림 (엔진이 매 프레임 호출, 본인·서버)
- *	- 파쿠르 중에는 돌리지 않음: 몸 방향은 이동 컴포넌트가 장애물 쪽으로 정하고, 끝날 때 카메라 방향으로 되돌림
+ *	- 몸 방향이 고정된 동작(규칙의 bCanTurnBody 끔) 중에는 돌리지 않음: 몸 방향은 그 동작이 정함 (파쿠르: 이동 컴포넌트가 장애물 쪽으로)
+ *	- 끝난 뒤에는 그때의 각도 차이를 사격 준비 시간 동안 줄임 (한 번에 돌리면 상체가 튐, 다 돌았을 때 쏠 수 있게 됨)
+ *	  각도와 상관없이 같은 시간 안에, 그동안 카메라가 움직여도 지금 카메라 방향에 도착함, 하체는 평소처럼 RootYawOffset이 늦게 따라가게 함
  */
 void ATPSPlayerCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
 {
-	if (GetCharacterMovement<UTPSCharacterMovementComponent>()->IsParkouring()) return;
+	if (!CanTurnBody())
+	{
+		BodyYawOffset   = static_cast<float>(FRotator::NormalizeAxis(GetActorRotation().Yaw - NewControlRotation.Yaw));
+		BodyTurnElapsed = DeltaTime;	// 이 프레임의 이동에서 끝날 수 있으므로 이 프레임부터 셈 (사격 준비 시간과 같은 순간에 끝남)
+
+		return;
+	}
+
+	const float TurnTime = GetReadyTime();
+
+	if (BodyTurnElapsed < TurnTime)
+	{
+		BodyTurnElapsed += DeltaTime;
+
+		NewControlRotation.Yaw += BodyYawOffset * (1.f - FMath::SmoothStep(0.f, TurnTime, BodyTurnElapsed));
+	}
 
 	Super::FaceRotation(NewControlRotation, DeltaTime);
 }
@@ -595,8 +613,8 @@ void ATPSPlayerCharacter::UpdateADSCamera(float DeltaSeconds)
 }
 
 /**
- * 슬라이딩·파쿠르 중 카메라 좌우 각도 제한 (본인 화면, Tick)
- *	- 미끄러지는 방향 또는 장애물 쪽 기준 좌우 MaxViewYaw까지 (상체가 돌아갈 수 있는 범위)
+ * 슬라이딩 중 카메라 좌우 각도 제한 (본인 화면, Tick)
+ *	- 미끄러지는 방향 기준 좌우 MaxViewYaw까지 (상체가 카메라를 따라 돌아갈 수 있는 범위)
  *	- 엔진의 카메라 관리자가 마우스 회전을 이 범위 안으로 자름, 그 외에는 엔진 기본값(제한 없음)으로 되돌림
  */
 void ATPSPlayerCharacter::UpdateViewLimit()
@@ -609,12 +627,11 @@ void ATPSPlayerCharacter::UpdateViewLimit()
 	const UTPSCharacterMovementComponent* MoveComp = GetCharacterMovement<UTPSCharacterMovementComponent>();
 	const APlayerCameraManager*			  Defaults = GetDefault<APlayerCameraManager>(CameraManager->GetClass());
 
-	const bool	bParkouring = MoveComp->IsParkouring();
-	const bool	bLimited	= bParkouring || MoveComp->IsSliding();
-	const float	CenterYaw	= bParkouring ? static_cast<float>((-MoveComp->GetParkour().WallNormal).Rotation().Yaw) : MoveComp->GetSlideYaw();
+	const bool	bSliding = MoveComp->IsSliding();
+	const float	SlideYaw = MoveComp->GetSlideYaw();
 
-	CameraManager->ViewYawMin = bLimited ? CenterYaw - MaxViewYaw : Defaults->ViewYawMin;
-	CameraManager->ViewYawMax = bLimited ? CenterYaw + MaxViewYaw : Defaults->ViewYawMax;
+	CameraManager->ViewYawMin = bSliding ? SlideYaw - MaxViewYaw : Defaults->ViewYawMin;
+	CameraManager->ViewYawMax = bSliding ? SlideYaw + MaxViewYaw : Defaults->ViewYawMax;
 }
 
 

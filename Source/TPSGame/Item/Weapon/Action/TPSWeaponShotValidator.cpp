@@ -243,7 +243,7 @@ bool FTPSWeaponShotValidator::Validate(const UTPSWeaponFireComponent& Fire, cons
 		}
 
 		// 사격 가능 상태·준비 시간 (달리기·공중·재장전 중, 총이 올라오기 전 발사)
-		if (BestReadyElapsed < 0.f || BestReadyElapsed < Fire.ReadyTime - Settings.ServerFireGraceTime)
+		if (BestReadyElapsed < 0.f || BestReadyElapsed < OwnerCharacter->GetReadyTime() - Settings.ServerFireGraceTime)
 		{
 			Reject(TEXT("NotReady"));
 

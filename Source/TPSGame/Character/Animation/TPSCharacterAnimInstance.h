@@ -72,7 +72,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	GroundSpeed   = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") float	Direction	  = 0.f;
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bShouldMove   = false;
-	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	  = false;
+	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsFalling	  = false;	// 공중 자세를 쓰는지 (점프·낙하, 공중에서 잡거나 넘은 뒤 떨어지는 파쿠르 포함)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsCrouched   = false;	// 앉아 있는지 (서기·앉기 하체를 섞는 기준)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsSliding    = false;	// 슬라이딩 중인지 (켜져 있으면 bShouldMove는 꺼짐)
 	UPROPERTY(BlueprintReadOnly, Category = "Movement") bool	bIsParkouring = false;	// 파쿠르 중인지 (전신 클립 재생)
@@ -340,6 +340,7 @@ private:
 	float	 PreviousTargetInverse = 0.f;					// 직전 프레임의 목표 깊이(역수), 남은 차이 계산과 면이 바뀔 때 깊이 차이 계산용
 	float	 AimPitchAlpha		   = 0.f;					// AO 상하 가중치 (사격 가능하면 1, 켜고 끌 때만 서서히)
 	bool	 bHasSmoothedAim	   = false;					// 무기가 있고 부드러운 조준이 계산됨
+	float	 BodyTurnRemaining	   = 0.f;					// 조준이 몸 방향을 그대로 따르는 남은 시간 (몸 방향이 고정된 동작 중에는 계속 가득, 끝난 뒤 줄어듦)
 
 	// 이전 프레임 조준 트레이스가 맞은 점과 면의 법선 (같은 면이 이어지는지 판단, 법선 0 = 맞은 곳 없음)
 	FVector PreviousAimHitPoint  = FVector::ZeroVector;
@@ -368,6 +369,10 @@ private:
 	//~ [동작]
 	// 파쿠르가 시작·끝나는 순간 클립을 재생·정지
 	void UpdateParkour();
+
+	//~ [조회]
+	// 파쿠르 클립 밑에서 공중 자세를 유지할지 (클립이 빠질 때 바로 낙하로 이어지게)
+	bool IsParkourInAir() const;
 
 	//~ [상태]
 	// 재생 중인 파쿠르 (없으면 nullptr)
