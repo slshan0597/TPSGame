@@ -283,7 +283,7 @@ bool UTPSCharacterMovementComponent::RequestParkour()
 {
 	FTPSParkourTarget Target;
 
-	bWantsToParkour = GetParkourComponent()->FindParkour(Target) && GetParkourComponent()->GetClip(Target);
+	bWantsToParkour = GetParkourComponent()->FindParkour(Target);
 
 	return bWantsToParkour;
 }
@@ -298,7 +298,7 @@ void UTPSCharacterMovementComponent::StartParkour()
 
 	FTPSParkourTarget Target;
 
-	if (IsCrouching() || !GetParkourComponent()->FindParkour(Target) || !GetParkourComponent()->GetClip(Target)) return;
+	if (IsCrouching() || !GetParkourComponent()->FindParkour(Target)) return;
 
 	Parkour		= Target;
 	ParkourTime = Target.StartTime;
@@ -311,7 +311,7 @@ void UTPSCharacterMovementComponent::StartParkour()
  *	- 위치를 시간으로 바로 정함 -> 프레임이 달라도 본인과 서버의 경로가 같음
  *	- 충돌 검사 없이 옮김: 지나갈 공간은 시작할 때 이미 확인했고, 턱에 닿는 동작이라 검사하면 걸림
  *	- 발 위치에 지금 캡슐의 절반 높이를 더함 (도중에 앉아도 발 위치가 같음)
- *	- 끝나고 남은 시간은 걷기·낙하가 이어서 씀 (Velocity가 이어지므로 멈칫하지 않음)
+ *	- 끝나면 앞으로 가던 속도를 없앰, 떨어지는 경우에는 내려가던 속도만 남김 (모두 없애면 공중에서 한 번 멈춤)
  *	- 다른 화면: 엔진이 복제된 속도로 위치를 이어 줄 때 불림 -> 속도만큼만 옮김
  */
 void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iterations)
@@ -326,10 +326,9 @@ void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iteration
 	}
 
 	const UTPSCharacterParkourComponent* ParkourComponent = GetParkourComponent();
-	const FTPSParkourClip*				 Clip			  = ParkourComponent->GetClip(Parkour);
 
 	// 서버만 파쿠르로 판정한 드문 경우 (본인은 대상을 모름): 떨어지는 상태로 두고 서버의 위치를 따름
-	if (!Clip)
+	if (Parkour.Type == ETPSParkourType::None)
 	{
 		SetMovementMode(MOVE_Falling);
 		StartNewPhysics(DeltaTime, Iterations);
@@ -337,11 +336,11 @@ void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iteration
 		return;
 	}
 
-	const float	  TimeLeft = FMath::Max((Clip->EndTime - ParkourTime) / Clip->PlayRate, 0.f);
+	const float	  TimeLeft = FMath::Max(Parkour.EndTime - ParkourTime, 0.f);
 	const float	  Step	   = FMath::Min(DeltaTime, TimeLeft);
 	const FVector OldFeet  = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
 
-	ParkourTime += Step * Clip->PlayRate;
+	ParkourTime += Step;
 
 	// 몸 방향도 여기서 정함 (카메라를 따라 도는 것은 파쿠르 중에 멈춤, 플레이어 캐릭터의 FaceRotation)
 	const FVector  NewFeet	   = ParkourComponent->GetFeetAt(Parkour, ParkourTime);
@@ -353,6 +352,8 @@ void UTPSCharacterMovementComponent::PhysCustom(float DeltaTime, int32 Iteration
 	MoveUpdatedComponent(NewLocation - UpdatedComponent->GetComponentLocation(), NewRotation, false);
 
 	if (DeltaTime < TimeLeft) return;
+
+	Velocity = FVector(0.0, 0.0, Parkour.bDropAtEnd ? Velocity.Z : 0.0);
 
 	SetMovementMode(Parkour.bDropAtEnd ? MOVE_Falling : MOVE_Walking);
 	StartNewPhysics(DeltaTime - Step, Iterations);

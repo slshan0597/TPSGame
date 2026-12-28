@@ -75,6 +75,7 @@ protected:
 	// 턱을 짚는 왼손 (파쿠르, 위치만 맞추고 손 방향은 클립 그대로)
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FVector LedgeHandIKLocation = FVector::ZeroVector;	// 목표 위치 (컴포넌트 공간)
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") float   LedgeHandIKAlpha    = 0.f;					// IK 세기
+	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FVector LedgeBodyOffset	   = FVector::ZeroVector;	// 팔이 턱에 닿도록 몸을 내리는 양 (컴포넌트 공간)
 
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName RightHandBoneName	   = TEXT("CC_Base_R_Hand");	// 총이 붙은 손 (왼손 위치·총구 위치의 기준 뼈)

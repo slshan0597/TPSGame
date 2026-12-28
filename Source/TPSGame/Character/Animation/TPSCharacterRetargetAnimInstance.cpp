@@ -4,6 +4,7 @@
 #include "Character/Animation/TPSCharacterRetargetAnimInstance.h"
 #include "Character/TPSCharacterBase.h"
 #include "Character/Animation/TPSCharacterAnimInstance.h"
+#include "Character/Movement/TPSCharacterMovementComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
@@ -11,6 +12,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/SkeletalMeshSocket.h"
 #include "HAL/IConsoleManager.h"
 
@@ -204,17 +206,48 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 
 /**
  * 턱을 짚는 왼손 (파쿠르)
- *	- 목표 위치와 세기는 마네킹 애님 인스턴스가 클립의 손 위치로 계산, 여기서는 메시 컴포넌트 공간으로 바꾸기만 함
+ *	- 목표 위치와 세기는 마네킹 애님 인스턴스가 클립의 손 위치로 계산
+ *	- 보이는 캐릭터는 팔이 마네킹보다 짧아 같은 자세로는 손이 턱에 닿지 않음 -> 닿을 만큼 몸을 내림 (LedgeBodyOffset)
+ *	  시작한 바닥에서 떠 있는 높이까지만 내림 (발이 바닥에 묻히지 않게)
+ *	- 팔 길이: 메시의 기본 자세에서 읽음 (캐릭터가 바뀌어도 맞음)
+ *	- 어깨: 직전 프레임 자세에서 그때 내린 만큼을 되돌린 위치
  */
 void UTPSCharacterRetargetAnimInstance::UpdateLedgeHandIK()
 {
 	const UTPSCharacterAnimInstance* Source = Character ? Character->GetSourceAnimInstance() : nullptr;
 
-	FVector HandLocation = FVector::ZeroVector;
+	FVector		HandLocation = FVector::ZeroVector;
+	const float	Alpha		 = Source ? Source->GetLedgeHand(HandLocation) : 0.f;
 
-	LedgeHandIKAlpha = Source ? Source->GetLedgeHand(HandLocation) : 0.f;
+	if (Alpha > 0.f)
+	{
+		constexpr double ReachRatio = 1.05;	// 팔 길이의 이 비율까지는 몸을 내리지 않음 (나머지는 IK 노드가 팔을 조금 늘림)
+		constexpr double MaxDrop	= 12.0;	// 몸을 내리는 최대 거리 (cm)
 
-	if (LedgeHandIKAlpha > 0.f) LedgeHandIKLocation = GetSkelMeshComponent()->GetComponentTransform().InverseTransformPosition(HandLocation);
+		const USkeletalMeshComponent*		  MeshComp = GetSkelMeshComponent();
+		const UTPSCharacterMovementComponent* MoveComp = Character->GetCharacterMovement<UTPSCharacterMovementComponent>();
+
+		// 팔 길이와 어깨
+		const FName				  ForearmName  = MeshComp->GetParentBone(LeftHandBoneName);
+		const FName				  UpperArmName = MeshComp->GetParentBone(ForearmName);
+		const FReferenceSkeleton& RefSkeleton  = MeshComp->GetSkeletalMeshAsset()->GetRefSkeleton();
+
+		auto GetBoneLength = [&RefSkeleton](FName BoneName) { return RefSkeleton.GetRefBonePose()[RefSkeleton.FindBoneIndex(BoneName)].GetTranslation().Size(); };
+
+		const double  Reach	   = (GetBoneLength(ForearmName) + GetBoneLength(LeftHandBoneName)) * ReachRatio;
+		const FVector Shoulder = MeshComp->GetSocketTransform(UpperArmName, RTS_Component).GetLocation() - LedgeBodyOffset * LedgeHandIKAlpha;
+
+		LedgeHandIKLocation = MeshComp->GetComponentTransform().InverseTransformPosition(HandLocation);
+
+		// 어깨가 손보다 높아도 되는 한계 = 팔 길이와 수평 거리로 만든 직각삼각형의 높이
+		const FVector ToHand	= LedgeHandIKLocation - Shoulder;
+		const double  MaxHeight = FMath::Sqrt(FMath::Max(FMath::Square(Reach) - ToHand.SizeSquared2D(), 0.0));
+		const double  Lift		= FMath::Max(MoveComp->GetActorFeetLocation().Z - MoveComp->GetParkour().StartLocation.Z, 0.0);
+
+		LedgeBodyOffset.Z = -FMath::Clamp(-ToHand.Z - MaxHeight, 0.0, FMath::Min(MaxDrop, Lift));
+	}
+
+	LedgeHandIKAlpha = Alpha;
 }
 
 

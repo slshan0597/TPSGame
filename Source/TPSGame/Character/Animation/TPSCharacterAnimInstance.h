@@ -360,9 +360,9 @@ public:
 
 protected:
 	//~ [설정]
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float ParkourBlendInTime  = 0.12f;	// 파쿠르 클립이 섞여 들어가는 시간
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float ParkourBlendOutTime = 0.2f;	// 끝난 뒤 걷기·낙하로 섞이는 시간
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float LedgeHandHeight	 = 6.f;		// 짚었을 때 손목 뼈가 턱에서 떠 있는 높이 (cm)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float ParkourBlendInTime  = 0.2f;	// 파쿠르 클립이 섞여 들어가는 시간
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float ParkourBlendOutTime = 0.3f;	// 끝난 뒤 걷기·낙하로 섞이는 시간
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float LedgeHandHeight	 = 3.f;		// 짚었을 때 손목 뼈가 턱에서 떠 있는 높이 (cm)
 
 private:
 	//~ [동작]
