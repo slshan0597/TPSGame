@@ -214,9 +214,11 @@ protected:
 	//	- EyeFollowSpeed	: 눈이 총을 따라가는 빠르기 (클수록 걸음 같은 느린 움직임이 덜 보이고, 사격 같은 빠른 움직임은 남음)
 	//	- EyeSideScale		: 좌우·위아래 움직임 배율 (0 = 끔)
 	//	- RecoilPush		: 쏠 때 총이 눈 쪽으로 밀려오는 거리 (총구 튐 1도에 몇 cm, 0 = 끔)
+	//	- PushAngle			: 밀려올 때 상하좌우로 벗어나는 최대 각도 (도, 가늠자 기준, 0 = 똑바로)
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeEyeFollowSpeed  = 30.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeEyeSideScale    = 0.1f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeRecoilPush	   = 10.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopePushAngle	   = 2.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopePushReturnSpeed = 4.f;
 
 	// 정조준 중 내 화면에서 숨길 뼈 (이 뼈와 그 아래 전부: 얼굴, 머리카락)

@@ -106,6 +106,26 @@ private:
 
 
 	//~=====================================================================
+	//~ 3. 정조준 반동의 기울기
+	//~=====================================================================
+
+protected:
+	//~ [상태] ABP가 읽는 값
+	UPROPERTY(BlueprintReadOnly, Category = "Recoil Roll") FRotator RecoilRollRotation = FRotator::ZeroRotator;	// 오른손에 더할 회전 (컴포넌트 공간, 총신이 축)
+
+	//~ [설정]
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Recoil Roll", meta = (ClampMin = "0")) float RecoilRollScale		= 6.f;	// 총구가 위로 1도 튈 때 기우는 최대 각도 (도, 0 = 끔)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Recoil Roll", meta = (ClampMin = "0")) float RecoilRollReturnSpeed = 3.f;	// 돌아오는 빠르기 (작을수록 연사 중 기운 채로 유지됨)
+
+private:
+	//~ [동작]
+	void UpdateRecoilRoll(float DeltaSeconds, const ATPSWeapon* Weapon);
+
+	//~ [상태]
+	float RecoilRollKick = 0.f;	// 기울기에 쓰는 총구 튐 (도, 빠르게 오르고 천천히 내려감)
+
+
+	//~=====================================================================
 	//~ 확인·측정 표시 (디버깅)
 	//~=====================================================================
 

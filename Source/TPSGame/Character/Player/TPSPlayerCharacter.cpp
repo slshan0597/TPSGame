@@ -777,14 +777,18 @@ void ATPSPlayerCharacter::KeepAimPoint(float DeltaTime, FMinimalViewInfo& InOutV
  *	  아주 조금만: 눈이 1mm 벗어나면 고리가 화면에서 약 17픽셀 움직여, 더 크면 가늠쇠가 고리에 가려짐
  *	- 앞뒤: 쏠 때 총구 튐에 비례해 총이 눈 쪽으로 밀려옴 (사격 애니메이션에는 뒤로 미는 동작이 거의 없음)
  *	  밀릴 때는 빠르게, 돌아올 때는 천천히 -> 연사 중에는 밀린 채로 유지되고 멈추면 돌아옴 (총구 튐은 발마다 0까지 돌아와, 그대로 쓰면 초당 10번 앞뒤로 오가 멀미가 남)
+ *	  똑바로 오지 않고 ScopePushAngle 안에서 상하좌우로 떠다니며 밀려옴 (밀려온 거리 x 각도의 'Tan' = 비켜난 거리 -> 쏘지 않으면 0)
+ *	- 'PerlinNoise1D'	: 튀지 않고 부드럽게 이어지는 무작위 값 (-1 ~ 1)
  *	- 'Tanh'	: 작은 값은 그대로, 커질수록 한계에 부드럽게 다가감 (한계에서 툭 멈추지 않게)
  *	- 화면만 옮김: 조준 계산과 서버 검증이 쓰는 GetCameraLocation에는 넣지 않음
  */
 void ATPSPlayerCharacter::UpdateScopeEye(float DeltaTime, FMinimalViewInfo& InOutView)
 {
-	constexpr double MaxPush   = 5.0;	// 앞뒤 한계 (cm)
-	constexpr double MaxSide   = 0.15;	// 좌우·위아래 한계 (cm)
-	constexpr double PushSpeed = 20.0;	// 밀려오는 빠르기
+	constexpr double MaxPush	 = 5.0;		// 앞뒤 한계 (cm)
+	constexpr double MaxSide	 = 0.15;	// 좌우·위아래 한계 (cm)
+	constexpr double PushSpeed   = 20.0;	// 밀려오는 빠르기
+	constexpr double WanderSpeed = 1.5;		// 비켜나는 방향이 바뀌는 빠르기 (클수록 급함)
+	constexpr double WanderGain  = 1.5;		// 노이즈가 대부분 작은 값이라 키움 (넘는 값은 원 안으로 자름)
 
 	const ATPSWeapon* Weapon = GetWeapon();
 	FVector			  SightLocation;
@@ -800,11 +804,16 @@ void ATPSPlayerCharacter::UpdateScopeEye(float DeltaTime, FMinimalViewInfo& InOu
 
 	ScopePush = FMath::Lerp(ScopePush, Push, 1.0 - FMath::Exp(-PushRatio * DeltaTime));
 
-	const FVector Lag = ScopeEye - Sight;
+	// 밀려오며 비켜나는 방향 (크기 1인 원 안을 부드럽게 떠다님, 두 축은 노이즈의 서로 먼 곳을 읽어 따로 움직임)
+	const float	  Time   = static_cast<float>(GetWorld()->GetTimeSeconds() * WanderSpeed);
+	const FVector Wander = (FVector(0.0, FMath::PerlinNoise1D(Time), FMath::PerlinNoise1D(Time + 100.5f)) * WanderGain).GetClampedToMaxSize(1.0);
+
+	const double  PushSide = ScopePush * FMath::Tan(FMath::DegreesToRadians(static_cast<double>(ScopePushAngle)));
+	const FVector Side	   = (ScopeEye - Sight) * ScopeEyeSideScale + Wander * PushSide;
 	const FVector Visible(
 		ScopePush,
-		MaxSide * FMath::Tanh(Lag.Y * ScopeEyeSideScale / MaxSide),
-		MaxSide * FMath::Tanh(Lag.Z * ScopeEyeSideScale / MaxSide));
+		MaxSide * FMath::Tanh(Side.Y / MaxSide),
+		MaxSide * FMath::Tanh(Side.Z / MaxSide));
 
 	InOutView.Location += InOutView.Rotation.RotateVector(Visible * ScopeAlpha);
 }

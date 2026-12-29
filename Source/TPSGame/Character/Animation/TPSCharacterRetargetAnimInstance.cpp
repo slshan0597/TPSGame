@@ -35,6 +35,7 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 	UpdateSpineAim(DeltaSeconds, Weapon);
 	UpdateLeftHandIK(Weapon);
 	UpdateLedgeHandIK(Weapon);
+	UpdateRecoilRoll(DeltaSeconds, Weapon);
 }
 
 
@@ -285,6 +286,50 @@ void UTPSCharacterRetargetAnimInstance::UpdateLedgeHandIK(const ATPSWeapon* Weap
 	const FQuat	  FlatHand	   = MeshComp->GetComponentQuat().Inverse() * FlatWeapon * HandInWeapon;
 
 	LedgeRightHandIKRotation = FQuat::Slerp(LedgeRightHandStart.GetRotation(), FlatHand, Progress).Rotator();
+}
+
+
+//======================================================================
+// 3. 정조준 반동의 기울기
+//======================================================================
+
+/**
+ * 정조준 사격 때 총이 총신을 축으로 기우는 회전 (AnimGraph의 Transform (Modify) Bone이 오른손에 더함)
+ *	- 방향: 부드럽게 이어지는 무작위 값('PerlinNoise1D', -1 ~ 1)으로 좌우를 천천히 오감 (발마다 튀면 멀미가 남)
+ *	- 크기: 총구가 위로 튄 만큼, 커질 때는 빠르게 줄어들 때는 천천히 -> 연사 중에 유지되고 멈추면 풀림
+ *	- 총신을 축으로 돌리므로 총이 향하는 방향은 그대로
+ *	- 총신 방향은 직전 프레임 값 (한 프레임 차이는 작은 기울기에서 드러나지 않음)
+ */
+void UTPSCharacterRetargetAnimInstance::UpdateRecoilRoll(float DeltaSeconds, const ATPSWeapon* Weapon)
+{
+	constexpr float RiseSpeed   = 20.f;	// 기우는 빠르기
+	constexpr float WanderSpeed = 1.5f;	// 방향이 바뀌는 빠르기 (클수록 급함)
+	constexpr float WanderGain  = 1.5f;	// 노이즈가 대부분 작은 값이라 키움 (-1 ~ 1을 넘는 값은 자름)
+
+	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
+
+	// 무기가 없으면(에디터 미리보기 포함) 바로 해제
+	if (!MeshComp || !Weapon)
+	{
+		RecoilRollKick	   = 0.f;
+		RecoilRollRotation = FRotator::ZeroRotator;
+
+		return;
+	}
+
+	const float Kick  = Weapon->GetAimComponent()->IsOwnerScoped() ? FMath::Max(Weapon->GetFireComponent()->GetBarrelRise(), 0.f) : 0.f;
+	const float Speed = Kick > RecoilRollKick ? RiseSpeed : RecoilRollReturnSpeed;
+
+	RecoilRollKick = FMath::Lerp(RecoilRollKick, Kick, 1.f - FMath::Exp(-Speed * DeltaSeconds));
+
+	// 지금 기우는 방향 (-1 ~ 1)
+	const float Time   = static_cast<float>(GetWorld()->GetTimeSeconds() * WanderSpeed);
+	const float Wander = FMath::Clamp(FMath::PerlinNoise1D(Time) * WanderGain, -1.f, 1.f);
+
+	// 총신을 축으로 한 회전
+	const FVector Barrel = MeshComp->GetComponentTransform().InverseTransformVectorNoScale(Weapon->GetMuzzleDirection()).GetSafeNormal();
+
+	RecoilRollRotation = FQuat(Barrel, FMath::DegreesToRadians(RecoilRollKick * RecoilRollScale * Wander)).Rotator();
 }
 
 

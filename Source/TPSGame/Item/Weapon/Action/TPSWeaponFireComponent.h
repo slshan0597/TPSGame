@@ -49,7 +49,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon|Recoil")
 	float GetRecoilDeviation() const;
 
-	// 지금 총구가 위로 튄 각도 (도, 정조준 화면에서 총이 눈 쪽으로 밀려오는 거리에 사용)
+	// 지금 총구가 위로 튄 각도 (도, 정조준에서 총이 눈 쪽으로 밀려오는 거리와 기우는 크기에 사용)
 	float GetBarrelRise() const { return static_cast<float>(Recoil.GetBarrelKick().X); }
 
 	/**
