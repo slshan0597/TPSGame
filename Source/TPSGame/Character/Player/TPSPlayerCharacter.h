@@ -210,6 +210,9 @@ public:
 	// 프리룩 중인지 (HUD가 크로스헤어를 숨길 때 사용, 본인 화면만)
 	bool IsFreeLooking() const;
 
+	// 사격 반동으로 화면이 움직이는지 (프리룩 옵션으로 꺼질 수 있음, 본인 화면만)
+	bool HasViewRecoil() const;
+
 	// 카메라 컴포넌트가 값을 넣는 스프링암과 카메라
 	USpringArmComponent* GetCameraBoom()   const { return CameraBoom; }
 	UCameraComponent*	 GetFollowCamera() const { return FollowCamera; }

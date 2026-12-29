@@ -340,6 +340,7 @@ void UTPSPlayerCameraComponent::UpdateHeadVisibility()
 void UTPSPlayerCameraComponent::StartFreeLook()
 {
 	bFreeLook		 = true;
+	FreeLookBase	 = GetOwnerPlayer()->GetControlRotation().GetNormalized();	// 컨트롤러의 상하 각은 0~360도라 -180~180도로
 	FreeLookRotation = FRotator::ZeroRotator;
 }
 
@@ -355,7 +356,8 @@ void UTPSPlayerCameraComponent::AddFreeLook(const FRotator& Delta)
  *	- 자리: 스프링암과 같은 식 (시작점은 그대로, 팔 길이와 어깨 쪽으로 벗어난 거리만 돌린 방향으로)
  *	  'GetUnfixedCameraPosition' : 벽에 당겨지기 전의 스프링암 끝 (캐릭터를 늦게 따라오는 거리가 이미 들어 있음)
  *	- 벽: 스프링암이 재는 벽은 원래 방향이므로, 돌린 자리까지 같은 크기·채널로 다시 재서 당김
- *	- 상하: 원래 시점과 합친 각도가 카메라 관리자의 제한 안에 있게 (사격 반동으로 원래 시점이 올라가도 맞게 매번 확인)
+ *	- 반동: 시점은 사격 반동으로 계속 올라가므로, 시작할 때의 시점을 기준으로 돌려 화면만 가만히 둠 (옵션을 켜면 지금 시점을 따라감)
+ *	- 상하: 기준 시점과 합친 각도가 카메라 관리자의 제한 안에 있게
  */
 void UTPSPlayerCameraComponent::UpdateFreeLook(FMinimalViewInfo& InOutView)
 {
@@ -364,16 +366,17 @@ void UTPSPlayerCameraComponent::UpdateFreeLook(FMinimalViewInfo& InOutView)
 	const ATPSPlayerCharacter* Player	  = GetOwnerPlayer();
 	const USpringArmComponent* CameraBoom = Player->GetCameraBoom();
 	const APlayerController*   PC		  = Cast<APlayerController>(Player->GetController());
+	const FRotator			   Base		  = bFreeLookRecoil ? InOutView.Rotation : FreeLookBase;
 
 	if (PC && PC->PlayerCameraManager)
 	{
-		const double PitchMin = static_cast<double>(PC->PlayerCameraManager->ViewPitchMin) - InOutView.Rotation.Pitch;
-		const double PitchMax = static_cast<double>(PC->PlayerCameraManager->ViewPitchMax) - InOutView.Rotation.Pitch;
+		const double PitchMin = static_cast<double>(PC->PlayerCameraManager->ViewPitchMin) - Base.Pitch;
+		const double PitchMax = static_cast<double>(PC->PlayerCameraManager->ViewPitchMax) - Base.Pitch;
 
 		FreeLookRotation.Pitch = FMath::Clamp(FreeLookRotation.Pitch, PitchMin, PitchMax);
 	}
 
-	const FRotator NewRotation = (InOutView.Rotation + FreeLookRotation).GetNormalized();
+	const FRotator NewRotation = (Base + FreeLookRotation).GetNormalized();
 
 	// 돌린 카메라 자리 (벽을 재기 전)
 	const FVector Arm		= CameraBoom->SocketOffset - FVector::ForwardVector * CameraBoom->TargetArmLength;

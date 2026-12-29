@@ -668,6 +668,11 @@ bool ATPSPlayerCharacter::IsFreeLooking() const
 	return PlayerCameraComponent->IsFreeLooking();
 }
 
+bool ATPSPlayerCharacter::HasViewRecoil() const
+{
+	return PlayerCameraComponent->HasViewRecoil();
+}
+
 
 //======================================================================
 // 연출 (몸 움직임 소리, 달리기 숨소리)

@@ -417,7 +417,11 @@ bool UTPSWeaponFireComponent::PerformLocalFire()
 	if (UTPSWeaponFXComponent* FXComponent = Weapon->GetFXComponent())
 	{
 		FXComponent->PlayFireEffects(Weapon->GetMesh(), Weapon->GetMuzzleSocketName(), ShotOrigin, Weapon->GetShellMesh(), Weapon->GetAmmoComponent()->IsChambered());
-		FXComponent->PlayFireCameraShake(GetLocalPlayerController(), IsOwnerADS());	// 쏜 사람 화면만 (AI면 컨트롤러가 없어 생략)
+
+		// 화면 흔들림 (쏜 사람 화면만, 프리룩에서 화면 반동을 꺼 두었으면 생략)
+		const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(OwnerCharacter);
+
+		if (Player && Player->HasViewRecoil()) FXComponent->PlayFireCameraShake(GetLocalPlayerController(), IsOwnerADS());
 	}
 
 	return true;

@@ -173,13 +173,22 @@ public:
 	//~ [조회]
 	bool IsFreeLooking() const { return bFreeLook; }
 
+	// 사격 반동으로 화면이 움직이는지 (사격 컴포넌트가 화면 흔들림을 재생할 때 확인)
+	bool HasViewRecoil() const { return !bFreeLook || bFreeLookRecoil; }
+
+protected:
+	//~ [설정]
+	// 프리룩 중에도 사격 반동으로 화면이 올라가고 흔들릴지 (끔 = 화면만 가만히, 상체와 총의 반동은 항상 그대로)
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Free Look") bool bFreeLookRecoil = false;
+
 private:
 	//~ [동작]
 	// 돌린 카메라 자리와 방향을 화면에 적용 (화면을 그리기 전마다)
 	void UpdateFreeLook(FMinimalViewInfo& InOutView);
 
 	//~ [상태]
-	// 프리룩 중인지, 원래 시점에서 돌아간 각도
+	// 프리룩 중인지, 시작할 때의 시점, 거기서 마우스로 돌린 각도
 	bool	 bFreeLook		  = false;
+	FRotator FreeLookBase	  = FRotator::ZeroRotator;
 	FRotator FreeLookRotation = FRotator::ZeroRotator;
 };
