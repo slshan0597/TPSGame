@@ -377,6 +377,9 @@ private:
 	// 파쿠르 클립 밑에서 공중 자세를 유지할지 (클립이 빠질 때 바로 낙하로 이어지게)
 	bool IsParkourInAir() const;
 
+	// 지금 파쿠르 클립의 시간 (멈춰서 섞여 나가는 중에도 이어짐)
+	float GetParkourClipTime() const;
+
 	//~ [상태]
 	// 재생 중인 파쿠르 (없으면 nullptr)
 	UPROPERTY(Transient) TObjectPtr<UAnimMontage> ParkourMontage;

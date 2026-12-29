@@ -595,10 +595,22 @@ void UTPSCharacterAnimInstance::UpdateParkour()
 
 		ParkourMontage = nullptr;
 	}
-	else if (Parkour.bInAir && Parkour.bDropAtEnd && Montage_GetPosition(ParkourMontage) >= Parkour.EndTime - DropBlendLead * Parkour.PlayRate)
+	else if (Parkour.bInAir && Parkour.bDropAtEnd && GetParkourClipTime() >= Parkour.EndTime - DropBlendLead * Parkour.PlayRate)
 	{
 		Montage_Stop(DropBlendTime, ParkourMontage);
 	}
+}
+
+/**
+ * 지금 파쿠르 클립의 시간
+ *	- 'Montage_GetPosition'은 멈춘 몽타주면 섞여 나가는 중이어도 0을 돌려줌 -> 막 시작한 것으로 계산되어 총을 쥔 손이 처음 자리로 튐
+ *	- 'GetInstanceForMontage'는 섞여 나가는 중인 것도 찾음
+ */
+float UTPSCharacterAnimInstance::GetParkourClipTime() const
+{
+	const FAnimMontageInstance* Instance = GetInstanceForMontage(ParkourMontage);
+
+	return Instance ? Instance->GetPosition() : 0.f;
 }
 
 /**
@@ -615,7 +627,7 @@ bool UTPSCharacterAnimInstance::IsParkourInAir() const
 	const FTPSParkourTarget&			  Parkour  = MoveComp->GetParkour();
 	const FTPSParkourClip*				  Clip	   = MoveComp->GetParkourClip();
 
-	const bool bPastLedge = Clip && ParkourMontage && Montage_GetPosition(ParkourMontage) >= Clip->LedgeTime;
+	const bool bPastLedge = Clip && ParkourMontage && GetParkourClipTime() >= Clip->LedgeTime;
 
 	return bPastLedge ? Parkour.bDropAtEnd : Parkour.bInAir;
 }
@@ -639,7 +651,7 @@ float UTPSCharacterAnimInstance::GetLedgeHand(FVector& OutLocation) const
 
 	const FTPSParkourTarget& Parkour = MoveComp->GetParkour();
 
-	const float Time  = Montage_GetPosition(ParkourMontage);
+	const float Time  = GetParkourClipTime();
 	const float Alpha = FMath::Clamp(FMath::Min(Time - Clip->HandStartTime, Clip->HandEndTime - Time) / FadeTime + 1.f, 0.f, 1.f);
 
 	OutLocation   = GetSkelMeshComponent()->GetSocketLocation(TEXT("hand_l"));
@@ -665,7 +677,7 @@ float UTPSCharacterAnimInstance::GetFlatWeaponAlpha(float& OutProgress) const
 
 	if (!Clip || !Parkour.bInAir) return 0.f;
 
-	const float Time	   = Montage_GetPosition(ParkourMontage);
+	const float Time	   = GetParkourClipTime();
 	const float ArriveTime = FMath::Lerp(Clip->HandStartTime, Clip->HandEndTime, 0.2f);
 
 	OutProgress = FMath::Clamp((Time - Parkour.StartTime) / FMath::Max(ArriveTime - Parkour.StartTime, 0.01f), 0.f, 1.f);
