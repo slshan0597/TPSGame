@@ -109,6 +109,12 @@ public:
 	bool GetMagazineGripTransform(FTransform& OutTransform) const;
 	bool GetBoltGripTransform(FTransform& OutTransform)		const;
 
+	// 정조준할 때 눈의 위치 (월드, 조준기 뒤쪽, 소켓이 없으면 false = 어깨 너머 시점 그대로)
+	bool GetSightLocation(FVector& OutLocation) const;
+
+	// 조준기가 보는 방향 (월드, 소켓의 X축: 가늠자 가운데 -> 가늠쇠 끝, 소켓이 없으면 총구 방향)
+	FVector GetSightDirection() const;
+
 	// 재장전 손 위치 소켓 이름 (리타겟 ABP의 측정 표시가 소켓 값을 계산할 때)
 	FName GetMagazineGripSocketName() const { return MagazineGripSocketName; }
 	FName GetBoltGripSocketName()	  const { return BoltGripSocketName; }
@@ -157,6 +163,10 @@ protected:
 	// 총구 소켓 이름 (메시에 소켓이 없으면 액터 위치에서 발사)
 	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
 	FName MuzzleSocketName = TEXT("Muzzle");
+
+	// 정조준할 때 눈의 위치 소켓 이름 (Root 뼈, 위치 = 가늠자 가운데와 가늠쇠 끝을 잇는 선 위에서 가늠자 뒤, X축 = 그 선이 향하는 방향)
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	FName SightSocketName = TEXT("Sight");
 
 	/**
 	 * 왼손 손 위치 소켓 이름 (왼손 IK 목표, 위치 기준: 잡았을 때 왼손 뼈가 있어야 할 자리)

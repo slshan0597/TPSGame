@@ -290,6 +290,9 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 조준 카메라 (줌)
 	UpdateADSCamera(DeltaSeconds);
 
+	// 정조준 중 내 머리 숨기기
+	UpdateHeadVisibility();
+
 	// 슬라이딩 중 카메라 좌우 각도 제한
 	UpdateViewLimit();
 
@@ -625,6 +628,7 @@ void ATPSPlayerCharacter::UpdateCrouchCamera(float DeltaSeconds)
 /**
  * 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick)
  *	- 조준하면 스프링암 길이와 시야각을 줄임 (줌), 부드럽게 보간
+ *	- 정조준이면 시점을 옮겨 갈 정도(ScopeAlpha)도 갱신, 실제로 옮기는 것은 CalcCamera
  *	- 서버도 계산하는 이유: 등 뒤가 벽이면 엔진이 카메라를 당기면서 옆·위로 벗어난 거리도 같은 비율로 줄임
  *	  -> 스프링암 길이가 다르면 조준선이 달라지므로, 사격 검증의 조준 시점이 쏜 사람 화면과 어긋남
  */
@@ -639,6 +643,68 @@ void ATPSPlayerCharacter::UpdateADSCamera(float DeltaSeconds)
 
 	// 시야각 보간
 	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaSeconds, ADSInterpSpeed));
+
+	// 정조준 시점 (ScopeBlendTime 동안 일정한 빠르기로, 조준기 소켓이 없는 무기는 어깨 너머 그대로)
+	const ATPSWeapon* Weapon = GetWeapon();
+	FVector			  SightLocation;
+
+	const bool bUseSight = IsScoped() && Weapon && Weapon->GetSightLocation(SightLocation);
+
+	ScopeAlpha = FMath::FInterpConstantTo(ScopeAlpha, bUseSight ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ScopeBlendTime, KINDA_SMALL_NUMBER));
+}
+
+/**
+ * 화면에 쓸 카메라 (엔진의 카메라 관리자가 애니메이션이 끝난 뒤 호출)
+ *	- 평소: FollowCamera 그대로 (Super)
+ *	- 정조준: 위치만 총의 조준기 뒤로 옮김, 방향은 그대로 마우스 방향 -> 반동은 화면이 아니라 총이 튀는 것으로 보임
+ *	- 여기서 옮기는 이유: 총의 위치는 애니메이션이 끝나야 정해짐, 카메라 컴포넌트는 그보다 먼저 갱신되어 총과 한 프레임 어긋남
+ *	- 'PerspectiveNearClipPlane'	: 이보다 가까운 것은 그리지 않음 (엔진 기본값 10cm는 눈앞의 총이 잘려 속이 보임), 매 프레임 기본값에서 시작하므로 되돌릴 필요 없음
+ */
+void ATPSPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult)
+{
+	Super::CalcCamera(DeltaTime, OutResult);
+
+	if (ScopeAlpha <= 0.f) return;
+
+	constexpr float ScopeNearClip = 1.f;
+
+	GetCameraLocation(OutResult.Location);
+
+	OutResult.PerspectiveNearClipPlane = ScopeNearClip;
+}
+
+/**
+ * 카메라 위치 (화면 = CalcCamera, 조준 시점 = 무기 조준 컴포넌트의 GetAimView)
+ *	- 두 곳이 같은 위치를 써야 화면 가운데와 총이 겨누는 곳이 맞음, 서버도 같은 식으로 계산해 사격을 검증
+ */
+bool ATPSPlayerCharacter::GetCameraLocation(FVector& OutLocation) const
+{
+	const ATPSWeapon* Weapon = GetWeapon();
+	FVector			  SightLocation;
+
+	OutLocation = FollowCamera->GetComponentLocation();
+
+	if (ScopeAlpha > 0.f && Weapon && Weapon->GetSightLocation(SightLocation))
+	{
+		OutLocation = FMath::Lerp(OutLocation, SightLocation, static_cast<double>(FMath::SmoothStep(0.f, 1.f, ScopeAlpha)));
+	}
+
+	return true;
+}
+
+/**
+ * 정조준 중 내 머리 숨기기 (본인 화면, Tick)
+ *	- 카메라가 얼굴 앞에 있어 머리카락이 화면을 가림 -> 시점을 절반 넘게 옮겨 간 동안 머리 뼈를 숨김 (바뀔 때만 적용)
+ *	- 'HideBoneByName'	: 이 뼈와 그 아래 뼈를 그리지 않음 (다른 화면은 각자의 메시라 그대로, 서버는 숨긴 뼈도 계속 계산하므로 피격 판정도 그대로)
+ */
+void ATPSPlayerCharacter::UpdateHeadVisibility()
+{
+	const bool bHide = ScopeAlpha > 0.5f;
+
+	if (GetMesh()->IsBoneHiddenByName(HeadBoneName) == bHide) return;
+
+	if (bHide) GetMesh()->HideBoneByName(HeadBoneName, PBO_None);
+	else	   GetMesh()->UnHideBoneByName(HeadBoneName);
 }
 
 /**

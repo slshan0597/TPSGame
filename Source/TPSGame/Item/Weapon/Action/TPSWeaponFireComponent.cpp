@@ -11,6 +11,7 @@
 #include "Bullet/TPSBulletBallisticsSubsystem.h"
 #include "Character/TPSCharacterBase.h"
 #include "Character/Player/TPSPlayerCharacter.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/PlayerController.h"
@@ -494,42 +495,80 @@ AController* UTPSWeaponFireComponent::GetOwnerController() const
 }
 
 /**
- * 영점 적용 조준점
+ * 영점 각도의 tan
  *	- 영점 거리까지 비행 시간: 공기저항으로 속도가 거리에 따라 v0 x e^(-kx)로 줄어듦 -> t = (e^(kD) - 1) / (k x v0)
  *	- 영점 거리에서의 낙차 = 1/2 x 중력 x t^2 -> 들어 올릴 각도의 tan = 낙차 / 영점 거리
- *	- 출발점 -> 조준점 선에 수직인 위쪽 방향으로 "조준점 거리 x tan"만큼 올림 -> 총신이 그 각도만큼 위를 향함
+ */
+float UTPSWeaponFireComponent::GetZeroTangent() const
+{
+	// 총구 속도는 무기(배율) x 탄약(기준), 공기저항은 탄약 -> 무기·탄약 조합마다 영점 각도가 맞게 나옴
+	const ATPSWeapon*		Weapon	 = GetWeapon();
+	const UTPSAmmoFragment* Ammo	 = Weapon ? Weapon->GetAmmoFragment() : nullptr;
+	const float				Velocity = GetMuzzleVelocity();
+
+	if (!Ammo || Velocity <= 0.f || ZeroDistance <= 0.f) return 0.f;
+
+	// 비행 시간은 탄약이 계산 (공기저항은 탄의 성질, 시작 속도는 사격 컴포넌트가 넘김)
+	const float FlightTime = Ammo->GetFlightTime(Velocity, ZeroDistance);
+	const float Gravity    = FMath::Abs(GetWorld()->GetGravityZ());
+
+	return 0.5f * Gravity * FlightTime * FlightTime / ZeroDistance;
+}
+
+/**
+ * 영점 적용 조준점
+ *	- 출발점 -> 조준점 선에 수직인 위쪽 방향으로 "조준점 거리 x 영점 각도의 tan"만큼 올림 -> 총신이 그 각도만큼 위를 향함
  */
 FVector UTPSWeaponFireComponent::GetZeroedAimPoint(const FVector& Origin, const FVector& AimPoint) const
 {
 	const FVector ToAim    = AimPoint - Origin;
 	const float	  Distance = ToAim.Size();
 
-	// 총구 속도는 무기(배율) x 탄약(기준), 공기저항은 탄약 -> 무기·탄약 조합마다 영점 각도가 맞게 나옴
-	const ATPSWeapon*		Weapon   = GetWeapon();
-	const UTPSAmmoFragment* Ammo	 = Weapon ? Weapon->GetAmmoFragment() : nullptr;
-	const float				Velocity = GetMuzzleVelocity();
+	if (Distance <= KINDA_SMALL_NUMBER) return AimPoint;
 
-	if (!Ammo || Distance <= KINDA_SMALL_NUMBER || Velocity <= 0.f || ZeroDistance <= 0.f) return AimPoint;
+	const FVector Direction = ToAim / Distance;
+	const FVector Up		= (FVector::UpVector - Direction * FVector::DotProduct(FVector::UpVector, Direction)).GetSafeNormal();
 
-	// 비행 시간은 탄약이 계산 (공기저항은 탄의 성질, 시작 속도는 사격 컴포넌트가 넘김)
-	const float   FlightTime = Ammo->GetFlightTime(Velocity, ZeroDistance);
-	const float   Gravity    = FMath::Abs(GetWorld()->GetGravityZ());
-	const float   TanZero    = 0.5f * Gravity * FlightTime * FlightTime / ZeroDistance;
-	const FVector Direction  = ToAim / Distance;
-	const FVector Up		 = (FVector::UpVector - Direction * FVector::DotProduct(FVector::UpVector, Direction)).GetSafeNormal();
+	return AimPoint + Up * (Distance * GetZeroTangent());
+}
 
-	return AimPoint + Up * (Distance * TanZero);
+/**
+ * 정조준에서 탄이 총신보다 위로 나가는 각도 (도)
+ *	- 실제 총의 조준기 영점 조절: 조준기를 총신에 대해 이 각도만큼 틀어 두어, 가늠쇠로 겨눈 곳에 영점 거리에서 맞게 함
+ *	- 각도 = 총구가 조준기보다 낮은 만큼 + 영점 거리까지의 낙차만큼 + 조준기가 총신보다 위를 보는 만큼
+ *	- 상체 보정은 총을 이만큼 덜 들고(조준기가 조준선과 나란함 -> 가늠쇠 끝 = 화면 가운데), 탄은 총신에서 이만큼 위로 나감(무기의 GetShotOriginAndDirection)
+ *	  -> 탄이 나가는 방향은 다른 조준 단계와 같은 식이므로 서버 검증은 그대로
+ */
+float UTPSWeaponFireComponent::GetSightElevation() const
+{
+	const ATPSWeapon* Weapon = GetWeapon();
+	FVector			  SightLocation;
+
+	if (!Weapon || ZeroDistance <= 0.f || !Weapon->GetAimComponent()->IsOwnerScoped() || !Weapon->GetSightLocation(SightLocation)) return 0.f;
+
+	const FVector Up		  = Weapon->GetMesh()->GetUpVector();
+	const float	  SightHeight = static_cast<float>(FVector::DotProduct(SightLocation - Weapon->GetMuzzleLocation(), Up));
+	const float	  SightSlope  = static_cast<float>(FVector::DotProduct(Weapon->GetSightDirection(), Up));	// 총신 기준으로 위를 보는 정도 (아주 작은 각도라 sin = tan)
+
+	return FMath::RadiansToDegrees(FMath::Atan(SightHeight / ZeroDistance + GetZeroTangent() + SightSlope));
 }
 
 /**
  * 총신이 겨눌 점 (상체 보정의 목표)
  *	- 출발점 = 지금 총구 (GetBarrelAimPointFrom)
+ *	- 정조준은 조준기에 맞춰 둔 각도만큼 총을 덜 듦 (GetSightElevation)
  */
 FVector UTPSWeaponFireComponent::GetBarrelAimPoint(const FVector& AimPoint) const
 {
 	const ATPSWeapon* Weapon = GetWeapon();
 
-	return Weapon ? GetBarrelAimPointFrom(Weapon->GetMuzzleLocation(), AimPoint, Recoil.GetBarrelKick()) : AimPoint;
+	if (!Weapon) return AimPoint;
+
+	FVector2D BarrelKick = Recoil.GetBarrelKick();
+
+	BarrelKick.X -= GetSightElevation();
+
+	return GetBarrelAimPointFrom(Weapon->GetMuzzleLocation(), AimPoint, BarrelKick);
 }
 
 /**

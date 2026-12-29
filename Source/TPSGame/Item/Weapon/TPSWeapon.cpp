@@ -158,6 +158,21 @@ bool ATPSWeapon::GetBoltGripTransform(FTransform& OutTransform) const
 	return true;
 }
 
+// 정조준할 때 눈의 위치 (소켓이 없으면 false)
+bool ATPSWeapon::GetSightLocation(FVector& OutLocation) const
+{
+	if (!Mesh->DoesSocketExist(SightSocketName)) return false;
+
+	OutLocation = Mesh->GetSocketLocation(SightSocketName);
+
+	return true;
+}
+
+FVector ATPSWeapon::GetSightDirection() const
+{
+	return Mesh->DoesSocketExist(SightSocketName) ? Mesh->GetSocketTransform(SightSocketName).GetUnitAxis(EAxis::X) : GetMuzzleDirection();
+}
+
 /**
  * 월드 위치·회전 -> 그 소켓의 부모 뼈 기준 값 (왼손 측정 표시용)
  *	- 소켓의 부모 뼈를 찾아 그 뼈의 월드 변환 기준으로 바꿈 = 소켓 Details에 넣으면 소켓이 WorldTransform에 오는 값
@@ -178,11 +193,16 @@ bool ATPSWeapon::GetSocketRelativeTransform(FName SocketName, const FTransform& 
  * 사격 출발점과 방향
  *	- 출발점: 총구, 방향: 총신 (사격 애니메이션·총구 튐이 그대로 탄도에 반영)
  *	- 총신이 조준점을 향하는 것은 리타겟 ABP 상체 보정이 맡음
+ *	- 정조준: 조준기를 조준선에 맞춰 총을 들고 있으므로, 조준기를 영점에 맞춰 둔 각도만큼 위로 나감 (AK12 약 0.12도, 다른 조준 단계는 0)
  */
 void ATPSWeapon::GetShotOriginAndDirection(FVector& OutOrigin, FVector& OutDirection) const
 {
-	OutOrigin	 = GetMuzzleLocation();
+	OutOrigin    = GetMuzzleLocation();
 	OutDirection = GetMuzzleDirection();
+
+	const FVector PitchAxis = FVector::CrossProduct(OutDirection, FVector::UpVector).GetSafeNormal();
+
+	if (!PitchAxis.IsNearlyZero()) OutDirection = OutDirection.RotateAngleAxis(FireComponent->GetSightElevation(), PitchAxis);
 }
 
 APawn* ATPSWeapon::GetOwnerPawn() const

@@ -66,6 +66,9 @@ public:
 	// 총구 앞 최소 조준 깊이 (캐릭터 상체 보정이 겨누는 점, 서버 검증의 기대 방향 깊이 범위가 같은 값을 사용)
 	float GetMinAimDepth() const { return MinAimDepth; }
 
+	// 들고 있는 캐릭터가 정조준 중인지 (조준 단계는 다른 화면에도 복제됨, 사격 컴포넌트도 사용)
+	bool IsOwnerScoped() const;
+
 protected:
 	// 조준점을 찾는 최대 거리 (먼 목표도 실제 지점을 찾아야 총신이 정확히 향함, 총알 사거리는 탄도로 결정)
 	UPROPERTY(EditDefaultsOnly, Category = "Aim") float AimRange = 100000.f;

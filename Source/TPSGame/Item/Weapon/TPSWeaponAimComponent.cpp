@@ -7,7 +7,7 @@
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Character/TPSCharacterBase.h"
 #include "Character/TPSCharacterAimSyncComponent.h"
-#include "Camera/CameraComponent.h"
+#include "Character/Player/TPSPlayerCharacter.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/Controller.h"
 #include "Engine/World.h"
@@ -46,6 +46,11 @@ FVector UTPSWeaponAimComponent::GetAimPointAndNormal(FVector& OutNormal) const
 
 	GetAimView(ViewLocation, ViewDirection);
 
+	// 정조준: 앞의 물체를 재지 않고 조준선 위의 영점 거리를 겨눔
+	//	- 총신이 조준선과 거의 나란해져 가늠쇠가 항상 화면 가운데에 있고, 물체를 지나가도 총이 움직이지 않음
+	//	- 영점 거리에서 정확히 맞고, 가까울수록 총구와 조준기의 높이 차이만큼 아래에 맞음 (실제 총과 같음)
+	if (IsOwnerScoped()) return ViewLocation + ViewDirection * Weapon->GetFireComponent()->GetZeroDistance();
+
 	const FTPSAimTraceResult Aim = TraceAimPoint(ViewLocation, ViewDirection);
 
 	OutNormal = Aim.Normal;
@@ -53,10 +58,18 @@ FVector UTPSWeaponAimComponent::GetAimPointAndNormal(FVector& OutNormal) const
 	return Aim.Point;
 }
 
+bool UTPSWeaponAimComponent::IsOwnerScoped() const
+{
+	const ATPSWeapon*		   Weapon = GetWeapon();
+	const ATPSPlayerCharacter* Player = Weapon ? Cast<ATPSPlayerCharacter>(Weapon->GetOwnerPawn()) : nullptr;
+
+	return Player && Player->IsScoped();
+}
+
 /**
  * 조준 시점 (GetAimPoint, 캐릭터 AO, 조준 시점 복제, 서버 검증 공용)
  *	- 'Controller'			: 내 캐릭터, 서버의 AI, 서버가 보는 원격 플레이어 (서버는 모든 캐릭터의 컨트롤러를 가짐 -> 서버 검증도 클라이언트와 같은 기준)
- *	- 플레이어 위치			: 카메라 컴포넌트 위치 (이번 프레임 값, 'GetPlayerViewPoint'는 카메라 매니저가 모든 Tick 뒤에 갱신해서 이 시점에는 한 프레임 전 값)
+ *	- 플레이어 위치			: 캐릭터의 GetCameraLocation (정조준이면 총의 조준기 뒤, 이번 프레임 값, 'GetPlayerViewPoint'는 카메라 매니저가 모든 Tick 뒤에 갱신해서 이 시점에는 한 프레임 전 값)
  *	- 'GetPlayerViewPoint'	: 카메라 컴포넌트가 없는 경우(AI 등) 위치, AI는 눈 위치
  *	- 'GetControlRotation'	: 이번 프레임 입력이 반영된 조준 회전 (카메라가 이 회전을 따르므로 방향은 이것을 사용, AI는 포커스 방향)
  *	- 컨트롤러 없음			: 클라이언트 화면의 다른 플레이어 -> 서버가 복제한 조준 시점 (쏜 사람 화면과 같은 조준선 -> 같은 조준점·자세)
@@ -86,13 +99,11 @@ void UTPSWeaponAimComponent::GetAimView(FVector& OutLocation, FVector& OutDirect
 	AController* Controller = OwnerPawn->GetController();
 	FRotator	 ViewRotation;
 
+	const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(OwnerPawn);
+
 	if (Controller)
 	{
-		if (const UCameraComponent* Camera = OwnerPawn->FindComponentByClass<UCameraComponent>())
-		{
-			OutLocation = Camera->GetComponentLocation();
-		}
-		else
+		if (!OwnerCharacter || !OwnerCharacter->GetCameraLocation(OutLocation))
 		{
 			FRotator UnusedRotation;
 
@@ -103,8 +114,6 @@ void UTPSWeaponAimComponent::GetAimView(FVector& OutLocation, FVector& OutDirect
 	}
 	else
 	{
-		const ATPSCharacterBase* OwnerCharacter = Cast<ATPSCharacterBase>(OwnerPawn);
-
 		if (!OwnerCharacter || !OwnerCharacter->GetAimSyncComponent()->GetProxyAimView(OutLocation, ViewRotation))
 		{
 			OutLocation  = OwnerPawn->GetPawnViewLocation();
@@ -261,6 +270,9 @@ ETPSMuzzleBlockState UTPSWeaponAimComponent::GetMuzzleBlockState(FVector& OutBlo
 	{
 		return (Hit.GetActor() == Aim.Target) ? ETPSMuzzleBlockState::Clear : ETPSMuzzleBlockState::Blocked;
 	}
+
+	// 정조준: 겨눈 물체에 그대로 맞으면 가려지지 않은 것 (가까울수록 원래 몇 cm 아래에 맞으므로 아래의 각도로는 판단하지 않음)
+	if (Hit.GetActor() == Aim.Target && IsOwnerScoped()) return ETPSMuzzleBlockState::Clear;
 
 	// 사격 불가: 조준점보다 앞의 장애물이 총구에 너무 가까움 (조준점 자체를 가까이서 겨누는 것은 해당 없음, 총구가 이미 벽 안이면 1번 검사가 잡음)
 	const bool bInFrontOfAim = Hit.Distance < AimDistance - MuzzleBlockTolerance;

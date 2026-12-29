@@ -39,6 +39,12 @@ public:
 	// 총신이 겨눌 점 (상체 보정의 목표) = 조준점 + 영점 + 총구 튐
 	FVector GetBarrelAimPoint(const FVector& AimPoint) const;
 
+	// 영점 거리 (cm, 정조준에서 겨누는 거리로 조준 컴포넌트가 사용)
+	float GetZeroDistance() const { return ZeroDistance; }
+
+	// 정조준에서 탄이 총신보다 위로 나가는 각도 (도, 조준기를 영점에 맞춰 둔 각도, 정조준이 아니면 0)
+	float GetSightElevation() const;
+
 	// 반동으로 총구가 크로스헤어에서 벗어난 정도 (도, 총구 튐 + 비조준 상체가 못 따라온 조준 이동, 적응형 크로스헤어·총구 가림 판정 공용)
 	UFUNCTION(BlueprintPure, Category = "Weapon|Recoil")
 	float GetRecoilDeviation() const;
@@ -146,6 +152,9 @@ private:
 
 	// 실제 총구 속도 (cm/s, 탄약 기준 총구 속도 x 총구 속도 배율, 탄약 설정이 없으면 0)
 	float GetMuzzleVelocity() const;
+
+	// 영점 거리까지의 낙차를 메우려고 들어 올릴 각도의 tan (탄약이 없으면 0)
+	float GetZeroTangent() const;
 
 	// 영점을 적용한 조준점 (출발점 -> 조준점 방향을 영점 거리에서 크로스헤어에 맞도록 위로 올림)
 	FVector GetZeroedAimPoint(const FVector& Origin, const FVector& AimPoint) const;
