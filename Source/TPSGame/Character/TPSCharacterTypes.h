@@ -10,7 +10,7 @@
  *	- 사격은 단계가 아니라 그 위에 얹히는 동작
  *	- Hipfire	: 비조준
  *	- ADS		: 조준 (어깨 너머 시점)
- *	- Scope		: 정조준 (총의 조준기로 보는 시점, 상체 애니메이션·속도·반동은 ADS 공용)
+ *	- Scope		: 정조준 (총의 조준기로 보는 시점, 상체 애니메이션·속도·조준 이동은 ADS 공용, 총구 튐은 전용 배율)
  */
 UENUM(BlueprintType)
 enum class ETPSAimStage : uint8

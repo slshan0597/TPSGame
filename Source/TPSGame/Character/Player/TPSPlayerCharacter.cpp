@@ -541,7 +541,10 @@ void ATPSPlayerCharacter::SetCombatState(ETPSAimStage NewAimStage, bool bFiring)
 	if (bIsFiring && !bFiring) OnFireStanceEnded();
 
 	// 정조준에 들어가거나 나오는 순간 -> 시점이 옮겨 가는 동안 겨누던 곳을 유지
-	if (IsScoped() != (NewAimStage == ETPSAimStage::Scope)) StartAimKeep();
+	//	- 조준할 수 없는 이동(점프·슬라이딩·파쿠르)으로 풀릴 때는 제외: 가까운 벽 앞에서 시점이 옆으로 크게 돌아감
+	const bool bScopeChanged = IsScoped() != (NewAimStage == ETPSAimStage::Scope);
+
+	if (bScopeChanged && GetCurrentRules().bCanADS) StartAimKeep();
 
 	AimStage  = NewAimStage;
 	bIsFiring = bFiring;
