@@ -49,6 +49,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Weapon|Recoil")
 	float GetRecoilDeviation() const;
 
+	// 지금 총구가 위로 튄 각도 (도, 정조준 화면에서 총이 눈 쪽으로 밀려오는 거리에 사용)
+	float GetBarrelRise() const { return static_cast<float>(Recoil.GetBarrelKick().X); }
+
 	/**
 	 * 방아쇠 (조작 주체: 로컬 플레이어 / 서버 AI)
 	 *	- StartFire			: 방아쇠 당김 (누를 때 한 번). 사격 가능 상태에서 누르면 그 누름은 최소 한 발 보장 (점사 + FullBurst면 점사 발 수)
@@ -169,9 +172,11 @@ private:
 	FVector ApplyDispersion(const FVector& Direction, int32 ShotIndex) const;
 
 	// 반동 입력
-	//	- IsOwnerADS				: 조준 중인지 (조준 단계는 다른 플레이어에게도 복제됨, AI는 비조준으로 봄)
+	//	- GetOwnerAimStage			: 주인의 조준 단계 (다른 플레이어에게도 복제됨, AI는 비조준으로 봄)
+	//	- IsOwnerADS				: 조준 중인지 (정조준 포함)
 	//	- GetRecoilScale			: 수직(X)·수평(Y) 배율 = 이동 중 배율 x 부착물 (추후 손잡이 등)
 	//	- GetLocalPlayerController	: 이 컴퓨터가 조종하는 플레이어의 컨트롤러 (조준 이동 대상, AI·다른 사람이면 nullptr)
+	ETPSAimStage	   GetOwnerAimStage()		  const;
 	bool			   IsOwnerADS()				  const;
 	FVector2D		   GetRecoilScale()			  const;
 	APlayerController* GetLocalPlayerController() const;

@@ -75,11 +75,16 @@ void FTPSWeaponRecoil::ResetAim()
 /**
  * 총구 튐 (모든 화면)
  *	- 속도에 충격을 더함: 위쪽 = 충격 x (1 ± 10% 무작위), 좌우 = ± 충격 무작위
- *	- 배율 = 축 배율 x 자세 배율 (비조준 HipBarrelMultiplier / 조준 ADSBarrelMultiplier)
+ *	- 배율 = 축 배율 x 자세 배율 (비조준 HipBarrelMultiplier / 조준 ADSBarrelMultiplier / 정조준 ScopeBarrelMultiplier)
  */
-void FTPSWeaponRecoil::AddBarrelKick(const FTPSWeaponRecoilSettings& Settings, bool bADS, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex)
+void FTPSWeaponRecoil::AddBarrelKick(const FTPSWeaponRecoilSettings& Settings, ETPSAimStage AimStage, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex)
 {
-	const FVector2D Scale = AxisScale * (bADS ? Settings.ADSBarrelMultiplier : Settings.HipBarrelMultiplier);
+	float StageMultiplier = Settings.HipBarrelMultiplier;
+
+	if		(AimStage == ETPSAimStage::ADS)	  StageMultiplier = Settings.ADSBarrelMultiplier;
+	else if (AimStage == ETPSAimStage::Scope) StageMultiplier = Settings.ScopeBarrelMultiplier;
+
+	const FVector2D Scale = AxisScale * StageMultiplier;
 
 	BarrelVelocity.X += Settings.BarrelPitchImpulse * (1.f + 0.1f * Random(Seed, ShotIndex, 2)) * Scale.X;
 	BarrelVelocity.Y += Settings.BarrelYawImpulse * Random(Seed, ShotIndex, 0) * Scale.Y;
@@ -92,9 +97,11 @@ void FTPSWeaponRecoil::AddBarrelKick(const FTPSWeaponRecoilSettings& Settings, b
  *	- 회복되지 않는 위쪽 이동은 돌아갈 위치(AimAnchorPitch)를 올림 -> 부드럽게 그 높이에 자리 잡음
  *	- 배율 = 축 배율 x 자세 배율 (비조준 HipAimMultiplier / 조준 ADSAimMultiplier)
  */
-void FTPSWeaponRecoil::AddShooterShot(const FTPSWeaponRecoilSettings& Settings, bool bADS, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex)
+void FTPSWeaponRecoil::AddShooterShot(const FTPSWeaponRecoilSettings& Settings, ETPSAimStage AimStage, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex)
 {
-	AddBarrelKick(Settings, bADS, AxisScale, Seed, ShotIndex);
+	const bool bADS = AimStage != ETPSAimStage::Hipfire;	// 조준 이동은 조준·정조준 공용
+
+	AddBarrelKick(Settings, AimStage, AxisScale, Seed, ShotIndex);
 
 	bTrackUnfollowedKick = !bADS;
 

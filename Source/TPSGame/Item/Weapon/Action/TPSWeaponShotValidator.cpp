@@ -145,7 +145,7 @@ bool FTPSWeaponShotValidator::Validate(const UTPSWeaponFireComponent& Fire, cons
 
 		const FVector2D ShotBarrelKick = ValidationRecoil.GetBarrelKick();
 
-		ValidationRecoil.AddBarrelKick(Fire.RecoilSettings, Fire.IsOwnerADS(), Fire.GetRecoilScale(), Fire.ShotSeed, ShotIndex);
+		ValidationRecoil.AddBarrelKick(Fire.RecoilSettings, Fire.GetOwnerAimStage(), Fire.GetRecoilScale(), Fire.ShotSeed, ShotIndex);
 
 		// 되감기 구간의 상태: 쏜 시각 - 여유 ~ 지금 사이의 기록 + 지금 상태 (오래된 것부터)
 		const float RewindStart = FireTime - Settings.ServerRewindMargin;

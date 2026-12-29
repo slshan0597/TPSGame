@@ -677,7 +677,10 @@ void ATPSPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResul
 		OutResult.PerspectiveNearClipPlane = ScopeNearClip;
 	}
 
-	if (IsLocallyControlled()) KeepAimPoint(DeltaTime, OutResult);
+	if (!IsLocallyControlled()) return;
+
+	KeepAimPoint(DeltaTime, OutResult);
+	UpdateScopeEye(DeltaTime, OutResult);	// 겨누던 곳 계산에 들어가지 않게 마지막에
 }
 
 /**
@@ -764,6 +767,46 @@ void ATPSPlayerCharacter::KeepAimPoint(float DeltaTime, FMinimalViewInfo& InOutV
 	}
 
 	LastCameraOffset = Offset;
+}
+
+/**
+ * 정조준에서 총이 움직여 보이게 함 (본인 화면, 화면을 그리기 전마다)
+ *	- 카메라가 총에 붙어 있으면 총이 움직여도 화면의 총은 멈춰 보임 -> 눈의 자리를 총과 조금 다르게 둠
+ *	- 좌우·위아래: 눈이 조준기 자리를 늦게 따라감, 멈추면 차이가 0이 되어 제자리로
+ *	  자리는 발에서, 보는 방향 기준으로 잼 -> 이동한 거리와 앉을 때 바뀌는 캡슐 높이는 들어가지 않음
+ *	  아주 조금만: 눈이 1mm 벗어나면 고리가 화면에서 약 17픽셀 움직여, 더 크면 가늠쇠가 고리에 가려짐
+ *	- 앞뒤: 쏠 때 총구 튐에 비례해 총이 눈 쪽으로 밀려옴 (사격 애니메이션에는 뒤로 미는 동작이 거의 없음)
+ *	  밀릴 때는 빠르게, 돌아올 때는 천천히 -> 연사 중에는 밀린 채로 유지되고 멈추면 돌아옴 (총구 튐은 발마다 0까지 돌아와, 그대로 쓰면 초당 10번 앞뒤로 오가 멀미가 남)
+ *	- 'Tanh'	: 작은 값은 그대로, 커질수록 한계에 부드럽게 다가감 (한계에서 툭 멈추지 않게)
+ *	- 화면만 옮김: 조준 계산과 서버 검증이 쓰는 GetCameraLocation에는 넣지 않음
+ */
+void ATPSPlayerCharacter::UpdateScopeEye(float DeltaTime, FMinimalViewInfo& InOutView)
+{
+	constexpr double MaxPush   = 5.0;	// 앞뒤 한계 (cm)
+	constexpr double MaxSide   = 0.15;	// 좌우·위아래 한계 (cm)
+	constexpr double PushSpeed = 20.0;	// 밀려오는 빠르기
+
+	const ATPSWeapon* Weapon = GetWeapon();
+	FVector			  SightLocation;
+
+	if (!Weapon || !Weapon->GetSightLocation(SightLocation)) return;
+
+	const FVector Sight = InOutView.Rotation.UnrotateVector(SightLocation - GetCharacterMovement()->GetActorFeetLocation());
+
+	ScopeEye = FMath::Lerp(ScopeEye, Sight, 1.0 - FMath::Exp(-static_cast<double>(ScopeEyeFollowSpeed) * DeltaTime));
+
+	const double Push	   = MaxPush * FMath::Tanh(FMath::Max(static_cast<double>(Weapon->GetFireComponent()->GetBarrelRise()), 0.0) * ScopeRecoilPush / MaxPush);
+	const double PushRatio = Push > ScopePush ? PushSpeed : static_cast<double>(ScopePushReturnSpeed);
+
+	ScopePush = FMath::Lerp(ScopePush, Push, 1.0 - FMath::Exp(-PushRatio * DeltaTime));
+
+	const FVector Lag = ScopeEye - Sight;
+	const FVector Visible(
+		ScopePush,
+		MaxSide * FMath::Tanh(Lag.Y * ScopeEyeSideScale / MaxSide),
+		MaxSide * FMath::Tanh(Lag.Z * ScopeEyeSideScale / MaxSide));
+
+	InOutView.Location += InOutView.Rotation.RotateVector(Visible * ScopeAlpha);
 }
 
 /**

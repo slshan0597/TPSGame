@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Character/TPSCharacterTypes.h"
 #include "TPSWeaponRecoil.generated.h"
 
 /**
@@ -42,10 +43,11 @@ struct TPSGAME_API FTPSWeaponRecoilSettings
 	UPROPERTY(EditAnywhere, Category = "Recoil") float PermanentClimb		 = 0.1f;	// 회복되지 않는 위쪽 이동 (도/발, 0 = 완전히 원위치)
 
 	// 자세 배율
-	UPROPERTY(EditAnywhere, Category = "Recoil") float HipBarrelMultiplier = 1.6f;	// 비조준 총구 튐 (견착이 안 되어 총이 크게 튐)
-	UPROPERTY(EditAnywhere, Category = "Recoil") float HipAimMultiplier    = 1.f;	// 비조준 조준 이동
-	UPROPERTY(EditAnywhere, Category = "Recoil") float ADSBarrelMultiplier = 0.6f;	// 조준 총구 튐 (어깨·뺨 고정)
-	UPROPERTY(EditAnywhere, Category = "Recoil") float ADSAimMultiplier    = 0.8f;	// 조준 조준 이동
+	UPROPERTY(EditAnywhere, Category = "Recoil") float HipBarrelMultiplier	 = 1.6f;	// 비조준 총구 튐 (견착이 안 되어 총이 크게 튐)
+	UPROPERTY(EditAnywhere, Category = "Recoil") float HipAimMultiplier		 = 1.f;		// 비조준 조준 이동
+	UPROPERTY(EditAnywhere, Category = "Recoil") float ADSBarrelMultiplier	 = 0.6f;	// 조준 총구 튐 (어깨·뺨 고정)
+	UPROPERTY(EditAnywhere, Category = "Recoil") float ADSAimMultiplier		 = 0.8f;	// 조준·정조준 조준 이동
+	UPROPERTY(EditAnywhere, Category = "Recoil") float ScopeBarrelMultiplier = 0.3f;	// 정조준 총구 튐 (총을 눈앞에 붙여 가장 단단히 고정)
 
 	// 이동 중 (몸이 고정되지 않아 반동이 커짐, 사격 컴포넌트가 캐릭터 속도로 계산해 수직·수평 배율에 곱함)
 	UPROPERTY(EditAnywhere, Category = "Recoil") float MovingMultiplier = 1.2f;		// 이동 중 반동 배율 (총구 튐·조준 이동 모두)
@@ -64,10 +66,10 @@ struct TPSGAME_API FTPSWeaponRecoil
 {
 public:
 	// 쏜 사람 화면 (플레이어): 총구 튐 + 조준 이동
-	void AddShooterShot(const FTPSWeaponRecoilSettings& Settings, bool bADS, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex);
+	void AddShooterShot(const FTPSWeaponRecoilSettings& Settings, ETPSAimStage AimStage, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex);
 
 	// 다른 화면, 서버 AI: 총구 튐만
-	void AddBarrelKick(const FTPSWeaponRecoilSettings& Settings, bool bADS, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex);
+	void AddBarrelKick(const FTPSWeaponRecoilSettings& Settings, ETPSAimStage AimStage, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex);
 
 	/**
 	 * 매 프레임: 총구 튐·조준 이동 진행 -> 컨트롤러 회전에 더할 값

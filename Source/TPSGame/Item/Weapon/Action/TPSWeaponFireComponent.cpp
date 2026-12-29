@@ -404,11 +404,11 @@ bool UTPSWeaponFireComponent::PerformLocalFire()
 
 	if (GetLocalPlayerController())
 	{
-		Recoil.AddShooterShot(RecoilSettings, IsOwnerADS(), GetRecoilScale(), ShotSeed, ShotIndex);
+		Recoil.AddShooterShot(RecoilSettings, GetOwnerAimStage(), GetRecoilScale(), ShotSeed, ShotIndex);
 	}
 	else
 	{
-		Recoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilScale(), ShotSeed, ShotIndex);
+		Recoil.AddBarrelKick(RecoilSettings, GetOwnerAimStage(), GetRecoilScale(), ShotSeed, ShotIndex);
 	}
 
 	OwnerCharacter->PlayFireAnimation();
@@ -469,7 +469,7 @@ void UTPSWeaponFireComponent::MulticastFireEffects_Implementation(FVector_NetQua
 
 	if (GetOwnerRole() != ROLE_Authority) SpawnBullet(ShotOrigin, ShotDirection, false, ShotIndex);
 
-	Recoil.AddBarrelKick(RecoilSettings, IsOwnerADS(), GetRecoilScale(), ShotSeed, ShotIndex);
+	Recoil.AddBarrelKick(RecoilSettings, GetOwnerAimStage(), GetRecoilScale(), ShotSeed, ShotIndex);
 
 	SetComponentTickEnabled(true);
 
@@ -622,12 +622,18 @@ float UTPSWeaponFireComponent::GetRecoilDeviation() const
 	return Recoil.GetBarrelKick().Size() + Recoil.GetUnfollowedAimKick();
 }
 
-// 조준 중인지 (조준 단계는 다른 플레이어에게도 복제됨, AI는 비조준으로 봄)
-bool UTPSWeaponFireComponent::IsOwnerADS() const
+// 주인의 조준 단계 (다른 플레이어에게도 복제됨, AI는 비조준으로 봄)
+ETPSAimStage UTPSWeaponFireComponent::GetOwnerAimStage() const
 {
 	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(GetOwnerCharacter());
 
-	return Player && Player->GetAimStage() != ETPSAimStage::Hipfire;
+	return Player ? Player->GetAimStage() : ETPSAimStage::Hipfire;
+}
+
+// 조준 중인지 (정조준 포함)
+bool UTPSWeaponFireComponent::IsOwnerADS() const
+{
+	return GetOwnerAimStage() != ETPSAimStage::Hipfire;
 }
 
 /**
