@@ -15,11 +15,13 @@ class  UTPSInventoryComponent;
 class  USkeletalMeshComponent;
 class  UTPSCharacterMoveStateComponent;
 class  UTPSCharacterParkourComponent;
+class  UTPSPlayerCameraComponent;
 
 /**
  * 3인칭 숄더뷰 플레이어 캐릭터
- *	- 키 입력, 카메라, 조준·사격 상태, 자동 재장전, 숨은 마네킹(애니메이션 원본)
+ *	- 키 입력, 조준·사격 상태, 자동 재장전, 숨은 마네킹(애니메이션 원본)
  *	- 달리기·앉기·점프의 우선순위와 이동 속도는 이동 상태 컴포넌트(MoveStateComponent)
+ *	- 카메라의 설정과 계산은 카메라 컴포넌트(PlayerCameraComponent)
  */
 UCLASS()
 class TPSGAME_API ATPSPlayerCharacter : public ATPSCharacterBase
@@ -40,6 +42,12 @@ public:
 	virtual void Tick(float DeltaSeconds)												 override;
 	virtual void FaceRotation(FRotator NewControlRotation, float DeltaTime = 0.f)		 override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+private:
+	//~ [상태]
+	// 고정된 몸 방향과 카메라의 좌우 각도 차이, 고정이 풀린 뒤 지난 시간 (FaceRotation이 사용, 본인·서버가 각각 계산)
+	float BodyYawOffset   = 0.f;
+	float BodyTurnElapsed = 0.f;
 
 
 	//~=====================================================================
@@ -184,101 +192,28 @@ private:
 
 
 	//~=====================================================================
-	//~ 카메라
+	//~ 카메라 (설정과 계산은 카메라 컴포넌트)
 	//~=====================================================================
 
 public:
 	//~ [이벤트]
-	// 화면에 쓸 카메라 (엔진이 애니메이션이 끝난 뒤, 화면을 그리기 전에 호출): 정조준이면 총의 조준기 뒤로 옮김
+	// 화면에 쓸 카메라 (엔진이 애니메이션이 끝난 뒤, 화면을 그리기 전에 호출)
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
 	//~ [조회]
-	// 카메라 위치 (어깨 너머와 조준기 뒤를 ScopeAlpha로 섞은 위치, 화면과 조준 계산·서버 검증이 같은 값을 씀)
+	// 카메라 위치 (화면과 조준 계산·서버 검증이 같은 값을 씀)
 	virtual bool GetCameraLocation(FVector& OutLocation) const override;
+
+	// 카메라 컴포넌트가 값을 넣는 스프링암과 카메라
+	USpringArmComponent* GetCameraBoom()   const { return CameraBoom; }
+	UCameraComponent*	 GetFollowCamera() const { return FollowCamera; }
 
 protected:
 	//~ [컴포넌트]
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<USpringArmComponent> CameraBoom;
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<UCameraComponent>    FollowCamera;
-
-	//~ [설정]
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultArmLength = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSArmLength		= 150.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultFOV		= 90.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSFOV			= 65.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSInterpSpeed   = 12.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0")) float ScopeBlendTime = 0.1f;	// 어깨 너머 시점과 정조준 시점 사이를 옮겨 가는 시간 (초)
-
-	// 정조준에서 총이 움직여 보이는 정도 (내 화면만, 탄착에는 영향 없음)
-	//	- EyeFollowSpeed	: 눈이 총을 따라가는 빠르기 (클수록 걸음 같은 느린 움직임이 덜 보이고, 사격 같은 빠른 움직임은 남음)
-	//	- EyeSideScale		: 좌우·위아래 움직임 배율 (0 = 끔)
-	//	- RecoilPush		: 쏠 때 총이 눈 쪽으로 밀려오는 거리 (총구 튐 1도에 몇 cm, 0 = 끔)
-	//	- PushAngle			: 밀려올 때 상하좌우로 벗어나는 최대 각도 (도, 가늠자 기준, 0 = 똑바로)
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeEyeFollowSpeed  = 30.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeEyeSideScale    = 0.1f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeRecoilPush	   = 10.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopePushAngle	   = 2.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopePushReturnSpeed = 4.f;
-
-	// 정조준에서 눈앞의 가늠자·총몸이 흐려지는 세기 (0 = 끔, 1 = 가로 2560 화면에서 가늠자가 약 10픽셀 번짐)
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeBlurStrength = 0.65f;
-
-	// 정조준 중 내 화면에서 숨길 뼈 (이 뼈와 그 아래 전부: 얼굴, 머리카락)
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") FName HeadBoneName = TEXT("CC_Base_Head");
-
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax = 80.f;	// 카메라(위)의 최대 각도
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float MaxViewYaw	  = 90.f;	// 슬라이딩 중 카메라 좌우 최대 각도 (미끄러지는 방향 기준)
-
-	// 앉기 카메라 (서 있을 때 높이에서 CrouchCameraDrop만큼 부드럽게 내려감, 캡슐이 줄어드는 양과 무관한 최종 높이 차이)
-	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0")) float CrouchCameraDrop		= 40.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0")) float CrouchCameraInterpSpeed = 10.f;
-
-private:
-	//~ [동작]
-	// 앉기 카메라 높이 갱신 (Tick: 부드럽게 이동, 앉기 시작·끝: DeltaSeconds 0으로 캡슐이 바뀐 만큼만 되돌림)
-	void UpdateCrouchCamera(float DeltaSeconds);
-
-	// 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick: 조준하면 스프링암 길이와 시야각을 줄임)
-	void UpdateADSCamera(float DeltaSeconds);
-
-	// 정조준 중 내 머리 숨기기 (본인 화면, Tick)
-	void UpdateHeadVisibility();
-
-	// 정조준에 들어가고 나올 때 겨누던 곳 유지 (본인 화면)
-	//	- StartAimKeep	: 조준 단계가 바뀌는 순간, 겨누던 곳까지의 거리를 재고 시작
-	//	- KeepAimPoint	: 화면을 그리기 전마다, 카메라가 옮겨 간 만큼 시점을 돌림 (정해진 시간 동안만)
-	void StartAimKeep();
-	void KeepAimPoint(float DeltaTime, FMinimalViewInfo& InOutView);
-
-	// 정조준에서 눈이 총을 늦게 따라가게 함 (본인 화면, 화면을 그리기 전마다)
-	void UpdateScopeEye(float DeltaTime, FMinimalViewInfo& InOutView);
-
-	// 정조준에서 눈앞의 가늠자·총몸을 흐리게 함 (본인 화면, 화면을 그리기 전마다)
-	void UpdateScopeBlur(FMinimalViewInfo& InOutView) const;
-
-	// 슬라이딩 중 카메라 좌우 각도 제한 (본인 화면, Tick)
-	void UpdateViewLimit();
-
-	//~ [상태]
-	// 지금 카메라가 내려간 양 (0 = 서 있을 때 높이 ~ CrouchCameraDrop, 서버도 같은 값으로 계산 -> 사격 검증의 조준 시점이 맞음)
-	float CurrentCrouchCameraDrop = 0.f;
-
-	// 정조준 시점으로 옮겨 간 정도 (0 = 어깨 너머, 1 = 조준기 뒤)
-	float ScopeAlpha = 0.f;
-
-	// 겨누던 곳 유지: 남은 시간, 카메라에서 그곳까지의 거리, 지난 프레임의 카메라 자리 (캐릭터 중심에서, 보는 방향 기준)
-	float	AimKeepTimeLeft  = 0.f;
-	double	AimKeepDepth	 = 0.0;
-	FVector LastCameraOffset = FVector::ZeroVector;
-
-	// 총을 늦게 따라가는 눈의 자리 (발에서, 보는 방향 기준), 반동으로 총이 밀려와 있는 거리 (cm)
-	FVector ScopeEye  = FVector::ZeroVector;
-	double	ScopePush = 0.0;
-
-	// 고정된 몸 방향과 카메라의 좌우 각도 차이, 고정이 풀린 뒤 지난 시간 (본인·서버가 각각 계산)
-	float BodyYawOffset   = 0.f;
-	float BodyTurnElapsed = 0.f;
+	// 카메라 설정과 계산 (설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<UTPSPlayerCameraComponent> PlayerCameraComponent;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<USpringArmComponent>		 CameraBoom;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera") TObjectPtr<UCameraComponent>			 FollowCamera;
 
 
 	//~=====================================================================
