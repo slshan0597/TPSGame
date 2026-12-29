@@ -52,6 +52,9 @@ public:
 	// 조준 시점 (위치 + 방향), GetAimPoint의 트레이스 기준과 같음 (캐릭터 AO의 부드러운 조준, 조준 시점 복제, 서버 검증도 사용)
 	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
 
+	// 화면 가운데에 보이는 것까지의 거리 (cm, 조준 시점부터, 정조준에서도 실제로 잰 거리, 호출할 때마다 트레이스)
+	float GetViewDepth() const;
+
 	/**
 	 * 총구 가림 상태 (HUD 표시, 사격 제한 공용)
 	 *	- Blocked / TooClose면 탄이 맞을 위치를 OutBlockPoint, 맞을 면의 법선을 OutBlockNormal로 반환

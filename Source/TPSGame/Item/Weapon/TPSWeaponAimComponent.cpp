@@ -66,6 +66,16 @@ bool UTPSWeaponAimComponent::IsOwnerScoped() const
 	return Player && Player->IsScoped();
 }
 
+float UTPSWeaponAimComponent::GetViewDepth() const
+{
+	FVector ViewLocation;
+	FVector ViewDirection;
+
+	GetAimView(ViewLocation, ViewDirection);
+
+	return static_cast<float>(FVector::Dist(ViewLocation, TraceAimPoint(ViewLocation, ViewDirection).Point));
+}
+
 /**
  * 조준 시점 (GetAimPoint, 캐릭터 AO, 조준 시점 복제, 서버 검증 공용)
  *	- 'Controller'			: 내 캐릭터, 서버의 AI, 서버가 보는 원격 플레이어 (서버는 모든 캐릭터의 컨트롤러를 가짐 -> 서버 검증도 클라이언트와 같은 기준)

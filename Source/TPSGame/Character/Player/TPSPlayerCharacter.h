@@ -231,6 +231,12 @@ private:
 	// 정조준 중 내 머리 숨기기 (본인 화면, Tick)
 	void UpdateHeadVisibility();
 
+	// 정조준에 들어가고 나올 때 겨누던 곳 유지 (본인 화면)
+	//	- StartAimKeep	: 조준 단계가 바뀌는 순간, 겨누던 곳까지의 거리를 재고 시작
+	//	- KeepAimPoint	: 화면을 그리기 전마다, 카메라가 옮겨 간 만큼 시점을 돌림 (정해진 시간 동안만)
+	void StartAimKeep();
+	void KeepAimPoint(float DeltaTime, FMinimalViewInfo& InOutView);
+
 	// 슬라이딩 중 카메라 좌우 각도 제한 (본인 화면, Tick)
 	void UpdateViewLimit();
 
@@ -240,6 +246,11 @@ private:
 
 	// 정조준 시점으로 옮겨 간 정도 (0 = 어깨 너머, 1 = 조준기 뒤)
 	float ScopeAlpha = 0.f;
+
+	// 겨누던 곳 유지: 남은 시간, 카메라에서 그곳까지의 거리, 지난 프레임의 카메라 자리 (캐릭터 중심에서, 보는 방향 기준)
+	float	AimKeepTimeLeft  = 0.f;
+	double	AimKeepDepth	 = 0.0;
+	FVector LastCameraOffset = FVector::ZeroVector;
 
 	// 고정된 몸 방향과 카메라의 좌우 각도 차이, 고정이 풀린 뒤 지난 시간 (본인·서버가 각각 계산)
 	float BodyYawOffset   = 0.f;

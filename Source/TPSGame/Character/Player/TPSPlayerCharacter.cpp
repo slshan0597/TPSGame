@@ -10,6 +10,7 @@
 #include "Character/Presentation/TPSCharacterVoiceComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
+#include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
 #include "Camera/CameraComponent.h"
@@ -539,6 +540,9 @@ void ATPSPlayerCharacter::SetCombatState(ETPSAimStage NewAimStage, bool bFiring)
 	// 사격 자세가 끝나는 순간 (사격 상태 켜짐 -> 꺼짐) -> 이어진 사격이 길었으면 사격 종료 보이스
 	if (bIsFiring && !bFiring) OnFireStanceEnded();
 
+	// 정조준에 들어가거나 나오는 순간 -> 시점이 옮겨 가는 동안 겨누던 곳을 유지
+	if (IsScoped() != (NewAimStage == ETPSAimStage::Scope)) StartAimKeep();
+
 	AimStage  = NewAimStage;
 	bIsFiring = bFiring;
 
@@ -664,13 +668,16 @@ void ATPSPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResul
 {
 	Super::CalcCamera(DeltaTime, OutResult);
 
-	if (ScopeAlpha <= 0.f) return;
+	if (ScopeAlpha > 0.f)
+	{
+		constexpr float ScopeNearClip = 1.f;
 
-	constexpr float ScopeNearClip = 1.f;
+		GetCameraLocation(OutResult.Location);
 
-	GetCameraLocation(OutResult.Location);
+		OutResult.PerspectiveNearClipPlane = ScopeNearClip;
+	}
 
-	OutResult.PerspectiveNearClipPlane = ScopeNearClip;
+	if (IsLocallyControlled()) KeepAimPoint(DeltaTime, OutResult);
 }
 
 /**
@@ -690,6 +697,73 @@ bool ATPSPlayerCharacter::GetCameraLocation(FVector& OutLocation) const
 	}
 
 	return true;
+}
+
+/**
+ * 겨누던 곳 유지 시작 (정조준에 들어가거나 나오는 순간, 조준 단계가 바뀌기 직전)
+ *	- 지금 화면 가운데에 보이는 것까지의 거리를 기억
+ *	- 시점이 다 옮겨 간 뒤에도 총 자세가 자리 잡을 때까지(SettleTime) 이어서 유지
+ *	- 캐릭터 앞 MinDistance보다 가까우면 그 거리로 봄 (벽에 붙어 있을 때 시점이 크게 돌지 않게)
+ */
+void ATPSPlayerCharacter::StartAimKeep()
+{
+	const ATPSWeapon* Weapon = GetWeapon();
+
+	if (!Weapon) return;
+
+	constexpr float	 SettleTime  = 0.2f;
+	constexpr double MinDistance = 100.0;	// 총구가 나와 있는 거리쯤 (이보다 가까운 것은 겨눌 수 없음)
+
+	FVector ViewLocation;
+	FVector ViewDirection;
+
+	Weapon->GetAimComponent()->GetAimView(ViewLocation, ViewDirection);
+
+	const double MinDepth = FVector::DotProduct(GetActorLocation() - ViewLocation, ViewDirection) + MinDistance;
+
+	AimKeepDepth	= FMath::Max(static_cast<double>(Weapon->GetAimComponent()->GetViewDepth()), MinDepth);
+	AimKeepTimeLeft = ScopeBlendTime + SettleTime;
+}
+
+/**
+ * 겨누던 곳 유지 (본인 화면, 화면을 그리기 전마다)
+ *	- 카메라가 어깨 너머와 조준기 뒤 사이를 옮겨 가면, 보는 방향이 같아도 화면 가운데가 다른 곳을 가리킴
+ *	- 겨누던 곳 = 지금 보는 방향에서 지난 프레임의 카메라 자리로 본 화면 가운데 (그사이 움직인 마우스는 이미 들어 있음)
+ *	- 새 카메라 자리에서도 그곳이 화면 가운데에 오는 방향을 구해 시점(컨트롤러 회전)을 돌림
+ *	  카메라 자리(Offset)는 시점과 함께 도므로, 앞으로 뻗은 거리(Ahead)를 먼저 구한 뒤 상하 -> 좌우 순서로 구함
+ *	- 바뀐 시점은 마우스로 돌린 것과 똑같이 서버로 전달됨
+ */
+void ATPSPlayerCharacter::KeepAimPoint(float DeltaTime, FMinimalViewInfo& InOutView)
+{
+	const FVector  Origin		= GetActorLocation();
+	const FRotator ViewRotation = Controller->GetControlRotation();
+	const FVector  Offset		= ViewRotation.UnrotateVector(InOutView.Location - Origin);
+
+	if (AimKeepTimeLeft > 0.f)
+	{
+		AimKeepTimeLeft -= DeltaTime;
+
+		const FVector ToPoint	   = ViewRotation.RotateVector(LastCameraOffset + FVector(AimKeepDepth, 0.0, 0.0));
+		const double  AheadSquared = ToPoint.SizeSquared() - FMath::Square(Offset.Y) - FMath::Square(Offset.Z);
+
+		// 겨누던 곳이 카메라보다 앞에 있을 때만
+		if (AheadSquared > FMath::Square(FMath::Max(Offset.X, 0.0)))
+		{
+			const double Ahead = FMath::Sqrt(AheadSquared);
+			const double Pitch = FMath::Asin(FMath::Clamp(ToPoint.Z / FMath::Sqrt(AheadSquared + FMath::Square(Offset.Z)), -1.0, 1.0)) - FMath::Atan2(Offset.Z, Ahead);
+			const double Yaw   = FMath::Atan2(ToPoint.Y, ToPoint.X) - FMath::Atan2(Offset.Y, Ahead * FMath::Cos(Pitch) - Offset.Z * FMath::Sin(Pitch));
+
+			const FRotator NewRotation = FRotator(FMath::RadiansToDegrees(Pitch), FMath::RadiansToDegrees(Yaw), 0.0);
+
+			Controller->SetControlRotation(NewRotation);
+
+			InOutView.Location = Origin + NewRotation.RotateVector(Offset);
+			InOutView.Rotation = NewRotation;
+			AimKeepDepth	   = Ahead - Offset.X;
+		}
+	}
+
+	LastCameraOffset = Offset;
 }
 
 /**
