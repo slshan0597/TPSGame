@@ -91,13 +91,51 @@ class TPSGAME_API UTPSCharacterParkourComponent : public UTPSCharacterComponent
 {
 	GENERATED_BODY()
 
+
+	//~=====================================================================
+	//~ 생성과 엔진 이벤트 (엔진이 부르는 순서)
+	//~=====================================================================
+
 public:
 	UTPSCharacterParkourComponent();
 
+
+	//~=====================================================================
+	//~ 판정 (앞의 장애물 -> 할 수 있는 동작과 끝나는 자리)
+	//~=====================================================================
+
+public:
 	//~ [조회]
 	// 지금 위치와 방향에서 할 수 있는 파쿠르를 찾음 (없으면 false)
 	bool FindParkour(FTPSParkourTarget& OutTarget) const;
 
+protected:
+	//~ [설정] 동작을 고르는 기준 (cm, 발바닥 기준, 45 이하는 이동 컴포넌트가 걸어서 올라감)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float MaxLowHeight	= 120.f;	// 땅에서: 이 높이까지 (높으면 점프)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float HighHeight		= 106.f;	// 점프한 뒤 공중에서: 발에서 턱까지의 기준 높이 (두 손 클립의 턱 높이, 어디서 잡아도 여기로 맞춘 뒤 오름)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float HighTolerance	= 30.f;		// 기준 높이에서 위아래로 이만큼 안에 들어왔을 때만 잡음 (크면 더 많이 잡지만 몸이 더 크게 끌려감)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float MaxHurdleDepth = 60.f;		// 넘기: 이 두께까지 (두꺼우면 올라서기)
+
+	//~ [설정] 시작 조건
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float RunMinSpeed = 500.f;	// 이 속도부터 달려와서 하는 동작 (걷기 400, 달리기 800)
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float WalkReach	 = 100.f;	// 걷기·제자리: 캐릭터 중심에서 장애물까지 최대 거리
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float RunReach	 = 200.f;	// 달리기: 캐릭터 중심에서 장애물까지 최대 거리
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float HighReach	 = 60.f;	// 점프한 뒤 공중에서: 캐릭터 중심에서 장애물까지 최대 거리 (벽에 닿으면 정면 34, 비스듬히 48)
+
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0", ClampMax = "80")) float MaxFacingAngle = 45.f;	// 장애물 정면에서 비스듬해도 되는 최대 각도
+
+private:
+	//~ [조회]
+	// 동작 종류와 끝나는 자리 (턱을 찾은 뒤)
+	bool FindLanding(FTPSParkourTarget& OutTarget) const;
+
+
+	//~=====================================================================
+	//~ 클립과 이동 경로 (동작에 쓸 클립 -> 시간마다의 발 위치와 몸 방향)
+	//~=====================================================================
+
+public:
+	//~ [조회]
 	// 이 대상에 쓸 클립 (애니메이션을 지정하지 않았으면 nullptr = 하지 않음)
 	const FTPSParkourClip* GetClip(const FTPSParkourTarget& Target) const;
 
@@ -107,29 +145,11 @@ public:
 	// 클립 시간 Time일 때의 몸 방향
 	FRotator GetRotationAt(const FTPSParkourTarget& Target, float Time) const;
 
-	//~ [동작]
-	// 확인용 표시 (본인 화면, 캐릭터의 Tick이 호출, 콘솔 TPS.Parkour.Debug 1일 때만)
-	void DrawDebug() const;
-
 protected:
-	//~ [설정] 동작을 고르는 기준 (cm, 발바닥 기준, 45 이하는 이동 컴포넌트가 걸어서 올라감)
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float MaxLowHeight	= 120.f;	// 땅에서: 이 높이까지 (높으면 점프)
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float HighHeight		= 106.f;	// 점프한 뒤 공중에서: 발에서 턱까지의 기준 높이 (두 손 클립의 턱 높이, 어디서 잡아도 여기로 맞춘 뒤 오름)
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float HighTolerance  = 30.f;		// 기준 높이에서 위아래로 이만큼 안에 들어왔을 때만 잡음 (크면 더 많이 잡지만 몸이 더 크게 끌려감)
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float MaxHurdleDepth = 60.f;		// 넘기: 이 두께까지 (두꺼우면 올라서기)
-
 	//~ [설정] 파쿠르 시간 (초, 시작부터 끝까지, 클립을 이 시간에 맞춰 재생)
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0.1")) float WalkDuration = 1.f;		// 걷기·제자리
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0.1")) float RunDuration  = 0.75f;	// 달리기
+	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0.1")) float RunDuration	= 0.75f;	// 달리기
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0.1")) float HighDuration = 1.f;		// 공중에서 잡고 오르기
-
-	//~ [설정] 시작 조건
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float RunMinSpeed = 500.f;	// 이 속도부터 달려와서 하는 동작 (걷기 400, 달리기 800)
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float WalkReach	 = 100.f;	// 걷기·제자리: 캐릭터 중심에서 장애물까지 최대 거리
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float RunReach	 = 200.f;	// 달리기: 캐릭터 중심에서 장애물까지 최대 거리
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0")) float HighReach	 = 60.f;	// 점프한 뒤 공중에서: 캐릭터 중심에서 장애물까지 최대 거리 (벽에 닿으면 정면 34, 비스듬히 48)
-
-	UPROPERTY(EditDefaultsOnly, Category = "Parkour", meta = (ClampMin = "0", ClampMax = "80")) float MaxFacingAngle = 45.f;	// 장애물 정면에서 비스듬해도 되는 최대 각도
 
 	//~ [설정] 동작별 클립 (시작, 턱, 끝, 왼손 짚음, 왼손 뗌, 왼손이 들어간 거리), 공중에서는 왼손을 짚을 때까지 몸을 기준 높이로 옮김
 	UPROPERTY(EditDefaultsOnly, Category = "Parkour|Clip") FTPSParkourClip HurdleRun  = FTPSParkourClip(0.44f, 0.80f, 1.04f, 0.73f, 0.90f, 26.f);	// 달려와서 넘기
@@ -147,9 +167,13 @@ private:
 	// 넘은 뒤 떨어질 때 클립을 끝낼 위치 (턱에서 DropHeight만큼 내려온 순간)
 	float FindDropTime(const FTPSParkourClip& Clip, double DropHeight) const;
 
-	// 동작 종류와 끝나는 자리 (턱을 찾은 뒤)
-	bool FindLanding(FTPSParkourTarget& OutTarget) const;
 
+	//~=====================================================================
+	//~ 충돌 검사 (캡슐의 충돌 채널·응답을 그대로 씀)
+	//~=====================================================================
+
+private:
+	//~ [조회]
 	// 캐릭터(캡슐)를 막는 것이 있는지 쓸어 봄 (Shape를 비우면 선)
 	bool Sweep(FHitResult& OutHit, const FVector& Start, const FVector& End, const FCollisionShape& Shape = FCollisionShape(), const FQuat& Rotation = FQuat::Identity) const;
 
@@ -158,4 +182,14 @@ private:
 
 	// 선 자세의 캡슐 절반 높이 (앉아 있어도 선 높이)
 	float GetStandHalfHeight() const;
+
+
+	//~=====================================================================
+	//~ 확인용 표시
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 확인용 표시 (본인 화면, 캐릭터의 Tick이 호출, 콘솔 TPS.Parkour.Debug 1일 때만)
+	void DrawDebug() const;
 };

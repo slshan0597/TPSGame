@@ -2,8 +2,8 @@
 
 
 #include "Character/Movement/TPSCharacterParkourComponent.h"
-#include "Animation/AnimSequence.h"
 #include "Character/TPSCharacterBase.h"
+#include "Animation/AnimSequence.h"
 #include "Components/CapsuleComponent.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
