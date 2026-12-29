@@ -19,6 +19,8 @@
 #include "Audio/TPSAudioLibrary.h"
 #include "Core/TPSTypes.h"
 #include "Character/TPSCharacterBase.h"
+#include "Character/Animation/TPSCharacterAnimInstance.h"
+#include "Character/Movement/TPSCharacterMovementComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 
@@ -100,13 +102,19 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 	if (!Character || !Mesh) return;
 
-	const UCharacterMovementComponent* MoveComp  = Character->GetCharacterMovement();
-	const bool						   bOnGround = MoveComp->IsMovingOnGround();
+	const UCharacterMovementComponent* MoveComp    = Character->GetCharacterMovement();
+	const bool						   bOnGround   = MoveComp->IsMovingOnGround();
+	const bool						   bParkouring = Character->GetMoveState() == ETPSMoveState::Parkour;
 
 	// 점프·착지 순간 (다른 화면의 캐릭터도 감지되도록 이동 상태의 변화로 판단)
 	//	- 점프 먼지: 위로 뜰 때만 (턱에서 그냥 떨어지면 없음)
 	//	- 착지 먼지: 떨어진 속도에 따른 크기, LandSpeedRange보다 느리면 없음 (착지 걸음 크기와 같은 기준)
-	if (!bOnGround)
+	//	- 파쿠르: 몸이 오르내리는 것을 점프·착지로 보지 않음
+	if (bParkouring)
+	{
+		LastFallSpeed = 0.f;
+	}
+	else if (!bOnGround)
 	{
 		if (bWasOnGround && MoveComp->Velocity.Z > 0.f) PlayDustAtFeet(DustBurst.Get(), JumpDustScale);
 
@@ -127,8 +135,10 @@ void UTPSCharacterFXComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	const bool bSliding = Character->GetMoveState() == ETPSMoveState::Sliding;
 
 	UpdateSlide(bSliding);
+	UpdateLedgeHand();
 
-	if (!bOnGround || bSliding)
+	// 공중·슬라이딩은 걸음으로 세지 않음, 파쿠르는 발이 땅이나 턱에 실제로 닿으면 걸음
+	if ((!bOnGround && !bParkouring) || bSliding)
 	{
 		bFootPlanted[0] = true;
 		bFootPlanted[1] = true;
@@ -216,7 +226,7 @@ float UTPSCharacterFXComponent::GetStepVolume() const
  *	- 발소리: 바닥 면 종류별, 남에게도 3D (PlayFootstep)
  *	- 옷·장비 소리 + 주인 캐릭터가 들고 있는 무기의 흔들림 (큰 움직임과 같은 큐, 내 화면 전용 -> 다른 화면에서는 재생 안 됨)
  *	- 크기: 세 소리 모두 GetStepVolume
- *	- 먼지: 달리는 걸음만, 발이 닿은 자리에
+ *	- 먼지: 달리는 걸음과 달려서 하는 파쿠르만, 발이 닿은 자리에
  *	- 겹침: 각 사운드 큐의 Concurrency (캐릭터·무기별로 개수 제한, 새 소리가 오래된 소리를 짧게 줄이며 교체)
  */
 void UTPSCharacterFXComponent::PlayStep(const FHitResult& GroundHit) const
@@ -231,7 +241,11 @@ void UTPSCharacterFXComponent::PlayStep(const FHitResult& GroundHit) const
 
 	if (Weapon && Weapon->GetFXComponent()) Weapon->GetFXComponent()->PlaySway(Weapon->GetActorLocation(), Volume);
 
-	if (Character && Character->GetMoveState() == ETPSMoveState::Sprinting) PlayDust(DustBurst.Get(), GroundHit, StepDustScale);
+	const UTPSCharacterMovementComponent* MoveComp = Character ? Cast<UTPSCharacterMovementComponent>(Character->GetCharacterMovement()) : nullptr;
+
+	const bool bRunningParkour = MoveComp && MoveComp->IsParkouring() && MoveComp->GetParkour().bRunning;
+
+	if (Character && (bRunningParkour || Character->GetMoveState() == ETPSMoveState::Sprinting)) PlayDust(DustBurst.Get(), GroundHit, StepDustScale);
 
 	// 걸음 알림 (캐릭터의 달리기 숨소리 등)
 	OnStep.Broadcast();
@@ -403,6 +417,42 @@ void UTPSCharacterFXComponent::UpdateSlide(bool bSliding)
 	}
 
 	bWasSliding = bSliding;
+}
+
+
+//======================================================================
+// 파쿠르
+//======================================================================
+
+/**
+ * 손 짚는 소리 (매 프레임, 모든 화면)
+ *	- 짚는 순간: 애님 인스턴스가 왼손을 턱에 붙이는 세기가 1이 되는 때 (모든 화면에 이미 있는 값 -> 노티파이·복제 없음)
+ *	- 소리: 짚은 면의 재질별 발소리를 LedgeHandVolume 크기로 (남에게도 3D)
+ *	- 높은 파쿠르는 눕힌 총도 턱에 얹히므로 무기 흔들림 소리도 함께 (내 화면 전용)
+ */
+void UTPSCharacterFXComponent::UpdateLedgeHand()
+{
+	const ATPSCharacterBase*		 Character = GetOwnerCharacter();
+	const UTPSCharacterAnimInstance* Source    = Character ? Character->GetSourceAnimInstance() : nullptr;
+
+	FVector	   HandLocation = FVector::ZeroVector;
+	const bool bPlanted		= Source && Source->GetLedgeHand(HandLocation) >= 1.f;
+
+	if (bPlanted && !bLedgeHandPlanted)
+	{
+		FHitResult LedgeHit;
+
+		if (!FindGround(HandLocation, LedgeHit)) LedgeHit.ImpactPoint = HandLocation;
+
+		PlayFootstep(LedgeHit, LedgeHandVolume);
+
+		const ATPSWeapon* Weapon   = Character->GetWeapon();
+		float			  Progress = 0.f;
+
+		if (Source->GetFlatWeaponAlpha(Progress) > 0.f && Weapon && Weapon->GetFXComponent()) Weapon->GetFXComponent()->PlaySway(Weapon->GetActorLocation());
+	}
+
+	bLedgeHandPlanted = bPlanted;
 }
 
 

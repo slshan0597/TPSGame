@@ -271,6 +271,10 @@ private:
 	// 직전 프레임에 슬라이딩 중이었는지 (슬라이딩 보이스, 본인 컴퓨터 전용)
 	bool bWasSlidePose = false;
 
+	// 직전 프레임에 파쿠르 중이었는지, 기합을 낼 때가 지났는지 (본인 컴퓨터 전용)
+	bool bWasParkourPose  = false;
+	bool bWasParkourVoice = false;
+
 	// 달린 걸음 수 (숨 간격·숨 번호, 달리는 걸음에서만 늘고 초기화하지 않음 -> 다시 달리면 박자·순서가 이어짐, 본인 컴퓨터 전용)
 	int32 SprintStepCount = 0;
 };

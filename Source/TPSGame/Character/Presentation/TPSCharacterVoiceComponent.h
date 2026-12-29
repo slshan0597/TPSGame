@@ -8,7 +8,8 @@
 #include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSCharacterVoiceComponent.generated.h"
 
-class USoundBase;
+class  USoundBase;
+struct FTPSParkourTarget;
 
 /**
  * 캐릭터 보이스 한 종류
@@ -41,7 +42,6 @@ struct FTPSCharacterVoice
  *	- 규칙
  *	  한 번에 하나 + 우선순위: 큐의 Concurrency(최대 1, Stop Lowest Priority)와 보이스마다의 Priority(BP에서 지정, 에셋의 Priority 대신 씀)
  *	  -> 같거나 높은 보이스는 지금 보이스를 끊고 나오고, 낮은 보이스는 나오지 않음
- *	     (사망 100 > 처치 90 > 재장전 80 > 피격 70 > 점프·착지·슬라이딩 10 > 달리기 숨·사격 종료 5)
  *	  같은 보이스의 반복: 종류마다 최소 간격(MinInterval)
  *	- 효과음은 캐릭터 FX 컴포넌트 (볼륨 묶음도 다름: 보이스 SCL_Voice / 효과음 SCL_SFX)
  *	- 설정: 캐릭터 BP의 컴포넌트 패널에서 이 컴포넌트(VoiceComponent)를 선택해 지정
@@ -96,7 +96,24 @@ protected:
 	//~ [설정]
 	// 슬라이딩 보이스
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Slide")
-	FTPSCharacterVoice SlideVoice = FTPSCharacterVoice(10.f);
+	FTPSCharacterVoice SlideVoice = FTPSCharacterVoice(20.f);
+
+
+	//~=====================================================================
+	//~ 파쿠르
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 파쿠르 기합 (플레이어 캐릭터의 UpdateMotionFX가 호출, 언제 낼지는 캐릭터가 판단)
+	void PlayParkour(const FTPSParkourTarget& Parkour);
+
+protected:
+	//~ [설정]
+	// 파쿠르 보이스 (낮은 넘기, 낮은 올라서기, 두 손으로 짚는 높은 파쿠르)
+	UPROPERTY(EditDefaultsOnly, Category = "Voice|Parkour") FTPSCharacterVoice ParkourHurdleVoice = FTPSCharacterVoice(20.f);
+	UPROPERTY(EditDefaultsOnly, Category = "Voice|Parkour") FTPSCharacterVoice ParkourMantleVoice = FTPSCharacterVoice(20.f);
+	UPROPERTY(EditDefaultsOnly, Category = "Voice|Parkour") FTPSCharacterVoice ParkourHighVoice   = FTPSCharacterVoice(20.f);
 
 
 	//~=====================================================================
@@ -154,7 +171,7 @@ protected:
 	// 재장전 보이스 (시작: 처음 시작만, 효과음 없이 / 키워드별: 재장전 이벤트마다, 비워 둔 칸은 소리 없음)
 	//	- 키워드별 맵에 새로 넣는 항목은 Priority 1로 들어가므로 직접 지정 (재장전 80)
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Reload")
-	FTPSCharacterVoice ReloadStartVoice = FTPSCharacterVoice(80.f);
+	FTPSCharacterVoice ReloadStartVoice = FTPSCharacterVoice(20.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Reload")
 	TMap<ETPSReloadEvent, FTPSCharacterVoice> ReloadEventVoices;

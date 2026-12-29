@@ -2,6 +2,7 @@
 
 
 #include "Character/Presentation/TPSCharacterVoiceComponent.h"
+#include "Character/Movement/TPSCharacterParkourComponent.h"
 #include "Sound/SoundBase.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -37,6 +38,18 @@ void UTPSCharacterVoiceComponent::PlayLand()
 void UTPSCharacterVoiceComponent::PlaySlide()
 {
 	PlayVoice(SlideVoice);
+}
+
+
+//======================================================================
+// 파쿠르
+//======================================================================
+
+void UTPSCharacterVoiceComponent::PlayParkour(const FTPSParkourTarget& Parkour)
+{
+	if		(Parkour.bInAir)							PlayVoice(ParkourHighVoice);
+	else if (Parkour.Type == ETPSParkourType::Hurdle)	PlayVoice(ParkourHurdleVoice);
+	else												PlayVoice(ParkourMantleVoice);
 }
 
 

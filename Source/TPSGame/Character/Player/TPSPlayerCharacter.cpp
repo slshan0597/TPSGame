@@ -661,18 +661,29 @@ void ATPSPlayerCharacter::HandleStep()
  *	- 달리기 자세 시작·끝: 달리기 키가 아니라 실제 달리기 자세(이동 상태 Sprinting) 기준 (총을 내리고 드는 순간)
  *	- 앉기·일어서기	: 실제로 자세가 바뀐 순간 (천장에 막혀 못 일어서면 소리 없음)
  *	- 슬라이딩 시작		: 보이스 (미끄러지는 소리는 남에게도 들려야 해서 모든 화면에서 도는 캐릭터 FX가 맡음)
- *	- 점프·착지는 캐릭터 베이스, 걸음은 캐릭터 FX (조준 진입·해제, 시점 회전은 행동이 아니라 소리 없음)
+ *	- 파쿠르			: 시작할 때 몸 움직임, 보이스는 낮은 파쿠르면 시작할 때, 높은 파쿠르면 손이 턱에 닿아 밀어 올릴 때 (직전의 점프 보이스와 겹치지 않게)
+ *	- 점프·착지는 캐릭터 베이스, 걸음과 손 짚는 소리는 캐릭터 FX (조준 진입·해제, 시점 회전은 행동이 아니라 소리 없음)
  */
 void ATPSPlayerCharacter::UpdateMotionFX()
 {
-	const bool bSprintPose = GetMoveState() == ETPSMoveState::Sprinting;
-	const bool bSlidePose  = GetMoveState() == ETPSMoveState::Sliding;
-	const bool bCrouchPose = IsCrouched();
+	const UTPSCharacterMovementComponent* MoveComp = GetCharacterMovement<UTPSCharacterMovementComponent>();
+	const FTPSParkourClip* ParkourClip = MoveComp->GetParkourClip();
 
-	if (bSprintPose != bWasSprintPose || bCrouchPose != bWasCrouchPose) PlayMotionFX();
-	if (bSlidePose && !bWasSlidePose && VoiceComponent)					VoiceComponent->PlaySlide();
+	const bool bSprintPose	 = GetMoveState() == ETPSMoveState::Sprinting;
+	const bool bSlidePose	 = GetMoveState() == ETPSMoveState::Sliding;
+	const bool bCrouchPose	 = IsCrouched();
+	const bool bParkourPose  = GetMoveState() == ETPSMoveState::Parkour;
+	const bool bParkourVoice = bParkourPose && ParkourClip && (!MoveComp->GetParkour().bInAir || MoveComp->GetParkourTime() >= ParkourClip->HandStartTime);
+	const bool bParkourStart = bParkourPose && !bWasParkourPose;
 
-	bWasSprintPose = bSprintPose;
-	bWasSlidePose  = bSlidePose;
-	bWasCrouchPose = bCrouchPose;
+	if (bSprintPose != bWasSprintPose || bCrouchPose != bWasCrouchPose || bParkourStart) PlayMotionFX();
+
+	if (bSlidePose && !bWasSlidePose && VoiceComponent)		  VoiceComponent->PlaySlide();
+	if (bParkourVoice && !bWasParkourVoice && VoiceComponent) VoiceComponent->PlayParkour(MoveComp->GetParkour());
+
+	bWasSprintPose	 = bSprintPose;
+	bWasSlidePose	 = bSlidePose;
+	bWasCrouchPose	 = bCrouchPose;
+	bWasParkourPose  = bParkourPose;
+	bWasParkourVoice = bParkourVoice;
 }
