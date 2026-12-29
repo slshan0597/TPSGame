@@ -77,6 +77,12 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") float   LedgeHandIKAlpha    = 0.f;					// IK 세기
 	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FVector LedgeBodyOffset	   = FVector::ZeroVector;	// 팔이 턱에 닿도록 몸을 내리는 양 (컴포넌트 공간)
 
+	// 총을 눕혀 쥔 채 턱을 짚는 오른손 (높은 파쿠르만)
+	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FVector	LedgeRightHandIKLocation	= FVector::ZeroVector;		// 목표 위치 (컴포넌트 공간)
+	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") float	LedgeRightHandIKAlpha		= 0.f;						// 위치 세기
+	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") FRotator LedgeRightHandIKRotation	= FRotator::ZeroRotator;	// 총이 눕는 손 회전 (컴포넌트 공간)
+	UPROPERTY(BlueprintReadOnly, Category = "Hand IK") float	LedgeRightHandRotationAlpha = 0.f;						// 회전 세기 (손을 뗀 뒤에도 천천히 풀림)
+
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName RightHandBoneName	   = TEXT("CC_Base_R_Hand");	// 총이 붙은 손 (왼손 위치·총구 위치의 기준 뼈)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Hand IK") FName LeftHandBoneName	   = TEXT("CC_Base_L_Hand");	// 확인용 표시에서 실제 손 위치를 읽을 뼈
@@ -92,8 +98,11 @@ private:
 	//~ [동작]
 	void UpdateLeftHandIK(const ATPSWeapon* Weapon);
 
-	// 턱을 짚는 왼손 (파쿠르)
-	void UpdateLedgeHandIK();
+	// 턱을 짚는 손 (파쿠르: 왼손, 높은 파쿠르는 총을 쥔 오른손도)
+	void UpdateLedgeHandIK(const ATPSWeapon* Weapon);
+
+	//~ [상태]
+	FTransform LedgeRightHandStart = FTransform::Identity;	// 높은 파쿠르를 시작한 순간의 오른손 (컴포넌트 공간, 여기서 턱까지 옮김)
 
 
 	//~=====================================================================

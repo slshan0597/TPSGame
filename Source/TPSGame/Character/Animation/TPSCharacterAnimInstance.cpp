@@ -642,10 +642,33 @@ float UTPSCharacterAnimInstance::GetLedgeHand(FVector& OutLocation) const
 	const float Time  = Montage_GetPosition(ParkourMontage);
 	const float Alpha = FMath::Clamp(FMath::Min(Time - Clip->HandStartTime, Clip->HandEndTime - Time) / FadeTime + 1.f, 0.f, 1.f);
 
-	if (Alpha <= 0.f) return 0.f;
-
 	OutLocation   = GetSkelMeshComponent()->GetSocketLocation(TEXT("hand_l"));
 	OutLocation.Z = Parkour.LedgeLocation.Z + LedgeHandHeight;
 
 	return Alpha;
+}
+
+/**
+ * 총을 눕혀 쥔 오른손 (높은 파쿠르)
+ *	- 옮겨 간 정도: 시작하는 순간부터 고르게, 왼손이 짚은 조금 뒤에 턱에 도착 (총이 순식간에 옮겨지지 않게)
+ *	- 세기: 손을 뗄 때까지 1, 뗀 뒤에는 파쿠르가 끝날 때까지 천천히 0 (바로 풀면 숙인 몸을 따라 총구가 아래로 향해 턱에 박힘)
+ */
+float UTPSCharacterAnimInstance::GetFlatWeaponAlpha(float& OutProgress) const
+{
+	OutProgress = 0.f;
+
+	if (!bIsParkouring || !ParkourMontage) return 0.f;
+
+	const UTPSCharacterMovementComponent* MoveComp = CastChecked<UTPSCharacterMovementComponent>(MovementComponent);
+	const FTPSParkourTarget&			  Parkour  = MoveComp->GetParkour();
+	const FTPSParkourClip*				  Clip	   = MoveComp->GetParkourClip();
+
+	if (!Clip || !Parkour.bInAir) return 0.f;
+
+	const float Time	   = Montage_GetPosition(ParkourMontage);
+	const float ArriveTime = FMath::Lerp(Clip->HandStartTime, Clip->HandEndTime, 0.2f);
+
+	OutProgress = FMath::Clamp((Time - Parkour.StartTime) / FMath::Max(ArriveTime - Parkour.StartTime, 0.01f), 0.f, 1.f);
+
+	return FMath::Clamp((Parkour.EndTime - Time) / FMath::Max(Parkour.EndTime - Clip->HandEndTime, 0.01f), 0.f, 1.f);
 }

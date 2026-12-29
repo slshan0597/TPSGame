@@ -359,6 +359,9 @@ public:
 	// 턱을 짚은 왼손의 위치 (월드)와 세기 (짚지 않으면 0)
 	float GetLedgeHand(FVector& OutLocation) const;
 
+	// 총을 눕혀 쥔 오른손의 세기 (두 손으로 짚는 높은 파쿠르만, 아니면 0)와 턱까지 옮겨 간 정도 (0 = 시작한 자리, 1 = 턱)
+	float GetFlatWeaponAlpha(float& OutProgress) const;
+
 protected:
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Parkour") float ParkourBlendInTime  = 0.2f;	// 파쿠르 클립이 섞여 들어가는 시간

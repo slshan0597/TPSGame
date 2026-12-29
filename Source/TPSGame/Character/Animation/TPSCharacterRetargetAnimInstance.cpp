@@ -34,7 +34,7 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 
 	UpdateSpineAim(DeltaSeconds, Weapon);
 	UpdateLeftHandIK(Weapon);
-	UpdateLedgeHandIK();
+	UpdateLedgeHandIK(Weapon);
 }
 
 
@@ -205,14 +205,15 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 
 
 /**
- * 턱을 짚는 왼손 (파쿠르)
+ * 턱을 짚는 손 (파쿠르)
  *	- 목표 위치와 세기는 마네킹 애님 인스턴스가 클립의 손 위치로 계산
  *	- 보이는 캐릭터는 팔이 마네킹보다 짧아 같은 자세로는 손이 턱에 닿지 않음 -> 닿을 만큼 몸을 내림 (LedgeBodyOffset)
  *	  시작한 바닥에서 떠 있는 높이까지만 내림 (발이 바닥에 묻히지 않게)
  *	- 팔 길이: 메시의 기본 자세에서 읽음 (캐릭터가 바뀌어도 맞음)
  *	- 어깨: 직전 프레임 자세에서 그때 내린 만큼을 되돌린 위치
+ *	- 오른손(높은 파쿠르만): 왼손을 좌우로 뒤집은 자리에, 총을 눕혀 쥔 채로 (두 손 클립은 양손이 같은 때 좌우 같은 거리를 짚음)
  */
-void UTPSCharacterRetargetAnimInstance::UpdateLedgeHandIK()
+void UTPSCharacterRetargetAnimInstance::UpdateLedgeHandIK(const ATPSWeapon* Weapon)
 {
 	const UTPSCharacterAnimInstance* Source = Character ? Character->GetSourceAnimInstance() : nullptr;
 
@@ -248,6 +249,42 @@ void UTPSCharacterRetargetAnimInstance::UpdateLedgeHandIK()
 	}
 
 	LedgeHandIKAlpha = Alpha;
+
+	// 총을 눕혀 쥔 오른손 (높은 파쿠르가 아니면 0)
+	const bool bWasActive = LedgeRightHandRotationAlpha > 0.f;
+	float	   Progress   = 0.f;
+
+	LedgeRightHandRotationAlpha = (Source && Weapon) ? Source->GetFlatWeaponAlpha(Progress) : 0.f;
+
+	if (LedgeRightHandRotationAlpha <= 0.f)
+	{
+		LedgeRightHandIKAlpha = 0.f;
+
+		return;
+	}
+
+	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
+
+	// 시작한 순간의 손 (여기서 턱까지 고르게 옮김 -> 숙이는 상체를 따라 총이 흔들리지 않음)
+	if (!bWasActive) LedgeRightHandStart = MeshComp->GetSocketTransform(RightHandBoneName, RTS_Component);
+
+	// 위치: 왼손의 자리를 몸 가운데에서 좌우로 뒤집음, 도착한 뒤에는 왼손과 함께 뗌
+	const FVector BodyRight			= Character->GetActorRightVector();
+	const double  LeftHandSide		= FVector::DotProduct(HandLocation - Character->GetActorLocation(), BodyRight);
+	const FVector RightHandLocation = HandLocation - BodyRight * (LeftHandSide * 2.0);
+	const FVector LedgeLocation		= MeshComp->GetComponentTransform().InverseTransformPosition(RightHandLocation);
+
+	LedgeRightHandIKLocation = FMath::Lerp(LedgeRightHandStart.GetLocation(), LedgeLocation, static_cast<double>(Progress));
+	LedgeRightHandIKAlpha	 = Progress < 1.f ? 1.f : Alpha;
+
+	// 방향: 총구(+Y)는 장애물 쪽, 총 윗면(+Z)은 왼쪽 -> 그렇게 놓인 총을 쥔 손의 회전 (손과 총의 관계는 자세와 무관)
+	const FVector Forward	   = -Character->GetCharacterMovement<UTPSCharacterMovementComponent>()->GetParkour().WallNormal;
+	const FVector Left		   = FVector::CrossProduct(Forward, FVector::UpVector);
+	const FQuat	  FlatWeapon   = FRotationMatrix::MakeFromYZ(Forward, Left).ToQuat();
+	const FQuat	  HandInWeapon = Weapon->GetActorQuat().Inverse() * MeshComp->GetSocketQuaternion(RightHandBoneName);
+	const FQuat	  FlatHand	   = MeshComp->GetComponentQuat().Inverse() * FlatWeapon * HandInWeapon;
+
+	LedgeRightHandIKRotation = FQuat::Slerp(LedgeRightHandStart.GetRotation(), FlatHand, Progress).Rotator();
 }
 
 
