@@ -213,7 +213,7 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 
 	if (!EIC) return;
 
-	// 달리기·앉기·점프는 이동 상태 컴포넌트가 직접 받음
+	// 달리기·앉기·점프는 이동 상태 컴포넌트가 직접 받음 (달리기를 누를 때만 정조준을 먼저 풂)
 	UTPSCharacterMoveStateComponent* MoveState = MoveStateComponent.Get();
 
 	EIC->BindAction(MoveAction,		ETriggerEvent::Triggered, this,		 &ATPSPlayerCharacter::Move);
@@ -225,7 +225,7 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	EIC->BindAction(FireAction,		ETriggerEvent::Started,   this,		 &ATPSPlayerCharacter::OnFirePressed);
 	EIC->BindAction(FireAction,		ETriggerEvent::Completed, this,		 &ATPSPlayerCharacter::OnFireReleased);
 	EIC->BindAction(ReloadAction,	ETriggerEvent::Started,   this,		 &ATPSPlayerCharacter::OnReloadPressed);
-	EIC->BindAction(SprintAction,	ETriggerEvent::Started,   MoveState, &UTPSCharacterMoveStateComponent::OnSprintPressed);
+	EIC->BindAction(SprintAction,	ETriggerEvent::Started,   this,		 &ATPSPlayerCharacter::OnSprintPressed);
 	EIC->BindAction(SprintAction,	ETriggerEvent::Completed, MoveState, &UTPSCharacterMoveStateComponent::OnSprintReleased);
 	EIC->BindAction(FireModeAction, ETriggerEvent::Started,   this,		 &ATPSPlayerCharacter::OnFireModePressed);
 	EIC->BindAction(CrouchAction,	ETriggerEvent::Started,   MoveState, &UTPSCharacterMoveStateComponent::OnCrouchPressed);
@@ -447,20 +447,39 @@ void ATPSPlayerCharacter::MatchCapsuleHeight()
 
 /**
  * 조준 입력 처리
- *  - 누름 상태만 기록하고, 실제 조준 여부는 RefreshCombatState가 현재 규칙으로 결정
+ *  - 누름 상태와 정조준 의사만 기록하고, 실제 조준 단계는 RefreshCombatState가 현재 규칙으로 결정
+ *	- 누름: 바로 조준 시작 (짧게 누를지 기다리지 않음), 정조준 중이었으면 정조준을 끔
+ *	- 뗌: ScopeTapTime 안에 떼면 정조준, 정조준을 끄려고 누른 것이면 다시 켜지 않음
  */
 void ATPSPlayerCharacter::OnADSPressed()
 {
-	bADSHeld = true;
+	ScopeTapDeadline = bScopeWanted ? 0.f : static_cast<float>(GetWorld()->GetTimeSeconds()) + ScopeTapTime;
+	bScopeWanted	 = false;
+	bADSHeld		 = true;
 
 	RefreshCombatState();
 }
 
 void ATPSPlayerCharacter::OnADSReleased()
 {
+	if (GetWorld()->GetTimeSeconds() <= ScopeTapDeadline) bScopeWanted = true;
+
 	bADSHeld = false;
 
 	RefreshCombatState();
+}
+
+/**
+ * 달리기 입력
+ *	- 조준 중에는 달리기가 양보하므로, 켜진 채 유지되는 정조준은 먼저 풀어야 달릴 수 있음 (나중에 누른 쪽이 우선)
+ */
+void ATPSPlayerCharacter::OnSprintPressed()
+{
+	bScopeWanted = false;
+
+	RefreshCombatState();
+
+	MoveStateComponent->OnSprintPressed();
 }
 
 // 누름 상태를 먼저 켬 -> 달리기가 양보해 방아쇠가 사격 가능 상태에서 당겨짐 (한 발 보장)
@@ -482,7 +501,8 @@ void ATPSPlayerCharacter::OnFireReleased()
 
 /**
  * 조준/사격 상태 갱신
- *	- 조준 = 조준 키 누름 && 현재 상태 규칙상 가능
+ *	- 조준 = 조준 키 누름 && 현재 상태 규칙상 가능 / 정조준 = 정조준 의사 && 현재 상태 규칙상 가능 (조준보다 우선)
+ *	- 조준할 수 없게 되면(공중·슬라이딩·파쿠르·재장전·무기 없음 등) 정조준 의사를 버림 -> 다시 짧게 눌러야 정조준
  *	- 사격 = 무기의 사격 컴포넌트가 사격 자세를 원함(방아쇠 누름 + 탄 있음 / 보장한 발 / 사격 자세 유지) && 현재 상태 규칙상 가능
  *	- 사격이 불가능해지면(공중·상체 동작 등 높은 우선순위) 보장한 발과 사격 자세 유지를 취소
  *	  (방아쇠를 계속 누르고 있으면 착지 등으로 다시 가능해질 때 자동 복귀)
@@ -494,9 +514,17 @@ void ATPSPlayerCharacter::RefreshCombatState()
 	ATPSWeapon* Weapon = GetWeapon();
 
 	if (Weapon && !CanFireNow()) Weapon->GetFireComponent()->CancelFire();
+	if (!CanADSNow())			 bScopeWanted = false;
 
-	const ETPSAimStage WantStage = (bADSHeld && CanADSNow()) ? ETPSAimStage::ADS : ETPSAimStage::Hipfire;
-	const bool		   bWantFire = Weapon && Weapon->GetFireComponent()->WantsFireStance() && CanFireNow();
+	ETPSAimStage WantStage = ETPSAimStage::Hipfire;
+
+	if (CanADSNow())
+	{
+		if		(bScopeWanted) WantStage = ETPSAimStage::Scope;
+		else if (bADSHeld)	   WantStage = ETPSAimStage::ADS;
+	}
+
+	const bool bWantFire = Weapon && Weapon->GetFireComponent()->WantsFireStance() && CanFireNow();
 
 	if (WantStage == AimStage && bWantFire == bIsFiring) return;
 

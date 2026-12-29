@@ -75,7 +75,9 @@ void ATPSHUD::DrawHUD()
 	//							: 화면 좌표는 왼쪽 위가 (0,0), 아래로 갈 수록 Y가 증가
 	const ATPSWeapon* Weapon = Player->GetWeapon();
 
-	DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetFireComponent()->GetRecoilDeviation() : 0.f);
+	// 정조준은 총의 조준기로 겨누므로 크로스헤어를 그리지 않음
+	if (!Player->IsScoped()) DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetFireComponent()->GetRecoilDeviation() : 0.f);
+
 	DrawPlayerStatus(Player, Font);
 
 	// 일어서기 불가 (천장에 막힘, 재장전 표시(세로 60%) 아래)

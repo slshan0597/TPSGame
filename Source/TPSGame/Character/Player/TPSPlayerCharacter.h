@@ -121,11 +121,17 @@ private:
 public:
 	//~ [조회]
 	UFUNCTION(BlueprintPure, Category = "Aim") ETPSAimStage GetAimStage() const { return AimStage; }
-	UFUNCTION(BlueprintPure, Category = "Aim") bool		    IsADS()		  const { return AimStage == ETPSAimStage::ADS; }
+	UFUNCTION(BlueprintPure, Category = "Aim") bool		    IsADS()		  const { return AimStage != ETPSAimStage::Hipfire; }	// 조준 중인지 (정조준 포함)
+	UFUNCTION(BlueprintPure, Category = "Aim") bool		    IsScoped()	  const { return AimStage == ETPSAimStage::Scope; }		// 정조준 중인지
 	UFUNCTION(BlueprintPure, Category = "Aim") bool		    IsFiring()	  const { return bIsFiring; }
 
 	// 조준·사격 키를 누르고 있거나 그 상태인지
 	virtual bool HasCombatInput() const override;
+
+protected:
+	//~ [설정]
+	// 조준 키를 이 시간 안에 떼면 정조준 (초, 더 길게 누르면 누르는 동안만 조준)
+	UPROPERTY(EditDefaultsOnly, Category = "Aim", meta = (ClampMin = "0")) float ScopeTapTime = 0.2f;
 
 private:
 	//~ [이벤트] 키 입력 (SetupPlayerInputComponent가 연결)
@@ -133,6 +139,7 @@ private:
 	void OnADSReleased();
 	void OnFirePressed();
 	void OnFireReleased();
+	void OnSprintPressed();
 
 	//~ [동작]
 	// 누름 상태 + 현재 규칙으로 실제 조준/사격 상태를 갱신 (바뀔 때만 적용)
@@ -152,6 +159,10 @@ private:
 	// 버튼 누름 상태 (본인 컴퓨터 전용, 복제 안함)
 	bool bADSHeld  = false;
 	bool bFireHeld = false;
+
+	// 정조준 의사 (키를 떼어도 유지, 조준할 수 없게 되면 꺼짐)와 이 시각까지 조준 키를 떼면 정조준 (본인 컴퓨터 전용)
+	bool  bScopeWanted	   = false;
+	float ScopeTapDeadline = 0.f;
 
 
 	//~=====================================================================

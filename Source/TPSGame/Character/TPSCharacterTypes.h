@@ -8,13 +8,16 @@
 /**
  * 조준 단계 (무장 상태에서 상체가 총을 어떻게 겨누는지, 하나만 선택됨)
  *	- 사격은 단계가 아니라 그 위에 얹히는 동작
- *	- 정조준(Scope)은 추후 값 추가 (상체 애니메이션은 ADS 공용, 카메라/속도만 다름)
+ *	- Hipfire	: 비조준
+ *	- ADS		: 조준 (어깨 너머 시점)
+ *	- Scope		: 정조준 (총의 조준기로 보는 시점, 상체 애니메이션·속도·반동은 ADS 공용)
  */
 UENUM(BlueprintType)
 enum class ETPSAimStage : uint8
 {
 	Hipfire,
-	ADS
+	ADS,
+	Scope
 };
 
 /**
