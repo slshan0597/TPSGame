@@ -680,7 +680,8 @@ void ATPSPlayerCharacter::CalcCamera(float DeltaTime, FMinimalViewInfo& OutResul
 	if (!IsLocallyControlled()) return;
 
 	KeepAimPoint(DeltaTime, OutResult);
-	UpdateScopeEye(DeltaTime, OutResult);	// 겨누던 곳 계산에 들어가지 않게 마지막에
+	UpdateScopeEye(DeltaTime, OutResult);	// 겨누던 곳 계산에 들어가지 않게 그 뒤에
+	UpdateScopeBlur(OutResult);
 }
 
 /**
@@ -816,6 +817,31 @@ void ATPSPlayerCharacter::UpdateScopeEye(float DeltaTime, FMinimalViewInfo& InOu
 		MaxSide * FMath::Tanh(Side.Z / MaxSide));
 
 	InOutView.Location += InOutView.Rotation.RotateVector(Visible * ScopeAlpha);
+}
+
+/**
+ * 정조준에서 눈앞의 가늠자·총몸을 흐리게 함 (본인 화면, 화면을 그리기 전마다)
+ *	- 엔진의 피사계 심도: 초점 거리에서 벗어난 만큼 흐려짐 -> 거리에 따라 저절로 정해져 모델·머티리얼은 그대로
+ *	- 초점 1.2m: 가늠쇠(약 60cm)와 먼 곳이 똑같이 조금만 흐려지는 거리 (가늠자의 약 1/9)
+ *	- 'DepthOfFieldFocalDistance'	: 초점 거리 (cm, 엔진 기본값 0 = 끔), 매 프레임 기본값에서 시작하므로 되돌릴 필요 없음
+ *	- 'DepthOfFieldFstop'			: 조리개 (작을수록 많이 흐림), 흐림이 세기에 비례하도록 나눔
+ *	- 엔진의 후처리 품질이 Low면 꺼지고, 낮을수록 최대 흐림이 작아짐
+ */
+void ATPSPlayerCharacter::UpdateScopeBlur(FMinimalViewInfo& InOutView) const
+{
+	constexpr float FocalDistance = 120.f;	// 초점 거리 (cm)
+	constexpr float BaseFstop	  = 15.f;	// 세기 1의 조리개
+
+	const float Strength = ScopeBlurStrength * ScopeAlpha;
+
+	if (Strength <= KINDA_SMALL_NUMBER) return;
+
+	FPostProcessSettings& Settings = InOutView.PostProcessSettings;
+
+	Settings.bOverride_DepthOfFieldFocalDistance = true;
+	Settings.DepthOfFieldFocalDistance			 = FocalDistance;
+	Settings.bOverride_DepthOfFieldFstop		 = true;
+	Settings.DepthOfFieldFstop					 = BaseFstop / Strength;
 }
 
 /**

@@ -221,6 +221,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopePushAngle	   = 2.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopePushReturnSpeed = 4.f;
 
+	// 정조준에서 눈앞의 가늠자·총몸이 흐려지는 세기 (0 = 끔, 1 = 가로 2560 화면에서 가늠자가 약 10픽셀 번짐)
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeBlurStrength = 0.65f;
+
 	// 정조준 중 내 화면에서 숨길 뼈 (이 뼈와 그 아래 전부: 얼굴, 머리카락)
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") FName HeadBoneName = TEXT("CC_Base_Head");
 
@@ -250,6 +253,9 @@ private:
 
 	// 정조준에서 눈이 총을 늦게 따라가게 함 (본인 화면, 화면을 그리기 전마다)
 	void UpdateScopeEye(float DeltaTime, FMinimalViewInfo& InOutView);
+
+	// 정조준에서 눈앞의 가늠자·총몸을 흐리게 함 (본인 화면, 화면을 그리기 전마다)
+	void UpdateScopeBlur(FMinimalViewInfo& InOutView) const;
 
 	// 슬라이딩 중 카메라 좌우 각도 제한 (본인 화면, Tick)
 	void UpdateViewLimit();
