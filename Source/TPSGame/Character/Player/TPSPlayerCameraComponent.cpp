@@ -10,8 +10,11 @@
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraTypes.h"
 #include "Camera/PlayerCameraManager.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -135,6 +138,7 @@ void UTPSPlayerCameraComponent::CalcView(float DeltaTime, FMinimalViewInfo& InOu
 	KeepAimPoint(DeltaTime, InOutView);
 	UpdateScopeEye(DeltaTime, InOutView);	// 겨누던 곳 계산에 들어가지 않게 그 뒤에
 	UpdateScopeBlur(InOutView);
+	UpdateFreeLook(InOutView);				// 위 계산은 모두 원래 시점 기준이라 마지막에
 }
 
 /**
@@ -326,4 +330,62 @@ void UTPSPlayerCameraComponent::UpdateHeadVisibility()
 
 	if (bHide) Mesh->HideBoneByName(HeadBoneName, PBO_None);
 	else	   Mesh->UnHideBoneByName(HeadBoneName);
+}
+
+
+//======================================================================
+// 5. 프리룩 (몸과 조준은 그대로 두고 카메라만 회전)
+//======================================================================
+
+void UTPSPlayerCameraComponent::StartFreeLook()
+{
+	bFreeLook		 = true;
+	FreeLookRotation = FRotator::ZeroRotator;
+}
+
+void UTPSPlayerCameraComponent::AddFreeLook(const FRotator& Delta)
+{
+	FreeLookRotation.Pitch += Delta.Pitch;
+	FreeLookRotation.Yaw	= FRotator::NormalizeAxis(FreeLookRotation.Yaw + Delta.Yaw);
+}
+
+/**
+ * 프리룩 화면 (본인 화면, 화면을 그리기 전마다)
+ *	- 화면만 돌림: 시점(컨트롤러 회전)과 스프링암은 그대로 -> 몸·이동·조준점·서버 사격 검증·다른 화면이 바뀌지 않음
+ *	- 자리: 스프링암과 같은 식 (시작점은 그대로, 팔 길이와 어깨 쪽으로 벗어난 거리만 돌린 방향으로)
+ *	  'GetUnfixedCameraPosition' : 벽에 당겨지기 전의 스프링암 끝 (캐릭터를 늦게 따라오는 거리가 이미 들어 있음)
+ *	- 벽: 스프링암이 재는 벽은 원래 방향이므로, 돌린 자리까지 같은 크기·채널로 다시 재서 당김
+ *	- 상하: 원래 시점과 합친 각도가 카메라 관리자의 제한 안에 있게 (사격 반동으로 원래 시점이 올라가도 맞게 매번 확인)
+ */
+void UTPSPlayerCameraComponent::UpdateFreeLook(FMinimalViewInfo& InOutView)
+{
+	if (!bFreeLook) return;
+
+	const ATPSPlayerCharacter* Player	  = GetOwnerPlayer();
+	const USpringArmComponent* CameraBoom = Player->GetCameraBoom();
+	const APlayerController*   PC		  = Cast<APlayerController>(Player->GetController());
+
+	if (PC && PC->PlayerCameraManager)
+	{
+		const double PitchMin = static_cast<double>(PC->PlayerCameraManager->ViewPitchMin) - InOutView.Rotation.Pitch;
+		const double PitchMax = static_cast<double>(PC->PlayerCameraManager->ViewPitchMax) - InOutView.Rotation.Pitch;
+
+		FreeLookRotation.Pitch = FMath::Clamp(FreeLookRotation.Pitch, PitchMin, PitchMax);
+	}
+
+	const FRotator NewRotation = (InOutView.Rotation + FreeLookRotation).GetNormalized();
+
+	// 돌린 카메라 자리 (벽을 재기 전)
+	const FVector Arm		= CameraBoom->SocketOffset - FVector::ForwardVector * CameraBoom->TargetArmLength;
+	const FVector ArmOrigin = CameraBoom->GetComponentLocation() + CameraBoom->TargetOffset;
+	const FVector Target	= CameraBoom->GetUnfixedCameraPosition() - InOutView.Rotation.RotateVector(Arm) + NewRotation.RotateVector(Arm);
+
+	// 벽에 막히면 그 앞까지 당김
+	const FCollisionQueryParams Params(SCENE_QUERY_STAT(TPSFreeLook), false, Player);
+	FHitResult					Hit;
+
+	const bool bHit = GetWorld()->SweepSingleByChannel(Hit, ArmOrigin, Target, FQuat::Identity, CameraBoom->ProbeChannel, FCollisionShape::MakeSphere(CameraBoom->ProbeSize), Params);
+
+	InOutView.Location = bHit ? Hit.Location : Target;
+	InOutView.Rotation = NewRotation;
 }

@@ -11,7 +11,7 @@ struct FMinimalViewInfo;
 
 /**
  * 플레이어 카메라 (플레이어 캐릭터에만 붙임)
- *	- 어깨 너머 카메라(앉기 높이, 조준 줌), 정조준 시점, 정조준의 화면 표현
+ *	- 어깨 너머 카메라(앉기 높이, 조준 줌), 정조준 시점, 정조준의 화면 표현, 프리룩
  *	- 스프링암과 카메라 컴포넌트는 캐릭터가 가짐, 여기서는 값을 정해 넣음
  *	- Tick을 쓰지 않음: 캐릭터의 Tick과 CalcCamera가 순서에 맞춰 부름
  */
@@ -155,4 +155,31 @@ private:
 	// 총을 늦게 따라가는 눈의 자리 (발에서, 보는 방향 기준), 반동으로 총이 밀려와 있는 거리 (cm)
 	FVector ScopeEye  = FVector::ZeroVector;
 	double	ScopePush = 0.0;
+
+
+	//~=====================================================================
+	//~ 5. 프리룩 (몸과 조준은 그대로 두고 카메라만 회전, 본인 화면)
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 시작·끝 (끝내면 바로 원래 카메라로)
+	void StartFreeLook();
+	void StopFreeLook() { bFreeLook = false; }
+
+	// 마우스로 돌린 만큼 카메라를 돌림 (프리룩 중 시점 대신 받음)
+	void AddFreeLook(const FRotator& Delta);
+
+	//~ [조회]
+	bool IsFreeLooking() const { return bFreeLook; }
+
+private:
+	//~ [동작]
+	// 돌린 카메라 자리와 방향을 화면에 적용 (화면을 그리기 전마다)
+	void UpdateFreeLook(FMinimalViewInfo& InOutView);
+
+	//~ [상태]
+	// 프리룩 중인지, 원래 시점에서 돌아간 각도
+	bool	 bFreeLook		  = false;
+	FRotator FreeLookRotation = FRotator::ZeroRotator;
 };

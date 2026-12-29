@@ -267,6 +267,9 @@ public:
 	// 카메라 위치 (이번 프레임, 무기의 조준 시점이 사용, 카메라가 없는 캐릭터(AI)는 false)
 	virtual bool GetCameraLocation(FVector& OutLocation) const { return false; }
 
+	// 조준 방향 (서버 사격 검증, 조준 회전 속도, 무기가 없을 때의 상하 조준이 사용)
+	virtual FRotator GetBaseAimRotation() const override;
+
 	// 조준이 카메라를 따라오는 빠르기 (마네킹 ABP의 부드러운 조준, 무기 반동의 "비조준 상체가 못 따라온 양" 공용)
 	float GetAimFollowSpeed() const { return AimFollowSpeed; }
 

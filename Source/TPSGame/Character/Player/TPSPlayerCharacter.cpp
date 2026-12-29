@@ -234,6 +234,8 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	EIC->BindAction(FireModeAction, ETriggerEvent::Started,   this,		 &ATPSPlayerCharacter::OnFireModePressed);
 	EIC->BindAction(CrouchAction,	ETriggerEvent::Started,   MoveState, &UTPSCharacterMoveStateComponent::OnCrouchPressed);
 	EIC->BindAction(CrouchAction,	ETriggerEvent::Completed, MoveState, &UTPSCharacterMoveStateComponent::OnCrouchReleased);
+	EIC->BindAction(FreeLookAction, ETriggerEvent::Started,   this,		 &ATPSPlayerCharacter::OnFreeLookPressed);
+	EIC->BindAction(FreeLookAction, ETriggerEvent::Completed, this,		 &ATPSPlayerCharacter::OnFreeLookReleased);
 }
 
 /**
@@ -372,13 +374,38 @@ void ATPSPlayerCharacter::Move(const FInputActionValue& Value)
 
 /**
  * 시점 회전
+ *	- 프리룩 중에는 이번 마우스 입력만 시점에서 빼서 카메라에 넘김
+ *	- 'RotationInput'	: 이번 프레임에 시점을 돌릴 양 (엔진이 감도를 곱해 쌓아 둠 -> 프리룩도 평소와 같은 감도)
  */
 void ATPSPlayerCharacter::Look(const FInputActionValue& Value)
 {
-	const FVector2D Axis = Value.Get<FVector2D>();
+	APlayerController* PC = Cast<APlayerController>(GetController());
+
+	if (!PC) return;
+
+	const FVector2D Axis   = Value.Get<FVector2D>();
+	const FRotator	Before = PC->RotationInput;
 
 	AddControllerYawInput(Axis.X);		// "좌우(X)"는 컨트롤러의 "Yaw"에 저장
 	AddControllerPitchInput(Axis.Y);	// "상하(Y)"는 컨트롤러의 "Pitch"에 저장
+
+	if (PlayerCameraComponent->IsFreeLooking())
+	{
+		PlayerCameraComponent->AddFreeLook(PC->RotationInput - Before);
+
+		PC->RotationInput = Before;
+	}
+}
+
+// 프리룩 (누르는 동안, 조준 중이거나 조준 키를 누르고 있으면 시작하지 않음)
+void ATPSPlayerCharacter::OnFreeLookPressed()
+{
+	if (!IsADS() && !bADSHeld) PlayerCameraComponent->StartFreeLook();
+}
+
+void ATPSPlayerCharacter::OnFreeLookReleased()
+{
+	PlayerCameraComponent->StopFreeLook();
 }
 
 
@@ -460,6 +487,8 @@ void ATPSPlayerCharacter::MatchCapsuleHeight()
  */
 void ATPSPlayerCharacter::OnADSPressed()
 {
+	PlayerCameraComponent->StopFreeLook();	// 원래 조준하던 화면에서 조준 시작
+
 	ScopeTapDeadline = bScopeWanted ? 0.f : static_cast<float>(GetWorld()->GetTimeSeconds()) + ScopeTapTime;
 	bScopeWanted	 = false;
 	bADSHeld		 = true;
@@ -632,6 +661,11 @@ bool ATPSPlayerCharacter::GetCameraLocation(FVector& OutLocation) const
 	PlayerCameraComponent->GetCameraLocation(OutLocation);
 
 	return true;
+}
+
+bool ATPSPlayerCharacter::IsFreeLooking() const
+{
+	return PlayerCameraComponent->IsFreeLooking();
 }
 
 

@@ -17,6 +17,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/Controller.h"
 #include "Net/UnrealNetwork.h"
 
 ATPSCharacterBase::ATPSCharacterBase(const FObjectInitializer& ObjectInitializer)
@@ -419,6 +420,23 @@ void ATPSCharacterBase::Landed(const FHitResult& Hit)
 	if (VoiceComponent && FallSpeed >= LandVoiceMinFallSpeed) VoiceComponent->PlayLand();
 
 	PlayMotionFX();
+}
+
+
+//======================================================================
+// 조준 (조준을 따라오는 빠르기, 조준 동기화)
+//======================================================================
+
+/**
+ * 조준 방향 = 컨트롤러의 시점 (무기의 조준 시점과 같은 기준)
+ *	- 엔진 기본값은 플레이어에게 화면 카메라의 방향을 돌려줌 -> 프리룩처럼 화면만 돌리면 실제 조준과 달라짐
+ *	- 컨트롤러가 없으면(다른 화면의 플레이어) 엔진 기본값 (몸 방향 + 복제된 상하 각도)
+ */
+FRotator ATPSCharacterBase::GetBaseAimRotation() const
+{
+	const AController* OwnerController = GetController();
+
+	return OwnerController ? OwnerController->GetControlRotation() : Super::GetBaseAimRotation();
 }
 
 

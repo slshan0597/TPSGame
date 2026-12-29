@@ -66,11 +66,14 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 ReloadAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireModeAction;	// 사격 모드 변경 (B)
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FreeLookAction;	// 프리룩 (Left Alt, 누르는 동안)
 
 private:
 	//~ [이벤트] 키 입력 (SetupPlayerInputComponent가 연결)
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
+	void OnFreeLookPressed();
+	void OnFreeLookReleased();
 
 
 	//~=====================================================================
@@ -201,8 +204,11 @@ public:
 	virtual void CalcCamera(float DeltaTime, FMinimalViewInfo& OutResult) override;
 
 	//~ [조회]
-	// 카메라 위치 (화면과 조준 계산·서버 검증이 같은 값을 씀)
+	// 카메라 위치 (조준 계산·서버 검증이 쓰는 원래 시점, 프리룩으로 돌린 화면은 들어가지 않음)
 	virtual bool GetCameraLocation(FVector& OutLocation) const override;
+
+	// 프리룩 중인지 (HUD가 크로스헤어를 숨길 때 사용, 본인 화면만)
+	bool IsFreeLooking() const;
 
 	// 카메라 컴포넌트가 값을 넣는 스프링암과 카메라
 	USpringArmComponent* GetCameraBoom()   const { return CameraBoom; }

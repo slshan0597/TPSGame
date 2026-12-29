@@ -75,8 +75,11 @@ void ATPSHUD::DrawHUD()
 	//							: 화면 좌표는 왼쪽 위가 (0,0), 아래로 갈 수록 Y가 증가
 	const ATPSWeapon* Weapon = Player->GetWeapon();
 
-	// 정조준은 총의 조준기로 겨누므로 크로스헤어를 그리지 않음
-	if (!Player->IsScoped()) DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetFireComponent()->GetRecoilDeviation() : 0.f);
+	// 크로스헤어를 그리지 않을 때: 정조준(총의 조준기로 겨눔), 프리룩(화면 가운데가 조준점이 아님)
+	if (!Player->IsScoped() && !Player->IsFreeLooking())
+	{
+		DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetFireComponent()->GetRecoilDeviation() : 0.f);
+	}
 
 	DrawPlayerStatus(Player, Font);
 
@@ -134,7 +137,7 @@ void ATPSHUD::UpdateMuzzleMarker()
 	const ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(GetOwningPawn());
 	const ATPSWeapon*		   Weapon = Player ? Player->GetWeapon() : nullptr;
 
-	if (Weapon && !Player->IsDead() && Player->IsWeaponReady())
+	if (Weapon && !Player->IsDead() && Player->IsWeaponReady() && !Player->IsFreeLooking())
 	{
 		const UTPSWeaponAimComponent* Aim = Weapon->GetAimComponent();
 
