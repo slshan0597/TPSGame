@@ -34,9 +34,21 @@ class TPSGAME_API UTPSWeaponAimComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 
+
+	//~=====================================================================
+	//~ 생성과 엔진 이벤트 (엔진이 부르는 순서)
+	//~=====================================================================
+
 public:
 	UTPSWeaponAimComponent();
 
+
+	//~=====================================================================
+	//~ 조준선과 조준점
+	//~=====================================================================
+
+public:
+	//~ [조회]
 	/**
 	 * 조준점 계산 (상체 조준, 총구 가림 표시 공용)
 	 *	- 내 캐릭터·서버의 AI·서버가 보는 원격 플레이어	: 카메라 위치 + 컨트롤러 회전 기준
@@ -49,19 +61,14 @@ public:
 	// 조준점 + 맞은 면의 법선 (아무것도 맞지 않으면 법선 = 0, 캐릭터 AO가 같은 면이 이어지는지 판단할 때 사용)
 	FVector GetAimPointAndNormal(FVector& OutNormal) const;
 
-	// 조준 시점 (위치 + 방향), GetAimPoint의 트레이스 기준과 같음 (캐릭터 AO의 부드러운 조준, 조준 시점 복제, 서버 검증도 사용)
-	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
+	// 들고 있는 캐릭터가 정조준 중인지 (조준 단계는 다른 화면에도 복제됨, 사격 컴포넌트도 사용)
+	bool IsOwnerScoped() const;
 
 	// 화면 가운데에 보이는 것까지의 거리 (cm, 조준 시점부터, 정조준에서도 실제로 잰 거리, 호출할 때마다 트레이스)
 	float GetViewDepth() const;
 
-	/**
-	 * 총구 가림 상태 (HUD 표시, 사격 제한 공용)
-	 *	- Blocked / TooClose면 탄이 맞을 위치를 OutBlockPoint, 맞을 면의 법선을 OutBlockNormal로 반환
-	 *	- 호출할 때마다 트레이스 최대 3번 (총신 + 조준점 + 사격 방향)
-	 */
-	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Aim")
-	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint, FVector& OutBlockNormal) const;
+	// 조준 시점 (위치 + 방향), GetAimPoint의 트레이스 기준과 같음 (캐릭터 AO의 부드러운 조준, 조준 시점 복제, 서버 검증도 사용)
+	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
 
 	// 조준점을 찾는 최대 거리 (서버 검증의 기대 방향 깊이 범위도 사용)
 	float GetAimRange() const { return AimRange; }
@@ -69,10 +76,8 @@ public:
 	// 총구 앞 최소 조준 깊이 (캐릭터 상체 보정이 겨누는 점, 서버 검증의 기대 방향 깊이 범위가 같은 값을 사용)
 	float GetMinAimDepth() const { return MinAimDepth; }
 
-	// 들고 있는 캐릭터가 정조준 중인지 (조준 단계는 다른 화면에도 복제됨, 사격 컴포넌트도 사용)
-	bool IsOwnerScoped() const;
-
 protected:
+	//~ [설정]
 	// 조준점을 찾는 최대 거리 (먼 목표도 실제 지점을 찾아야 총신이 정확히 향함, 총알 사거리는 탄도로 결정)
 	UPROPERTY(EditDefaultsOnly, Category = "Aim") float AimRange = 100000.f;
 
@@ -82,6 +87,31 @@ protected:
 	//	- 앉아서 발밑을 보면 총구와 바닥 사이가 약 14cm까지 줄어듦 -> 이보다 많이 크면 총이 바닥 속을 겨눠 크로스헤어와 어긋남
 	UPROPERTY(EditDefaultsOnly, Category = "Aim", meta = (ClampMin = "1")) float MinAimDepth = 15.f;
 
+	// 조준점 확인용 표시 (내 캐릭터만, 조준점을 정한 층: 초록 = 외부, 노랑 = 캡슐, 빨강 = 몸)
+	UPROPERTY(EditDefaultsOnly, Category = "Aim|Debug") bool bDrawAimPointDebug = false;
+
+private:
+	//~ [조회]
+	// 시점 위치/방향에서 조준점·법선·조준 대상을 찾는 트레이스 (몸 -> 캡슐 -> 외부)
+	FTPSAimTraceResult TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const;
+
+
+	//~=====================================================================
+	//~ 총구 가림 (조준점과 총신이 실제로 맞힐 곳 비교)
+	//~=====================================================================
+
+public:
+	//~ [조회]
+	/**
+	 * 총구 가림 상태 (HUD 표시, 사격 제한 공용)
+	 *	- Blocked / TooClose면 탄이 맞을 위치를 OutBlockPoint, 맞을 면의 법선을 OutBlockNormal로 반환
+	 *	- 호출할 때마다 트레이스 최대 3번 (총신 + 조준점 + 사격 방향)
+	 */
+	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = "Aim")
+	ETPSMuzzleBlockState GetMuzzleBlockState(FVector& OutBlockPoint, FVector& OutBlockNormal) const;
+
+protected:
+	//~ [설정]
 	// 총구 가림 판정 (총신이 실제로 맞힐 곳 기준)
 	//	- Tolerance			: 조준점보다 이만큼 이상 앞에서 막혀야 "앞에 장애물"로 봄 (조준점 표면 자체는 장애물이 아님)
 	//	- TooCloseDistance	: 앞의 장애물이 총구에서 이 거리 안이면 사격 불가
@@ -91,11 +121,4 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleTooCloseDistance    = 15.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleBlockMaxDistance    = 500.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Aim|Muzzle Block") float MuzzleBlockAngleTolerance = 0.5f;
-
-	// 조준점 확인용 표시 (내 캐릭터만, 조준점을 정한 층: 초록 = 외부, 노랑 = 캡슐, 빨강 = 몸)
-	UPROPERTY(EditDefaultsOnly, Category = "Aim|Debug") bool bDrawAimPointDebug = false;
-
-private:
-	// 시점 위치/방향에서 조준점·법선·조준 대상을 찾는 트레이스 (몸 -> 캡슐 -> 외부)
-	FTPSAimTraceResult TraceAimPoint(const FVector& ViewLocation, const FVector& ViewDirection) const;
 };

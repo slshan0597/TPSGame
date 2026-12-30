@@ -21,6 +21,11 @@ UTPSWeaponAimComponent::UTPSWeaponAimComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
+
+//======================================================================
+// 조준선과 조준점
+//======================================================================
+
 // 조준점 계산 (블루프린트용)
 FVector UTPSWeaponAimComponent::GetAimPoint() const
 {
@@ -214,6 +219,11 @@ FTPSAimTraceResult UTPSWeaponAimComponent::TraceAimPoint(const FVector& ViewLoca
 
 	return Result;
 }
+
+
+//======================================================================
+// 총구 가림 (조준점과 총신이 실제로 맞힐 곳 비교)
+//======================================================================
 
 /**
  * 총구 가림 상태 (검사 범위: 총구에서 MuzzleBlockMaxDistance)

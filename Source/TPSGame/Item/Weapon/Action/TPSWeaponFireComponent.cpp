@@ -67,6 +67,31 @@ void UTPSWeaponFireComponent::BeginPlay()
 	}
 }
 
+void UTPSWeaponFireComponent::TickComponent(float DeltaSeconds, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaSeconds, TickType, ThisTickFunction);
+
+	// 반동 (총구 튐은 모든 화면, 조준 이동은 이 컴퓨터가 조종하는 플레이어만)
+	//	- 상체가 따라오는 빠르기는 주인 캐릭터 값 (마네킹 ABP와 같은 값), 주인이 없으면 0 (따라올 상체 없음)
+	const ATPSCharacterBase* OwnerCharacter  = GetOwnerCharacter();
+	const float				 BodyFollowSpeed = OwnerCharacter ? OwnerCharacter->GetAimFollowSpeed() : 0.f;
+	APlayerController*		 PC				 = GetLocalPlayerController();
+	const FRotator			 ControlRotation = PC ? PC->GetControlRotation() : FRotator::ZeroRotator;
+	const FRotator			 CameraDelta	 = Recoil.Update(RecoilSettings, DeltaSeconds, BodyFollowSpeed, PC ? &ControlRotation : nullptr);
+
+	if (PC && !CameraDelta.IsNearlyZero()) PC->SetControlRotation(ControlRotation + CameraDelta);
+
+	UpdateTrigger();
+
+	// 할 일이 없으면 Tick을 끔 (방아쇠를 당기거나(StartFire) 다른 화면의 총구 튐(MulticastFireEffects)이 오면 다시 켬)
+	if (!bTriggerHeld && OwedShots <= 0 && Recoil.IsAtRest()) SetComponentTickEnabled(false);
+}
+
+
+//======================================================================
+// 서버 기록과 예측 (발 번호, 서버 검증)
+//======================================================================
+
 // 주인 변경 (서버, 무기의 SetOwner가 호출): 새 주인의 발 번호는 0부터, 시계도 새 주인 것이므로 서버 기록을 처음으로
 void UTPSWeaponFireComponent::ResetServerShotRecords()
 {
@@ -90,6 +115,11 @@ int32 UTPSWeaponFireComponent::GetPendingShots() const
 
 	return FMath::Max(LocalShotIndex - 1 - LastProcessedShotIndex, 0);
 }
+
+
+//======================================================================
+// 사격 모드 (조정간)
+//======================================================================
 
 /**
  * 장착 (서버): 사격 모드가 안전이면 기본 모드로
@@ -184,6 +214,11 @@ bool UTPSWeaponFireComponent::HasFireMode(ETPSFireMode Mode) const
 {
 	return FireModes.ContainsByPredicate([Mode](const FTPSFireModeSetting& Setting) { return Setting.Mode == Mode; });
 }
+
+
+//======================================================================
+// 방아쇠 (쏘는 쪽: 언제 몇 발을 쏠지)
+//======================================================================
 
 /**
  * 방아쇠 (쏘는 쪽: 로컬 플레이어 / 서버 AI)
@@ -294,6 +329,14 @@ int32 UTPSWeaponFireComponent::GetMaxShotsPerPress() const
 	}
 }
 
+AController* UTPSWeaponFireComponent::GetOwnerController() const
+{
+	const ATPSWeapon* Weapon	= GetWeapon();
+	const APawn*	  OwnerPawn = Weapon ? Weapon->GetOwnerPawn() : nullptr;
+
+	return OwnerPawn ? OwnerPawn->GetController() : nullptr;
+}
+
 /**
  * 방아쇠 처리 (Tick, 이번 프레임 애니메이션이 끝난 뒤)
  *	- 쏠 이유: 방아쇠를 누르고 있거나 보장한 발이 남음
@@ -346,25 +389,10 @@ void UTPSWeaponFireComponent::UpdateTrigger()
 	++StanceShots;
 }
 
-void UTPSWeaponFireComponent::TickComponent(float DeltaSeconds, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
-{
-	Super::TickComponent(DeltaSeconds, TickType, ThisTickFunction);
 
-	// 반동 (총구 튐은 모든 화면, 조준 이동은 이 컴퓨터가 조종하는 플레이어만)
-	//	- 상체가 따라오는 빠르기는 주인 캐릭터 값 (마네킹 ABP와 같은 값), 주인이 없으면 0 (따라올 상체 없음)
-	const ATPSCharacterBase* OwnerCharacter  = GetOwnerCharacter();
-	const float				 BodyFollowSpeed = OwnerCharacter ? OwnerCharacter->GetAimFollowSpeed() : 0.f;
-	APlayerController*		 PC				 = GetLocalPlayerController();
-	const FRotator			 ControlRotation = PC ? PC->GetControlRotation() : FRotator::ZeroRotator;
-	const FRotator			 CameraDelta	 = Recoil.Update(RecoilSettings, DeltaSeconds, BodyFollowSpeed, PC ? &ControlRotation : nullptr);
-
-	if (PC && !CameraDelta.IsNearlyZero()) PC->SetControlRotation(ControlRotation + CameraDelta);
-
-	UpdateTrigger();
-
-	// 할 일이 없으면 Tick을 끔 (방아쇠를 당기거나(StartFire) 다른 화면의 총구 튐(MulticastFireEffects)이 오면 다시 켬)
-	if (!bTriggerHeld && OwedShots <= 0 && Recoil.IsAtRest()) SetComponentTickEnabled(false);
-}
+//======================================================================
+// 발사 (방향 측정 -> 서버 -> 판정용 총알 -> 다른 화면)
+//======================================================================
 
 /**
  * 사격 방향 측정과 전송 (애니메이션이 끝난 뒤)
@@ -482,20 +510,49 @@ void UTPSWeaponFireComponent::MulticastFireEffects_Implementation(FVector_NetQua
 	if (UTPSWeaponFXComponent* FXComponent = Weapon->GetFXComponent()) FXComponent->PlayFireEffects(Weapon->GetMesh(), Weapon->GetMuzzleSocketName(), ShotOrigin, Weapon->GetShellMesh(), bChambered);
 }
 
-float UTPSWeaponFireComponent::GetMuzzleVelocity() const
+/**
+ * 총알 발사 (탄도 서브시스템에 넘김)
+ *	- 사격 컴포넌트가 정하는 것	: 출발점, 초기 속도(방향 x 실제 총구 속도), 쏜 사람, 발 번호, 판정용 여부, 이 화면이 쏜 사람의 화면인지
+ *	- 탄약 조각이 정하는 것		: 피해량, 공기저항, 예광탄·지나가는 소리·피탄 (탄도 서브시스템이 이 화면에 맞게 고름)
+ *	- bAuthoritative			: 서버 판정용(데미지) / 화면용(데미지 없음)
+ */
+void UTPSWeaponFireComponent::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex)
 {
-	const ATPSWeapon*		Weapon = GetWeapon();
-	const UTPSAmmoFragment* Ammo   = Weapon ? Weapon->GetAmmoFragment() : nullptr;
+	UTPSBulletBallisticsSubsystem* Ballistics = GetWorld()->GetSubsystem<UTPSBulletBallisticsSubsystem>();
+	ATPSWeapon*					   Weapon	  = GetWeapon();
+	const UTPSAmmoFragment*		   Ammo		  = Weapon ? Weapon->GetAmmoFragment() : nullptr;
 
-	return Ammo ? Ammo->MuzzleVelocity * MuzzleVelocityScale : 0.f;
+	if (!Ballistics || !Ammo) return;
+
+	APawn*			 OwnerPawn = Weapon->GetOwnerPawn();
+	FTPSBulletLaunch Launch;
+
+	Launch.Origin				= Origin;
+	Launch.Velocity				= Direction * GetMuzzleVelocity();
+	Launch.Shooter				= OwnerPawn;
+	Launch.DamageCauser			= Weapon;
+	Launch.InstigatorController = OwnerPawn ? OwnerPawn->GetController() : nullptr;
+	Launch.ShotIndex			= ShotIndex;
+	Launch.MaxLifetime			= BulletLifetime;
+	Launch.bShooterIsPlayer		= OwnerPawn && OwnerPawn->IsPlayerControlled();
+	Launch.bAuthoritative		= bAuthoritative;
+	Launch.bShooterView			= GetLocalPlayerController() != nullptr;
+	Launch.bDrawDebug			= bDrawDebugTrace;
+
+	Ballistics->FireBullet(*Ammo, Launch);
 }
 
-AController* UTPSWeaponFireComponent::GetOwnerController() const
-{
-	const ATPSWeapon* Weapon    = GetWeapon();
-	const APawn*	  OwnerPawn = Weapon ? Weapon->GetOwnerPawn() : nullptr;
 
-	return OwnerPawn ? OwnerPawn->GetController() : nullptr;
+//======================================================================
+// 탄도 (총구 속도, 영점, 정밀도)
+//======================================================================
+
+float UTPSWeaponFireComponent::GetMuzzleVelocity() const
+{
+	const ATPSWeapon* Weapon = GetWeapon();
+	const UTPSAmmoFragment* Ammo = Weapon ? Weapon->GetAmmoFragment() : nullptr;
+
+	return Ammo ? Ammo->MuzzleVelocity * MuzzleVelocityScale : 0.f;
 }
 
 /**
@@ -620,6 +677,11 @@ FVector UTPSWeaponFireComponent::ApplyDispersion(const FVector& Direction, int32
 	return Stream.VRandCone(Direction, HalfAngle);
 }
 
+
+//======================================================================
+// 반동
+//======================================================================
+
 // 반동으로 총구가 크로스헤어에서 벗어난 정도 (도)
 float UTPSWeaponFireComponent::GetRecoilDeviation() const
 {
@@ -669,36 +731,4 @@ APlayerController* UTPSWeaponFireComponent::GetLocalPlayerController() const
 	const APawn*	  OwnerPawn = Weapon ? Weapon->GetOwnerPawn() : nullptr;
 
 	return (OwnerPawn && OwnerPawn->IsLocallyControlled()) ? Cast<APlayerController>(OwnerPawn->GetController()) : nullptr;
-}
-
-/**
- * 총알 발사 (탄도 서브시스템에 넘김)
- *	- 사격 컴포넌트가 정하는 것	: 출발점, 초기 속도(방향 x 실제 총구 속도), 쏜 사람, 발 번호, 판정용 여부, 이 화면이 쏜 사람의 화면인지
- *	- 탄약 조각이 정하는 것		: 피해량, 공기저항, 예광탄·지나가는 소리·피탄 (탄도 서브시스템이 이 화면에 맞게 고름)
- *	- bAuthoritative			: 서버 판정용(데미지) / 화면용(데미지 없음)
- */
-void UTPSWeaponFireComponent::SpawnBullet(const FVector& Origin, const FVector& Direction, bool bAuthoritative, int32 ShotIndex)
-{
-	UTPSBulletBallisticsSubsystem* Ballistics = GetWorld()->GetSubsystem<UTPSBulletBallisticsSubsystem>();
-	ATPSWeapon*					   Weapon	  = GetWeapon();
-	const UTPSAmmoFragment*		   Ammo		  = Weapon ? Weapon->GetAmmoFragment() : nullptr;
-
-	if (!Ballistics || !Ammo) return;
-
-	APawn*			 OwnerPawn = Weapon->GetOwnerPawn();
-	FTPSBulletLaunch Launch;
-
-	Launch.Origin				= Origin;
-	Launch.Velocity				= Direction * GetMuzzleVelocity();
-	Launch.Shooter				= OwnerPawn;
-	Launch.DamageCauser			= Weapon;
-	Launch.InstigatorController = OwnerPawn ? OwnerPawn->GetController() : nullptr;
-	Launch.ShotIndex			= ShotIndex;
-	Launch.MaxLifetime			= BulletLifetime;
-	Launch.bShooterIsPlayer		= OwnerPawn && OwnerPawn->IsPlayerControlled();
-	Launch.bAuthoritative		= bAuthoritative;
-	Launch.bShooterView			= GetLocalPlayerController() != nullptr;
-	Launch.bDrawDebug			= bDrawDebugTrace;
-
-	Ballistics->FireBullet(*Ammo, Launch);
 }

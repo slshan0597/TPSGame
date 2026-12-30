@@ -2,19 +2,19 @@
 
 
 #include "Item/Weapon/TPSWeapon.h"
-#include "Inventory/TPSInventoryComponent.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "GameFramework/Pawn.h"
-#include "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
+#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
+#include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponChamberComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
+#include "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Item/Ammo/TPSAmmoFragment.h"
 #include "Item/TPSItemData.h"
-#include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
-#include "Item/Weapon/Action/TPSWeaponReloadComponent.h"
-#include "Item/Weapon/Action/TPSWeaponFireComponent.h"
-#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
-#include "Item/Weapon/Feed/TPSWeaponChamberComponent.h"
+#include "Inventory/TPSInventoryComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMeshSocket.h"
+#include "GameFramework/Pawn.h"
 
 ATPSWeapon::ATPSWeapon()
 {
@@ -80,6 +80,11 @@ void ATPSWeapon::SetOwner(AActor* NewOwner)
 	if (FireComponent) FireComponent->ResetServerShotRecords();
 }
 
+
+//======================================================================
+// 탄약 (예비 탄약과 장전하는 탄)
+//======================================================================
+
 bool ATPSWeapon::HasReserveAmmo() const
 {
 	const UTPSInventoryComponent* Inventory = GetOwnerInventory();
@@ -121,6 +126,11 @@ UStaticMesh* ATPSWeapon::GetRoundMesh() const
 
 	return Ammo ? Ammo->RoundMesh.Get() : nullptr;
 }
+
+
+//======================================================================
+// 총구·손·조준기 자리 (무기 메시의 소켓)
+//======================================================================
 
 FVector ATPSWeapon::GetMuzzleLocation() const
 {
@@ -204,6 +214,11 @@ void ATPSWeapon::GetShotOriginAndDirection(FVector& OutOrigin, FVector& OutDirec
 
 	if (!PitchAxis.IsNearlyZero()) OutDirection = OutDirection.RotateAngleAxis(FireComponent->GetSightElevation(), PitchAxis);
 }
+
+
+//======================================================================
+// 공용 도우미
+//======================================================================
 
 APawn* ATPSWeapon::GetOwnerPawn() const
 {
