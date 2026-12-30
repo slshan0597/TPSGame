@@ -25,6 +25,12 @@ public:
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+protected:
+	// 처음 상태 (서버): 탄창 가득 + 약실 장전 = 탄창 크기 + 1
+	virtual void BeginPlay() override;
+
+public:
+	//~ [조회]
 	/**
 	 * 총 상태 (쏜 사람 클라이언트는 예측 값)
 	 *	- HasMagazine		: 탄창이 꽂혀 있는지
@@ -42,6 +48,7 @@ public:
 
 	bool CanFireRound() const;
 
+	//~ [동작]
 	/**
 	 * 총 상태 변경 (서버 전용)
 	 *	- ConsumeChamberedRound	: 한 발 발사 (약실을 비우고 탄창에서 다음 탄을 올림)
@@ -57,16 +64,16 @@ public:
 	void SetState(bool bNewHasMagazine, int32 NewMagazineAmmo, bool bNewChambered);
 
 protected:
-	// 처음 상태 (서버): 탄창 가득 + 약실 장전 = 탄창 크기 + 1
-	virtual void BeginPlay() override;
-
+	//~ [설정]
 	// 탄창 크기
 	UPROPERTY(EditDefaultsOnly, Category = "Ammo", meta = (ClampMin = "1")) int32 MagazineSize = 30;
 
 private:
+	//~ [조회]
 	// 서버가 아직 처리하지 않은 내 발 수 (사격 컴포넌트의 값, 서버는 0)
 	int32 GetPendingShots() const;
 
+	//~ [상태]
 	UPROPERTY(Replicated) bool	bHasMagazine = true;
 	UPROPERTY(Replicated) int32 MagazineAmmo = 0;
 	UPROPERTY(Replicated) bool	bChambered   = false;

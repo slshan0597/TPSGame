@@ -33,17 +33,20 @@ protected:
 	// 전용 서버는 화면이 없으므로 Tick 끔
 	virtual void BeginPlay() override;
 
+	//~ [설정]
 	// 약실 소켓 이름 (무기 메시, Bolt 뼈, 노리쇠가 닫혔을 때 약실에 든 완성탄 자리, 소켓이 없으면 그리지 않음)
 	UPROPERTY(EditDefaultsOnly, Category = "Chamber")
 	FName ChamberSocketName = TEXT("Chamber");
 
 private:
+	//~ [동작]
 	// 처음 노리쇠에 무언가 실릴 때 탄피·새 탄 메시 컴포넌트를 만들어 약실 소켓에 붙임 (한 번, 처음엔 숨김, 소켓이 없으면 만들지 않음)
 	void CreateMeshes();
 
+	//~ [상태]
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ChamberCase;	// 탄피
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> ChamberRound;	// 새 탄
 
-	ETPSBoltLoad CurrentLoad	= ETPSBoltLoad::None;	// 지금 보이는 것
+	ETPSBoltLoad CurrentLoad    = ETPSBoltLoad::None;	// 지금 보이는 것
 	bool		 bMeshesCreated = false;				// 메시 컴포넌트를 만들었는지 (탄약 메시·소켓이 없어도 다시 시도하지 않음)
 };

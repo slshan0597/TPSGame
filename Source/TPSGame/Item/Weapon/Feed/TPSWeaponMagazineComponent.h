@@ -30,21 +30,32 @@ class TPSGAME_API UTPSWeaponMagazineComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 
+
+	//~=====================================================================
+	//~ 생성과 엔진 이벤트 (엔진이 부르는 순서)
+	//~=====================================================================
+
 public:
 	UTPSWeaponMagazineComponent();
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
-	// 재장전 이벤트 (재장전 컴포넌트가 이벤트를 처리할 때 호출, 모든 화면, 재생마다 한 번): MagDrop = 탄창 버림
-	void HandleReloadEvent(ETPSReloadEvent Event);
-
-	// 총에 끼워진 탄창 메시 자리 (월드, 총 탄창 메시의 자리 = 탄창 뼈 위치 + 무기 메시 방향, 총 탄창 메시가 없으면 false, 리타겟 ABP의 손 탄창 소켓 측정이 사용)
-	bool GetGunMagazineTransform(FTransform& OutTransform) const;
-
 protected:
 	// 화면이 있는 곳: 총 탄창 메시를 만듦 / 전용 서버: 화면이 없으므로 Tick 끔·만들지 않음
 	virtual void BeginPlay() override;
 
+
+	//~=====================================================================
+	//~ 총의 탄창 (무기 메시의 탄창 뼈에 붙은 탄창)
+	//~=====================================================================
+
+public:
+	//~ [조회]
+	// 총에 끼워진 탄창 메시 자리 (월드, 총 탄창 메시의 자리 = 탄창 뼈 위치 + 무기 메시 방향, 총 탄창 메시가 없으면 false, 리타겟 ABP의 손 탄창 소켓 측정이 사용)
+	bool GetGunMagazineTransform(FTransform& OutTransform) const;
+
+protected:
+	//~ [설정]
 	// 탄창 메시 (탄창 단독 메시, 총 탄창·손 탄창·버린 탄창 모두 이 메시)
 	//	- 메시 규칙: 기준점 = 총의 탄창 뼈 위치, 축 = 무기 메시 축 (총구 +Y, 위 +Z) -> 탄창 뼈 위치에 무기 방향으로 두면 무기 메시의 원래 탄창과 겹침
 	//	- 없으면 총의 탄창은 무기 메시 그대로 항상 보이고, 손 탄창은 보이지 않음
@@ -55,6 +66,42 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Magazine")
 	FName MagazineBoneName = TEXT("Magazine");
 
+private:
+	//~ [동작]
+	// 총의 탄창 메시를 만들어 무기 메시의 탄창 뼈에 붙임 (시작할 때 한 번, 화면이 있는 곳만)
+	void CreateGunMagazine();
+
+	// 총의 탄창 표시 (바뀔 때만 적용)
+	void SetGunMagazineVisible(bool bVisible);
+
+	//~ [상태]
+	// 총의 탄창 (시작할 때 생성, 무기 메시의 탄창 뼈에 붙음)
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GunMagazine;
+
+
+	//~=====================================================================
+	//~ 손의 탄창 (재장전 중 캐릭터 손에 붙은 탄창)
+	//~=====================================================================
+
+private:
+	//~ [동작]
+	// 손의 탄창 표시 (바뀔 때만 적용)
+	void SetHandMagazineVisible(bool bVisible);
+
+	//~ [상태]
+	// 손 탄창과 그 맨 위 탄 (처음 보일 때 생성)
+	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent>		  HandMagazine;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> HandRounds;
+
+	int32 HandMagazineAmmo = 0;	// 손 탄창의 탄 수 (손에 보이는 동안 갱신, 손에서 사라져도 유지 -> 버린 탄창의 맨 위 탄)
+
+
+	//~=====================================================================
+	//~ 맨 위 탄 (탄창 입구 근처에 드러나는 탄)
+	//~=====================================================================
+
+protected:
+	//~ [설정]
 	// 맨 위 탄 (탄창 입구 근처에 드러나는 탄)
 	//	- RoundLeftSocketName / RoundRightSocketName	: 탄창 메시의 맨 위 탄 자리 (좌우 입구, 소켓이 없으면 그쪽 탄을 보이지 않음)
 	//	- RoundDrop										: 아래 탄이 바로 위 탄보다 낮은 거리 (cm, 소켓 -Z 방향, 두 줄 엇갈림 간격 -> 같은 쪽 탄끼리는 2배)
@@ -65,44 +112,44 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Round", meta = (ClampMin = "0"))				  float RoundDrop		 = 0.8f;
 	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Round", meta = (ClampMin = "1", ClampMax = "5")) int32 MaxVisibleRounds = 3;
 
-	// 버린 탄창
-	//	- DroppedLifeSpan		: 사라지는 시간 (초, 고정)
-	//	- DroppedMass			: 질량 (kg, 빈 AK-12 폴리머 탄창 약 0.18kg)
-	//	- DroppedVelocityScale	: 처음 속도 배율 (놓인 순간 손 탄창의 이동·회전 속도에 곱함, 1 = 손 속도 그대로)
-	//							  손 속도에 왼손 IK 보정이 꺼지는 빠른 움직임이 섞여 세게 나가므로 줄여 둠 (9-8 커브 조정 뒤 다시 확인)
-	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Drop", meta = (ClampMin = "0.1"))  float DroppedLifeSpan	   = 3.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Drop", meta = (ClampMin = "0.01")) float DroppedMass		   = 0.18f;
-	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Drop", meta = (ClampMin = "0"))	float DroppedVelocityScale = 0.5f;
-
 private:
-	// 총의 탄창 메시를 만들어 무기 메시의 탄창 뼈에 붙임 (시작할 때 한 번, 화면이 있는 곳만)
-	void CreateGunMagazine();
-
-	// 총의 탄창 / 손의 탄창 표시 (바뀔 때만 적용)
-	void SetGunMagazineVisible(bool bVisible);
-	void SetHandMagazineVisible(bool bVisible);
-
+	//~ [동작]
 	// 맨 위 탄
 	//	- CreateRounds	: 탄 메시 컴포넌트를 MaxVisibleRounds개 만들어 탄창에 붙임 (Owner 소유, 충돌 없음, 처음엔 숨김, 탄 메시가 없으면 만들지 않음)
 	//	- ShowRounds	: 탄창의 탄 수에 맞게 위에서부터 보이고 소켓 기준 자리로 옮김 (탄창이 안 보이면 모두 숨김)
 	void CreateRounds(AActor* Owner, UStaticMeshComponent* Magazine, TArray<TObjectPtr<UStaticMeshComponent>>& OutRounds) const;
 	void ShowRounds(UStaticMeshComponent* Magazine, const TArray<TObjectPtr<UStaticMeshComponent>>& Rounds, int32 Ammo)	  const;
 
+
+	//~=====================================================================
+	//~ 버린 탄창 (손 탄창 자리에서 떨어지는 물리 탄창)
+	//~=====================================================================
+
+public:
+	//~ [이벤트]
+	// 재장전 이벤트 (재장전 컴포넌트가 이벤트를 처리할 때 호출, 모든 화면, 재생마다 한 번): MagDrop = 탄창 버림
+	void HandleReloadEvent(ETPSReloadEvent Event);
+
+protected:
+	//~ [설정]
+	// 버린 탄창
+	//	- DroppedLifeSpan		: 사라지는 시간 (초, 고정)
+	//	- DroppedMass			: 질량 (kg, 빈 AK-12 폴리머 탄창 약 0.18kg)
+	//	- DroppedVelocityScale	: 처음 속도 배율 (놓인 순간 손 탄창의 이동·회전 속도에 곱함, 1 = 손 속도 그대로)
+	//							  손 속도에 왼손 IK 보정이 꺼지는 빠른 움직임이 섞여 세게 나가므로 줄여 둠
+	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Drop", meta = (ClampMin = "0.1"))  float DroppedLifeSpan	   = 3.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Drop", meta = (ClampMin = "0.01")) float DroppedMass		   = 0.18f;
+	UPROPERTY(EditDefaultsOnly, Category = "Magazine|Drop", meta = (ClampMin = "0"))	float DroppedVelocityScale = 0.5f;
+
+private:
+	//~ [동작]
 	// 손 탄창 속도 (손에 보이는 동안 매 프레임 위치·회전 변화로 계산, 버릴 때 처음 속도)
 	void TrackHandMagazine(bool bInHand, float DeltaTime);
 
 	// 손 탄창 자리에서 물리 탄창을 떨어뜨림 (손 탄창이 한 번도 없었으면 생략, 손 탄창에 탄이 있었으면 버린 탄창에도 맨 위 탄)
 	void DropMagazine();
 
-	// 총의 탄창 (시작할 때 생성, 무기 메시의 탄창 뼈에 붙음)
-	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> GunMagazine;
-
-	// 손 탄창과 그 맨 위 탄 (처음 보일 때 생성)
-	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent>		  HandMagazine;
-	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> HandRounds;
-
-	int32 HandMagazineAmmo = 0;	// 손 탄창의 탄 수 (손에 보이는 동안 갱신, 손에서 사라져도 유지 -> 버린 탄창의 맨 위 탄)
-
+	//~ [상태]
 	// 손 탄창 속도 계산 (월드 기준)
 	FTransform LastHandTransform;
 	FVector	   HandLinearVelocity	 = FVector::ZeroVector;	// cm/s

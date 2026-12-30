@@ -73,12 +73,24 @@ class TPSGAME_API UTPSWeaponReloadComponent : public UTPSWeaponComponent
 {
 	GENERATED_BODY()
 
+
+	//~=====================================================================
+	//~ 생성과 엔진 이벤트 (엔진이 부르는 순서)
+	//~=====================================================================
+
 public:
 	UTPSWeaponReloadComponent();
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps)							const override;
 
+
+	//~=====================================================================
+	//~ 요청과 판단 (지금 재장전할 것이 있는지)
+	//~=====================================================================
+
+public:
+	//~ [동작]
 	/**
 	 * 재장전 요청 (조작 주체: 로컬 플레이어 / 서버 AI, 캐릭터의 Reload가 호출)
 	 *	- 할 것이 없으면 무시, 있으면 보장한 발·사격 자세 유지를 취소하고 서버로 요청 (서버에서 호출하면 바로 실행)
@@ -86,6 +98,28 @@ public:
 	 */
 	void RequestReload();
 
+	//~ [조회]
+	/**
+	 * 판단
+	 *	- CanReload				: 지금 재장전할 것이 있는지 (재장전 중 아님 + 아래 중 하나, 쏜 사람 화면은 예측 값 기준)
+	 *		- 끊긴 재장전 있음			: 가능 (재개, 총 상태와 무관)
+	 *		- 탄창 없음					: 가능 (예비 탄약이 없으면 빈 탄창이라도 결합)
+	 *		- 탄창에 탄 있음 + 약실 빔	: 가능 (빈 탄창 재장전 처음부터)
+	 *		- 그 외						: 탄창이 가득 차지 않았고 예비 탄약이 있을 때
+	 *	- WantsAutoReload		: 자동으로 재장전할지 (CanReload + 끊긴 재장전 없음 + 쏠 탄 없음, 플레이어 캐릭터가 사용, 끊긴 재장전은 서버가 착지할 때 재개)
+	 *	- HasInterruptedReload	: 끊긴 재장전이 남아 있는지 (서버·본인 화면, 캐릭터가 재개될 때까지 조준·사격을 막음)
+	 */
+	bool CanReload()			const;
+	bool WantsAutoReload()		const;
+	bool HasInterruptedReload() const { return SavedPosition >= 0.f; }
+
+
+	//~=====================================================================
+	//~ 시작·취소·완료 (서버)
+	//~=====================================================================
+
+public:
+	//~ [동작]
 	/**
 	 * 서버 처리
 	 *	- StartReload	: 재장전 시작·재개 (캐릭터의 ServerReloadWeapon이 호출, 끊긴 재장전은 캐릭터의 ResumeAction이 호출)
@@ -94,40 +128,12 @@ public:
 	void StartReload();
 	void CancelReload();
 
-	/**
-	 * 상태
-	 *	- IsReloading		: 재장전 중인지 (모두에게 복제 -> 캐릭터의 상체 동작 상태)
-	 *	- CanReload			: 지금 재장전할 것이 있는지 (재장전 중 아님 + 아래 중 하나, 쏜 사람 화면은 예측 값 기준)
-	 *		- 끊긴 재장전 있음			: 가능 (재개, 총 상태와 무관)
-	 *		- 탄창 없음					: 가능 (예비 탄약이 없으면 빈 탄창이라도 결합)
-	 *		- 탄창에 탄 있음 + 약실 빔	: 가능 (빈 탄창 재장전 처음부터)
-	 *		- 그 외						: 탄창이 가득 차지 않았고 예비 탄약이 있을 때
-	 *	- HasInterruptedReload	: 끊긴 재장전이 남아 있는지 (서버·본인 화면, 캐릭터가 재개될 때까지 조준·사격을 막음)
-	 *	- WantsAutoReload		: 자동으로 재장전할지 (CanReload + 끊긴 재장전 없음 + 쏠 탄 없음, 플레이어 캐릭터가 사용, 끊긴 재장전은 서버가 착지할 때 재개)
-	 *	- GetBoltHold			: 노리쇠가 뒤에 있어야 하는지 (재장전 중 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만, 둘 중 하나라도 없으면 false)
-	 *							true면 OutSpan = BoltPull ~ BoltRelease 길이, OutTimeToRelease = BoltRelease까지 남은 시간 (실제 시간 초, 재장전 속도 반영)
-	 *							무기 애님 인스턴스가 매 프레임 읽어 노리쇠를 후퇴·대기·전진 (모든 화면)
-	 *	- GetMagazineDisplay: 탄창을 총에 보일지 + 손 탄창의 탄 수 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음, OutHandAmmo = INDEX_NONE이면 손에 없음)
-	 *						  재장전 아님: 총 = 탄창 장착 상태, 손 = 없음
-	 *						  재장전 중 : 진행 위치까지 지난 키워드를 순서대로 적용 (하나도 안 지났으면 총 상태 그대로)
-	 *									  MagOut 총 숨김·손 = 빼낸 탄창 탄 수 / MagDrop·MagStow 손 없음 / MagGrab 손 = 새 탄창 탄 수 / MagIn 총 보임·손 없음
-	 */
+	//~ [조회]
+	// 재장전 중인지 (모두에게 복제 -> 캐릭터의 상체 동작 상태)
 	UFUNCTION(BlueprintPure, Category = "Reload") bool IsReloading() const { return bReloading; }
 
-	bool HasInterruptedReload()									 const { return SavedPosition >= 0.f; }
-	bool CanReload()										     const;
-	bool WantsAutoReload()									     const;
-	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease)    const;
-	void GetMagazineDisplay(bool& bOutInGun, int32& OutHandAmmo) const;
-
-	// 재장전 노리쇠가 새 탄을 밀어 넣는 중인지 (모든 화면, 무기 애님 인스턴스가 노리쇠에 실린 것을 정할 때 읽음)
-	//	- 재장전 중 + 진행 위치가 BoltRelease 이상 + 새 탄창에 탄 있음 (BoltRelease가 없으면 false, 취소되면 재장전 아님 = false)
-	bool IsBoltFeeding() const;
-
-	// 재장전 고정 중인지 (개발용 콘솔 TPS.Reload.Hold, 무기 애님 인스턴스가 노리쇠도 그 자리에 멈춤)
-	bool IsHeld() const { return bHeld; }
-
 protected:
+	//~ [설정]
 	/**
 	 * 재장전 시간 (초, 0 = 몽타주 길이 그대로)
 	 *	- 처음 ~ 몽타주 끝을 이 시간에 맞게 늘이거나 줄임 (노티파이 시각·몽타주 재생 속도 모두 같은 비율)
@@ -135,28 +141,37 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Reload", meta = (ClampMin = "0")) float TacticalReloadTime = 0.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Reload", meta = (ClampMin = "0")) float EmptyReloadTime    = 0.f;
 
-	// 재장전 시작·이벤트·완료·취소를 Output Log에 출력 (서버, 측정·디버깅용)
-	UPROPERTY(EditDefaultsOnly, Category = "Reload|Debug") bool bLogReload = false;
-
 private:
+	//~ [동작]
+	// 재장전 완료 (서버, 진행이 몽타주 끝에 닿음)
+	void FinishReload();
+
+	//~ [조회]
 	UTPSWeaponAmmoComponent* GetAmmoComponent() const;
 
 	// 재장전 몽타주 (무기의 애님 세트, 없으면 nullptr)
 	UAnimMontage* GetReloadMontage(bool bTactical) const;
 
-	// 서버 시각 (게임 스테이트의 서버 시계, 없으면 월드 시각) / 진행 위치 (몽타주 시간 초, 시작 정보로 계산, 재장전 고정 중이면 고정 위치)
-	float GetServerTime()	const;
-	float GetPlayPosition() const;
+	//~ [상태]
+	UPROPERTY(ReplicatedUsing = OnRep_Reloading)  bool			 bReloading = false;
+	UPROPERTY(ReplicatedUsing = OnRep_ReloadPlay) FTPSReloadPlay ReloadPlay;
 
-	/**
-	 * 재장전 고정 (개발용, 콘솔 TPS.Reload.Hold <키워드>: 그 키워드 순간에 재장전을 멈춘 채 게임은 계속 진행 -> 왼손 소켓 조정)
-	 *	- GetElapsedPosition	: 고정을 적용하기 전 진행 위치 (시작 위치 + (서버 시작 뒤 지난 시간 - 고정으로 멈춘 시간) x 속도)
-	 *	- FindHoldPosition		: 콘솔 키워드의 고정 위치 (시각표 시각, 꺼짐·키워드 없음·이미 지난 키워드면 음수, 콘솔 값을 읽으므로 UpdateHold에서만)
-	 *	- UpdateHold			: 매 Tick 고정 위치를 한 번 정해 두고(HoldPosition), 닿으면 넘은 만큼을 멈춘 시간에 쌓아 붙잡고 몽타주를 멈춤, 풀리면 그 자리부터 원래 속도로
-	 */
-	float GetElapsedPosition() const;
-	float FindHoldPosition()   const;
-	void  UpdateHold();
+	// 끊긴 재장전의 멈춘 위치 (몽타주 시간 초, 서버가 취소할 때 저장, 본인에게 복제 -> 재장전 가능·끊긴 재장전 판단(조준·사격 막음), 음수 = 없음)
+	UPROPERTY(Replicated) float SavedPosition = -1.f;
+
+
+	//~=====================================================================
+	//~ 진행 (모든 화면: 진행 위치까지 지난 이벤트를 처리)
+	//~=====================================================================
+
+private:
+	//~ [이벤트]
+	UFUNCTION() void OnRep_Reloading();
+	UFUNCTION() void OnRep_ReloadPlay();
+
+	//~ [동작]
+	// 진행 시작·정지 (모든 화면: 새 시작 정보면 시각표를 읽고 몽타주 재생, 재장전이 끝나면 정지)
+	void UpdatePlayback();
 
 	/**
 	 * 이벤트 처리 (시각표 순서대로, ProcessedEvent 다음부터)
@@ -174,24 +189,12 @@ private:
 	// 키워드의 연출 (모든 화면, 전용 서버 제외: 무기 소리·보이스·탄창 연출)
 	void PlayEventFX(ETPSReloadEvent Event) const;
 
-	// 재장전 완료 (서버, 진행이 몽타주 끝에 닿음)
-	void FinishReload();
+	//~ [조회]
+	// 서버 시각 (게임 스테이트의 서버 시계, 없으면 월드 시각) / 진행 위치 (몽타주 시간 초, 시작 정보로 계산, 재장전 고정 중이면 고정 위치)
+	float GetServerTime()	const;
+	float GetPlayPosition() const;
 
-	// 로그 (재장전 종류·진행 위치·저장 위치·총 상태)
-	void LogReload(const TCHAR* What) const;
-
-	// 진행 시작·정지 (모든 화면: 새 시작 정보면 시각표를 읽고 몽타주 재생, 재장전이 끝나면 정지)
-	void UpdatePlayback();
-
-	UFUNCTION() void OnRep_Reloading();
-	UFUNCTION() void OnRep_ReloadPlay();
-
-	UPROPERTY(ReplicatedUsing = OnRep_Reloading)  bool			 bReloading = false;
-	UPROPERTY(ReplicatedUsing = OnRep_ReloadPlay) FTPSReloadPlay ReloadPlay;
-
-	// 끊긴 재장전의 멈춘 위치 (몽타주 시간 초, 서버가 취소할 때 저장, 본인에게 복제 -> 재장전 가능·끊긴 재장전 판단(조준·사격 막음), 음수 = 없음)
-	UPROPERTY(Replicated) float SavedPosition = -1.f;
-
+	//~ [상태]
 	// 이 화면의 진행 (복제 안 함)
 	//	- Timeline			: 지금 몽타주의 시각표
 	//	- ProcessedEvent	: 이 재장전에서 처리한 마지막 이벤트 번호 (같은 재장전의 재개면 이어서 씀)
@@ -204,6 +207,59 @@ private:
 	uint8			   PlayedReloadId  = 0;
 	float			   EndTime		   = 0.f;
 
+
+	//~=====================================================================
+	//~ 노리쇠·탄창 표시 (다른 컴포넌트가 매 프레임 읽음)
+	//~=====================================================================
+
+public:
+	//~ [조회]
+	// 노리쇠가 뒤에 있어야 하는지 (모든 화면, 무기 애님 인스턴스가 매 프레임 읽어 노리쇠를 후퇴·대기·전진)
+	//	- 재장전 중 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만 (둘 중 하나라도 없으면 false)
+	//	- true면 OutSpan = BoltPull ~ BoltRelease 길이, OutTimeToRelease = BoltRelease까지 남은 시간 (실제 시간 초, 재장전 속도 반영)
+	bool GetBoltHold(float& OutSpan, float& OutTimeToRelease) const;
+
+	// 재장전 노리쇠가 새 탄을 밀어 넣는 중인지 (모든 화면, 무기 애님 인스턴스가 노리쇠에 실린 것을 정할 때 읽음)
+	//	- 재장전 중 + 진행 위치가 BoltRelease 이상 + 새 탄창에 탄 있음 (BoltRelease가 없으면 false, 취소되면 재장전 아님 = false)
+	bool IsBoltFeeding() const;
+
+	// 탄창을 총에 보일지 + 손 탄창의 탄 수 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음, OutHandAmmo = INDEX_NONE이면 손에 없음)
+	//	- 재장전 아님	: 총 = 탄창 장착 상태, 손 = 없음
+	//	- 재장전 중		: 진행 위치까지 지난 키워드를 순서대로 적용 (하나도 안 지났으면 총 상태 그대로)
+	//					  MagOut 총 숨김·손 = 빼낸 탄창 탄 수 / MagDrop·MagStow 손 없음 / MagGrab 손 = 새 탄창 탄 수 / MagIn 총 보임·손 없음
+	void GetMagazineDisplay(bool& bOutInGun, int32& OutHandAmmo) const;
+
+
+	//~=====================================================================
+	//~ 개발용 (재장전 고정, 로그)
+	//~=====================================================================
+
+public:
+	//~ [조회]
+	// 재장전 고정 중인지 (개발용 콘솔 TPS.Reload.Hold, 무기 애님 인스턴스가 노리쇠도 그 자리에 멈춤)
+	bool IsHeld() const { return bHeld; }
+
+protected:
+	//~ [설정]
+	// 재장전 시작·이벤트·완료·취소를 Output Log에 출력 (서버, 측정·디버깅용)
+	UPROPERTY(EditDefaultsOnly, Category = "Reload|Debug") bool bLogReload = false;
+
+private:
+	//~ [동작]
+	/**
+	 * 재장전 고정 (개발용, 콘솔 TPS.Reload.Hold <키워드>: 그 키워드 순간에 재장전을 멈춘 채 게임은 계속 진행 -> 왼손 소켓 조정)
+	 *	- GetElapsedPosition	: 고정을 적용하기 전 진행 위치 (시작 위치 + (서버 시작 뒤 지난 시간 - 고정으로 멈춘 시간) x 속도)
+	 *	- FindHoldPosition		: 콘솔 키워드의 고정 위치 (시각표 시각, 꺼짐·키워드 없음·이미 지난 키워드면 음수, 콘솔 값을 읽으므로 UpdateHold에서만)
+	 *	- UpdateHold			: 매 Tick 고정 위치를 한 번 정해 두고(HoldPosition), 닿으면 넘은 만큼을 멈춘 시간에 쌓아 붙잡고 몽타주를 멈춤, 풀리면 그 자리부터 원래 속도로
+	 */
+	float GetElapsedPosition() const;
+	float FindHoldPosition()   const;
+	void  UpdateHold();
+
+	// 로그 (재장전 종류·진행 위치·저장 위치·총 상태)
+	void LogReload(const TCHAR* What) const;
+
+	//~ [상태]
 	// 재장전 고정 (이 화면, 재장전 시작·끝에서 초기화)
 	//	- HoldPosition	: 고정할 진행 위치 (UpdateHold가 매 Tick 정함, 음수 = 없음 -> 진행 위치를 읽는 쪽은 콘솔 값을 읽지 않음)
 	//	- HoldDelay		: 고정으로 멈춘 시간 (실제 시간 초, 진행 위치 계산에서 뺌)

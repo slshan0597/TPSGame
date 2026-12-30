@@ -5,17 +5,17 @@
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
+#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
+#include "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Character/TPSCharacterBase.h"
 #include "Character/Animation/TPSCharacterWeaponAnimSet.h"
 #include "Character/Presentation/TPSCharacterVoiceComponent.h"
-#include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
-#include "Item/Weapon/Feed/TPSWeaponMagazineComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
 #include "Animation/AnimMontage.h"
-#include "GameFramework/GameStateBase.h"
 #include "Engine/World.h"
-#include "Net/UnrealNetwork.h"
+#include "GameFramework/GameStateBase.h"
 #include "HAL/IConsoleManager.h"
+#include "Net/UnrealNetwork.h"
 
 namespace
 {
@@ -34,6 +34,11 @@ static TAutoConsoleVariable<FString> CVarReloadHold(
 	TEXT(""),
 	TEXT("Hold reload at a keyword moment (MagOut, MagDrop, MagStow, MagGrab, MagIn, BoltPull, BoltRelease). None or empty = off"),
 	ECVF_Cheat);
+
+
+//======================================================================
+// 시각표 (재장전 몽타주의 노티파이)
+//======================================================================
 
 /**
  * 시각표 읽기
@@ -80,6 +85,11 @@ const FTPSReloadTimelineEvent* FTPSReloadTimeline::Find(ETPSReloadEvent Event) c
 	return Events.FindByPredicate([Event](const FTPSReloadTimelineEvent& Item) { return Item.Event == Event; });
 }
 
+
+//======================================================================
+// 생성과 엔진 이벤트
+//======================================================================
+
 UTPSWeaponReloadComponent::UTPSWeaponReloadComponent()
 {
 	// 재장전 동안만 Tick (모든 화면: 진행 위치로 이벤트 처리, 시작할 때 켜고 끝·취소에 끔)
@@ -98,21 +108,43 @@ void UTPSWeaponReloadComponent::GetLifetimeReplicatedProps(TArray<FLifetimePrope
 	DOREPLIFETIME_CONDITION(UTPSWeaponReloadComponent, SavedPosition, COND_OwnerOnly);	// 끊긴 재장전은 본인에게만 (재장전 가능·끊긴 재장전 판단: 재개될 때까지 조준·사격 막음)
 }
 
-UTPSWeaponAmmoComponent* UTPSWeaponReloadComponent::GetAmmoComponent() const
+// 진행 (모든 화면, 재장전 동안만): 재장전 고정 확인 -> 진행 위치까지 지난 이벤트를 처리, 서버는 끝 위치에 닿으면 완료 (고정 중에는 고정 위치에 머묾)
+void UTPSWeaponReloadComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
-	const ATPSWeapon* Weapon = GetWeapon();
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	return Weapon ? Weapon->GetAmmoComponent() : nullptr;
+	if (!bReloading)
+	{
+		SetComponentTickEnabled(false);
+
+		return;
+	}
+
+	UpdateHold();
+
+	const float Position = GetPlayPosition();
+
+	ProcessEvents(Position);
+
+	if (GetOwnerRole() == ROLE_Authority && Position >= EndTime) FinishReload();
 }
 
-UAnimMontage* UTPSWeaponReloadComponent::GetReloadMontage(bool bTactical) const
+
+//======================================================================
+// 요청과 판단 (지금 재장전할 것이 있는지)
+//======================================================================
+
+void UTPSWeaponReloadComponent::RequestReload()
 {
-	const ATPSWeapon*				  Weapon  = GetWeapon();
-	const UTPSCharacterWeaponAnimSet* AnimSet = Weapon ? Weapon->GetAnimSet() : nullptr;
+	ATPSWeapon* Weapon = GetWeapon();
 
-	if (!AnimSet) return nullptr;
+	if (!Weapon || !CanReload()) return;
 
-	return bTactical ? AnimSet->TacticalReloadMontage.Get() : AnimSet->EmptyReloadMontage.Get();
+	// 보장한 발·사격 자세 유지 취소 (방아쇠를 누르고 있으면 재장전이 끝난 뒤 이어서 사격)
+	Weapon->GetFireComponent()->CancelFire();
+
+	// 재장전 요청은 캐릭터를 통해 (발사 요청과 같은 채널, 서버에서 호출하면 바로 실행됨)
+	if (ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter()) OwnerCharacter->ServerReloadWeapon(Weapon);
 }
 
 bool UTPSWeaponReloadComponent::CanReload() const
@@ -136,98 +168,10 @@ bool UTPSWeaponReloadComponent::WantsAutoReload() const
 	return Ammo && CanReload() && !HasInterruptedReload() && !Ammo->CanFireRound();
 }
 
-/**
- * 노리쇠가 뒤에 있어야 하는지 (모든 화면, 무기 애님 인스턴스가 매 프레임 읽음)
- *	- 재장전 중 + 시각표에 BoltPull·BoltRelease가 모두 있음 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만
- *	- 기억하는 값 없이 지금 진행 위치로만 판단 -> 취소(재장전 아님 = false)·재개(멈춘 위치부터)·늦게 받은 화면이 모두 같은 답
- *	- 구간 길이·남은 시간은 실제 시간 (몽타주 시간 / 진행 속도) -> 재장전 시간을 바꿔도 손동작과 같은 비율
- *	- 같은 키워드가 여러 개면 처음 것
- */
-bool UTPSWeaponReloadComponent::GetBoltHold(float& OutSpan, float& OutTimeToRelease) const
-{
-	OutSpan			 = 0.f;
-	OutTimeToRelease = 0.f;
 
-	if (!bReloading || ReloadPlay.PlayRate <= 0.f) return false;
-
-	const FTPSReloadTimelineEvent* Pull    = Timeline.Find(ETPSReloadEvent::BoltPull);
-	const FTPSReloadTimelineEvent* Release = Timeline.Find(ETPSReloadEvent::BoltRelease);
-
-	if (!Pull || !Release) return false;
-
-	const float Position = GetPlayPosition();
-
-	if (Position < Pull->Time || Position >= Release->Time) return false;
-
-	OutSpan			 = (Release->Time - Pull->Time) / ReloadPlay.PlayRate;
-	OutTimeToRelease = (Release->Time - Position) / ReloadPlay.PlayRate;
-
-	return true;
-}
-
-/**
- * 재장전 노리쇠가 새 탄을 밀어 넣는 중인지 (모든 화면)
- *	- 서버는 BoltRelease에서 약실이 비었으면 새 탄창의 탄을 올림 -> 새 탄창 탄 수(시작 정보, 모두에게 복제)가 0보다 크면 탄이 실림
- *	- 진행 위치로만 판단 (GetBoltHold와 같은 방식) -> 취소·재개·늦게 받은 화면이 모두 같은 답
- */
-bool UTPSWeaponReloadComponent::IsBoltFeeding() const
-{
-	if (!bReloading || ReloadPlay.NewMagazineAmmo <= 0) return false;
-
-	const FTPSReloadTimelineEvent* Release = Timeline.Find(ETPSReloadEvent::BoltRelease);
-
-	return Release && GetPlayPosition() >= Release->Time;
-}
-
-/**
- * 탄창을 총에 보일지 + 손 탄창의 탄 수 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음)
- *	- 재장전 아님: 총 = 탄창 장착 상태 (모두에게 복제), 손 = 없음 (공중에서 탄창을 뺀 채 끊기면 둘 다 없음)
- *	- 재장전 중 : 진행 위치까지 지난 키워드를 시각표 순서대로 적용 (같은 시각은 키워드 순 -> 분리·버리기가 같은 순간이어도 손 없음)
- *		- 하나도 안 지났으면 총 상태 그대로 (MagOut 전)
- *		- MagOut: 손 = 빼낸 탄창 / MagGrab: 손 = 새 탄창 (탄 수는 시작 정보, 다른 화면도 같은 값)
- *		- 키워드가 빠진 몽타주: 다음 탄창 키워드까지 이전 표시 유지 (MagGrab이 없으면 새 탄창은 MagIn에서 바로 총에)
- *	- 기억하는 값 없이 지금 진행 위치로만 판단 -> 취소·재개·늦게 받은 화면이 모두 같은 답 (GetBoltHold와 같은 방식)
- *	- 이벤트 처리와 같은 기준 (시각 <= 진행 위치 = 지남)
- */
-void UTPSWeaponReloadComponent::GetMagazineDisplay(bool& bOutInGun, int32& OutHandAmmo) const
-{
-	const UTPSWeaponAmmoComponent* Ammo = GetAmmoComponent();
-
-	bOutInGun	= Ammo && Ammo->HasMagazine();
-	OutHandAmmo = INDEX_NONE;
-
-	if (!bReloading) return;
-
-	const float Position = GetPlayPosition();
-
-	for (const FTPSReloadTimelineEvent& Item : Timeline.Events)
-	{
-		if (Item.Time > Position) break;
-
-		switch (Item.Event)
-		{
-		case ETPSReloadEvent::MagOut:  bOutInGun   = false; OutHandAmmo = ReloadPlay.OldMagazineAmmo; break;
-		case ETPSReloadEvent::MagDrop:
-		case ETPSReloadEvent::MagStow: OutHandAmmo = INDEX_NONE;									  break;
-		case ETPSReloadEvent::MagGrab: OutHandAmmo = ReloadPlay.NewMagazineAmmo;				      break;
-		case ETPSReloadEvent::MagIn:   bOutInGun   = true;  OutHandAmmo = INDEX_NONE;				  break;
-		default:																					  break;
-		}
-	}
-}
-
-void UTPSWeaponReloadComponent::RequestReload()
-{
-	ATPSWeapon* Weapon = GetWeapon();
-
-	if (!Weapon || !CanReload()) return;
-
-	// 보장한 발·사격 자세 유지 취소 (방아쇠를 누르고 있으면 재장전이 끝난 뒤 이어서 사격)
-	Weapon->GetFireComponent()->CancelFire();
-
-	// 재장전 요청은 캐릭터를 통해 (발사 요청과 같은 채널, 서버에서 호출하면 바로 실행됨)
-	if (ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter()) OwnerCharacter->ServerReloadWeapon(Weapon);
-}
+//======================================================================
+// 시작·취소·완료 (서버)
+//======================================================================
 
 /**
  * 재장전 시작·재개 (서버 전용, 캐릭터의 ServerReloadWeapon이 호출, 끊긴 재장전은 착지할 때 캐릭터의 ResumeAction이 호출)
@@ -245,7 +189,7 @@ void UTPSWeaponReloadComponent::StartReload()
 
 	if (OwnerCharacter && !OwnerCharacter->CanStartActionNow()) return;
 
-	const bool bResume   = SavedPosition >= 0.f;
+	const bool bResume	 = SavedPosition >= 0.f;
 	const bool bTactical = bResume ? ReloadPlay.bTactical : GetAmmoComponent()->IsChambered();
 
 	const UAnimMontage* Montage = GetReloadMontage(bTactical);
@@ -317,25 +261,133 @@ void UTPSWeaponReloadComponent::StartReload()
 	}
 }
 
-// 진행 (모든 화면, 재장전 동안만): 재장전 고정 확인 -> 진행 위치까지 지난 이벤트를 처리, 서버는 끝 위치에 닿으면 완료 (고정 중에는 고정 위치에 머묾)
-void UTPSWeaponReloadComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+/**
+ * 재장전 취소 (서버 전용)
+ *	- 멈춘 위치까지의 이벤트를 먼저 처리 (이동 처리 중 취소되면 이번 프레임 Tick 전일 수 있음 -> 저장 위치 = 처리한 위치)
+ *	- 이미 끝 위치면 완료, 아니면 멈춘 위치를 저장 (총 상태는 그 순간 그대로, 다시 시작하면 그 위치부터)
+ */
+void UTPSWeaponReloadComponent::CancelReload()
 {
-	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (GetOwnerRole() != ROLE_Authority || !bReloading) return;
+
+	const float Position = FMath::Min(GetPlayPosition(), EndTime);
+
+	ProcessEvents(Position);
+
+	if (Position >= EndTime)
+	{
+		FinishReload();
+
+		return;
+	}
+
+	SavedPosition = Position;
+	bReloading	  = false;
+
+	UpdatePlayback();
+	LogReload(TEXT("Cancel"));
+}
+
+/**
+ * 재장전 완료 (서버)
+ *	- 시각표에 없는 상태 키워드의 변경 (이미 그 상태면 변화 없음)
+ *	  MagIn·BoltRelease가 둘 다 없으면 결합 (BoltRelease가 있으면 그쪽에서 결합하므로 두 번 갈아 끼우지 않음)
+ *	  BoltRelease가 없으면 약실 장전 (전술은 이미 장전돼 있어 변화 없음)
+ *	- 끊긴 재장전 기록을 지우고 진행 해제
+ */
+void UTPSWeaponReloadComponent::FinishReload()
+{
+	if (!Timeline.Contains(ETPSReloadEvent::MagIn) && !Timeline.Contains(ETPSReloadEvent::BoltRelease)) ApplyStateChange(ETPSReloadEvent::MagIn);
+	if (!Timeline.Contains(ETPSReloadEvent::BoltRelease))												ApplyStateChange(ETPSReloadEvent::BoltRelease);
+
+	SavedPosition = -1.f;
+	bReloading	  = false;
+
+	UpdatePlayback();
+	LogReload(TEXT("Finish"));
+}
+
+UTPSWeaponAmmoComponent* UTPSWeaponReloadComponent::GetAmmoComponent() const
+{
+	const ATPSWeapon* Weapon = GetWeapon();
+
+	return Weapon ? Weapon->GetAmmoComponent() : nullptr;
+}
+
+UAnimMontage* UTPSWeaponReloadComponent::GetReloadMontage(bool bTactical) const
+{
+	const ATPSWeapon*				  Weapon  = GetWeapon();
+	const UTPSCharacterWeaponAnimSet* AnimSet = Weapon ? Weapon->GetAnimSet() : nullptr;
+
+	if (!AnimSet) return nullptr;
+
+	return bTactical ? AnimSet->TacticalReloadMontage.Get() : AnimSet->EmptyReloadMontage.Get();
+}
+
+
+//======================================================================
+// 진행 (모든 화면: 진행 위치까지 지난 이벤트를 처리)
+//======================================================================
+
+void UTPSWeaponReloadComponent::OnRep_Reloading()  { UpdatePlayback(); }
+void UTPSWeaponReloadComponent::OnRep_ReloadPlay() { UpdatePlayback(); }
+
+/**
+ * 진행 시작·정지 (모든 화면: 서버는 시작·완료·취소에서 직접, 클라이언트는 복제 알림에서)
+ *	- 재장전 아님 -> Tick 끔 + 몽타주 정지 (몽타주의 Blend Out 시간, 이미 끝났으면 아무것도 하지 않음)
+ *	- 재장전 중 + 아직 시작하지 않은 시작 정보 -> 시각표, 처리한 이벤트, Tick, 시작 보이스(처음 시작만), 몽타주
+ *	  처리한 이벤트: 같은 재장전(번호가 같음)의 재개면 이어서, 아니면 처음부터
+ *	  (클라이언트는 서버의 취소를 편도 지연만큼 늦게 받아 멈춘 위치 뒤의 이벤트를 이미 처리했을 수 있음 -> 재개에서 다시 하지 않음)
+ *	  재개: 시작 위치(멈춘 위치)까지의 이벤트는 취소 때 서버가 처리함 -> 처리한 것으로 표시
+ *	  시작 정보를 LateStartTime보다 늦게 받은 화면(재장전 도중 보이기 시작·큰 렉): 이미 지난 이벤트를 건너뜀 (지난 소리가 한꺼번에 나지 않게, 일반 지연은 그대로 처리)
+ *	  몽타주 재생 위치 = 진행 위치 (지연만큼 앞에서, 서버의 상태 변경 시각과 맞춤)
+ *	- 두 값은 같은 갱신에 함께 도착할 수 있고 알림 순서는 정해지지 않으므로, 어느 알림에서 불려도 두 값을 함께 보고 판단
+ */
+void UTPSWeaponReloadComponent::UpdatePlayback()
+{
+	ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
+	UAnimMontage*	   Montage		  = GetReloadMontage(ReloadPlay.bTactical);
 
 	if (!bReloading)
 	{
 		SetComponentTickEnabled(false);
 
+		HoldPosition = -1.f;
+		bHeld		 = false;
+
+		if (OwnerCharacter && Montage) OwnerCharacter->StopActionMontage(Montage);
+
 		return;
 	}
 
-	UpdateHold();
+	if (FMath::IsNearlyEqual(PlayedStartTime, ReloadPlay.ServerStartTime)) return;
+
+	const bool bContinue = ReloadPlay.bResumed && ReloadPlay.ReloadId == PlayedReloadId;
+
+	PlayedStartTime = ReloadPlay.ServerStartTime;
+	PlayedReloadId  = ReloadPlay.ReloadId;
+	HoldPosition	= -1.f;
+	HoldDelay		= 0.f;
+	bHeld			= false;
+
+	Timeline.Read(Montage);
+
+	if (!bContinue) ProcessedEvent = INDEX_NONE;
+
+	if (ReloadPlay.bResumed) SkipEvents(ReloadPlay.StartPosition);
 
 	const float Position = GetPlayPosition();
 
-	ProcessEvents(Position);
+	if (GetOwnerRole() != ROLE_Authority && GetServerTime() - ReloadPlay.ServerStartTime > LateStartTime) SkipEvents(Position);
 
-	if (GetOwnerRole() == ROLE_Authority && Position >= EndTime) FinishReload();
+	SetComponentTickEnabled(true);
+
+	if (!ReloadPlay.bResumed && GetNetMode() != NM_DedicatedServer)
+	{
+		if (UTPSCharacterVoiceComponent* Voice = OwnerCharacter ? OwnerCharacter->GetVoiceComponent() : nullptr) Voice->PlayReloadStart();
+	}
+
+	if (OwnerCharacter && Montage && Position < Montage->GetPlayLength()) OwnerCharacter->PlayActionMontage(Montage, ReloadPlay.PlayRate, Position);
 }
 
 void UTPSWeaponReloadComponent::ProcessEvents(float Position)
@@ -413,113 +465,6 @@ void UTPSWeaponReloadComponent::PlayEventFX(ETPSReloadEvent Event) const
 	}
 }
 
-/**
- * 재장전 완료 (서버)
- *	- 시각표에 없는 상태 키워드의 변경 (이미 그 상태면 변화 없음)
- *	  MagIn·BoltRelease가 둘 다 없으면 결합 (BoltRelease가 있으면 그쪽에서 결합하므로 두 번 갈아 끼우지 않음)
- *	  BoltRelease가 없으면 약실 장전 (전술은 이미 장전돼 있어 변화 없음)
- *	- 끊긴 재장전 기록을 지우고 진행 해제
- */
-void UTPSWeaponReloadComponent::FinishReload()
-{
-	if (!Timeline.Contains(ETPSReloadEvent::MagIn) && !Timeline.Contains(ETPSReloadEvent::BoltRelease)) ApplyStateChange(ETPSReloadEvent::MagIn);
-	if (!Timeline.Contains(ETPSReloadEvent::BoltRelease))												ApplyStateChange(ETPSReloadEvent::BoltRelease);
-
-	SavedPosition = -1.f;
-	bReloading	  = false;
-
-	UpdatePlayback();
-	LogReload(TEXT("Finish"));
-}
-
-/**
- * 재장전 취소 (서버 전용)
- *	- 멈춘 위치까지의 이벤트를 먼저 처리 (이동 처리 중 취소되면 이번 프레임 Tick 전일 수 있음 -> 저장 위치 = 처리한 위치)
- *	- 이미 끝 위치면 완료, 아니면 멈춘 위치를 저장 (총 상태는 그 순간 그대로, 다시 시작하면 그 위치부터)
- */
-void UTPSWeaponReloadComponent::CancelReload()
-{
-	if (GetOwnerRole() != ROLE_Authority || !bReloading) return;
-
-	const float Position = FMath::Min(GetPlayPosition(), EndTime);
-
-	ProcessEvents(Position);
-
-	if (Position >= EndTime)
-	{
-		FinishReload();
-
-		return;
-	}
-
-	SavedPosition = Position;
-	bReloading    = false;
-
-	UpdatePlayback();
-	LogReload(TEXT("Cancel"));
-}
-
-/**
- * 진행 시작·정지 (모든 화면: 서버는 시작·완료·취소에서 직접, 클라이언트는 복제 알림에서)
- *	- 재장전 아님 -> Tick 끔 + 몽타주 정지 (몽타주의 Blend Out 시간, 이미 끝났으면 아무것도 하지 않음)
- *	- 재장전 중 + 아직 시작하지 않은 시작 정보 -> 시각표, 처리한 이벤트, Tick, 시작 보이스(처음 시작만), 몽타주
- *	  처리한 이벤트: 같은 재장전(번호가 같음)의 재개면 이어서, 아니면 처음부터
- *	  (클라이언트는 서버의 취소를 편도 지연만큼 늦게 받아 멈춘 위치 뒤의 이벤트를 이미 처리했을 수 있음 -> 재개에서 다시 하지 않음)
- *	  재개: 시작 위치(멈춘 위치)까지의 이벤트는 취소 때 서버가 처리함 -> 처리한 것으로 표시
- *	  시작 정보를 LateStartTime보다 늦게 받은 화면(재장전 도중 보이기 시작·큰 렉): 이미 지난 이벤트를 건너뜀 (지난 소리가 한꺼번에 나지 않게, 일반 지연은 그대로 처리)
- *	  몽타주 재생 위치 = 진행 위치 (지연만큼 앞에서, 서버의 상태 변경 시각과 맞춤)
- *	- 두 값은 같은 갱신에 함께 도착할 수 있고 알림 순서는 정해지지 않으므로, 어느 알림에서 불려도 두 값을 함께 보고 판단
- */
-void UTPSWeaponReloadComponent::UpdatePlayback()
-{
-	ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
-	UAnimMontage*	   Montage		  = GetReloadMontage(ReloadPlay.bTactical);
-
-	if (!bReloading)
-	{
-		SetComponentTickEnabled(false);
-
-		HoldPosition = -1.f;
-		bHeld		 = false;
-
-		if (OwnerCharacter && Montage) OwnerCharacter->StopActionMontage(Montage);
-
-		return;
-	}
-
-	if (FMath::IsNearlyEqual(PlayedStartTime, ReloadPlay.ServerStartTime)) return;
-
-	const bool bContinue = ReloadPlay.bResumed && ReloadPlay.ReloadId == PlayedReloadId;
-
-	PlayedStartTime = ReloadPlay.ServerStartTime;
-	PlayedReloadId  = ReloadPlay.ReloadId;
-	HoldPosition	= -1.f;
-	HoldDelay		= 0.f;
-	bHeld			= false;
-
-	Timeline.Read(Montage);
-
-	if (!bContinue) ProcessedEvent = INDEX_NONE;
-
-	if (ReloadPlay.bResumed) SkipEvents(ReloadPlay.StartPosition);
-
-	const float Position = GetPlayPosition();
-
-	if (GetOwnerRole() != ROLE_Authority && GetServerTime() - ReloadPlay.ServerStartTime > LateStartTime) SkipEvents(Position);
-
-	SetComponentTickEnabled(true);
-
-	if (!ReloadPlay.bResumed && GetNetMode() != NM_DedicatedServer)
-	{
-		if (UTPSCharacterVoiceComponent* Voice = OwnerCharacter ? OwnerCharacter->GetVoiceComponent() : nullptr) Voice->PlayReloadStart();
-	}
-
-	if (OwnerCharacter && Montage && Position < Montage->GetPlayLength()) OwnerCharacter->PlayActionMontage(Montage, ReloadPlay.PlayRate, Position);
-}
-
-void UTPSWeaponReloadComponent::OnRep_Reloading()  { UpdatePlayback(); }
-void UTPSWeaponReloadComponent::OnRep_ReloadPlay() { UpdatePlayback(); }
-
 float UTPSWeaponReloadComponent::GetServerTime() const
 {
 	const AGameStateBase* GameState = GetWorld()->GetGameState();
@@ -541,6 +486,96 @@ float UTPSWeaponReloadComponent::GetPlayPosition() const
 
 	return bHeld ? HoldPosition : FMath::Min(Position, HoldPosition);
 }
+
+
+//======================================================================
+// 노리쇠·탄창 표시 (다른 컴포넌트가 매 프레임 읽음)
+//======================================================================
+
+/**
+ * 노리쇠가 뒤에 있어야 하는지 (모든 화면, 무기 애님 인스턴스가 매 프레임 읽음)
+ *	- 재장전 중 + 시각표에 BoltPull·BoltRelease가 모두 있음 + 진행 위치가 BoltPull 이상 ~ BoltRelease 미만
+ *	- 기억하는 값 없이 지금 진행 위치로만 판단 -> 취소(재장전 아님 = false)·재개(멈춘 위치부터)·늦게 받은 화면이 모두 같은 답
+ *	- 구간 길이·남은 시간은 실제 시간 (몽타주 시간 / 진행 속도) -> 재장전 시간을 바꿔도 손동작과 같은 비율
+ *	- 같은 키워드가 여러 개면 처음 것
+ */
+bool UTPSWeaponReloadComponent::GetBoltHold(float& OutSpan, float& OutTimeToRelease) const
+{
+	OutSpan			 = 0.f;
+	OutTimeToRelease = 0.f;
+
+	if (!bReloading || ReloadPlay.PlayRate <= 0.f) return false;
+
+	const FTPSReloadTimelineEvent* Pull    = Timeline.Find(ETPSReloadEvent::BoltPull);
+	const FTPSReloadTimelineEvent* Release = Timeline.Find(ETPSReloadEvent::BoltRelease);
+
+	if (!Pull || !Release) return false;
+
+	const float Position = GetPlayPosition();
+
+	if (Position < Pull->Time || Position >= Release->Time) return false;
+
+	OutSpan			 = (Release->Time - Pull->Time) / ReloadPlay.PlayRate;
+	OutTimeToRelease = (Release->Time - Position) / ReloadPlay.PlayRate;
+
+	return true;
+}
+
+/**
+ * 재장전 노리쇠가 새 탄을 밀어 넣는 중인지 (모든 화면)
+ *	- 서버는 BoltRelease에서 약실이 비었으면 새 탄창의 탄을 올림 -> 새 탄창 탄 수(시작 정보, 모두에게 복제)가 0보다 크면 탄이 실림
+ *	- 진행 위치로만 판단 (GetBoltHold와 같은 방식) -> 취소·재개·늦게 받은 화면이 모두 같은 답
+ */
+bool UTPSWeaponReloadComponent::IsBoltFeeding() const
+{
+	if (!bReloading || ReloadPlay.NewMagazineAmmo <= 0) return false;
+
+	const FTPSReloadTimelineEvent* Release = Timeline.Find(ETPSReloadEvent::BoltRelease);
+
+	return Release && GetPlayPosition() >= Release->Time;
+}
+
+/**
+ * 탄창을 총에 보일지 + 손 탄창의 탄 수 (모든 화면, 탄창 컴포넌트가 매 프레임 읽음)
+ *	- 재장전 아님: 총 = 탄창 장착 상태 (모두에게 복제), 손 = 없음 (공중에서 탄창을 뺀 채 끊기면 둘 다 없음)
+ *	- 재장전 중 : 진행 위치까지 지난 키워드를 시각표 순서대로 적용 (같은 시각은 키워드 순 -> 분리·버리기가 같은 순간이어도 손 없음)
+ *		- 하나도 안 지났으면 총 상태 그대로 (MagOut 전)
+ *		- MagOut: 손 = 빼낸 탄창 / MagGrab: 손 = 새 탄창 (탄 수는 시작 정보, 다른 화면도 같은 값)
+ *		- 키워드가 빠진 몽타주: 다음 탄창 키워드까지 이전 표시 유지 (MagGrab이 없으면 새 탄창은 MagIn에서 바로 총에)
+ *	- 기억하는 값 없이 지금 진행 위치로만 판단 -> 취소·재개·늦게 받은 화면이 모두 같은 답 (GetBoltHold와 같은 방식)
+ *	- 이벤트 처리와 같은 기준 (시각 <= 진행 위치 = 지남)
+ */
+void UTPSWeaponReloadComponent::GetMagazineDisplay(bool& bOutInGun, int32& OutHandAmmo) const
+{
+	const UTPSWeaponAmmoComponent* Ammo = GetAmmoComponent();
+
+	bOutInGun   = Ammo && Ammo->HasMagazine();
+	OutHandAmmo = INDEX_NONE;
+
+	if (!bReloading) return;
+
+	const float Position = GetPlayPosition();
+
+	for (const FTPSReloadTimelineEvent& Item : Timeline.Events)
+	{
+		if (Item.Time > Position) break;
+
+		switch (Item.Event)
+		{
+		case ETPSReloadEvent::MagOut:  bOutInGun   = false; OutHandAmmo = ReloadPlay.OldMagazineAmmo; break;
+		case ETPSReloadEvent::MagDrop:
+		case ETPSReloadEvent::MagStow: OutHandAmmo = INDEX_NONE;									  break;
+		case ETPSReloadEvent::MagGrab: OutHandAmmo = ReloadPlay.NewMagazineAmmo;				      break;
+		case ETPSReloadEvent::MagIn:   bOutInGun   = true;  OutHandAmmo = INDEX_NONE;				  break;
+		default:																					  break;
+		}
+	}
+}
+
+
+//======================================================================
+// 개발용 (재장전 고정, 로그)
+//======================================================================
 
 float UTPSWeaponReloadComponent::GetElapsedPosition() const
 {
@@ -581,7 +616,7 @@ void UTPSWeaponReloadComponent::UpdateHold()
 	HoldPosition = FindHoldPosition();
 
 	const float Elapsed = GetElapsedPosition();
-	const bool  bHold   = HoldPosition >= 0.f && Elapsed >= HoldPosition && ReloadPlay.PlayRate > 0.f;
+	const bool  bHold	= HoldPosition >= 0.f && Elapsed >= HoldPosition && ReloadPlay.PlayRate > 0.f;
 
 	if (bHold) HoldDelay += (Elapsed - HoldPosition) / ReloadPlay.PlayRate;
 
