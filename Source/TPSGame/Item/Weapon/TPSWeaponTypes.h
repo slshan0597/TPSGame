@@ -6,6 +6,16 @@
 #include "TPSWeaponTypes.generated.h"
 
 /**
+ * 총기 종류 (무기 BP에서 지정, HUD에 표시)
+ *	- 새 종류는 뒤에 추가 (HUD에 보일 글자는 ATPSHUD::DrawWeaponStatus에 함께 추가)
+ */
+UENUM(BlueprintType)
+enum class ETPSWeaponType : uint8
+{
+	AssaultRifle UMETA(DisplayName = "Assault Rifle")	// 돌격소총
+};
+
+/**
  * 사격 모드 (조정간)
  *	- 무기마다 가진 모드와 레버 순서는 사격 컴포넌트의 FireModes 배열로 정함
  */

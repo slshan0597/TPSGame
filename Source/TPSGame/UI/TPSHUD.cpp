@@ -81,7 +81,8 @@ void ATPSHUD::DrawHUD()
 		DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon ? Weapon->GetFireComponent()->GetRecoilDeviation() : 0.f);
 	}
 
-	DrawPlayerStatus(Player, Font);
+	DrawHealth(Player, Font);
+	DrawWeaponStatus(Player, Font);
 
 	// 일어서기 불가 (천장에 막힘, 재장전 표시(세로 60%) 아래)
 	if (Player->GetMoveStateComponent()->GetTimeSinceStandBlocked() < StandBlockedNoticeTime)
@@ -203,72 +204,90 @@ void ATPSHUD::UpdateMuzzleMarker()
 // 상태 글자 (체력, 탄약, 사격 모드, 재장전, 일어서기 불가)
 //======================================================================
 
-// 체력과 탄약
-void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
+// 체력 (왼쪽 아래)
+void ATPSHUD::DrawHealth(ATPSPlayerCharacter* Player, UFont* Font)
 {
+	const UTPSCharacterHealthComponent* Health = Player->GetHealthComponent();
+
+	if (!Health) return;
+
+	// 현재 체력 비율
+	const float Ratio = (Health->GetMaxHealth() > 0.f) ? (Health->GetHealth() / Health->GetMaxHealth()) : 0.f;
+
+	DrawText(
+		FString::Printf(TEXT("HP  %.0f / %.0f"), Health->GetHealth(), Health->GetMaxHealth()),	// 글자, '%.0f' : 소수점을 제거하여 출력
+		FLinearColor::LerpUsingHSV(FLinearColor::Red, FLinearColor::Green, Ratio),				// 색, 체력 비율에 따른 그라데이션 효과
+		40.f,					// X
+		Canvas->ClipY - 80.f,	// Y
+		Font,					// 폰트
+		1.5f					// 크기 배율
+	);
+}
+
+/**
+ * 무기 (오른쪽 아래, 위에서부터 이름·종류 -> 사격 모드 -> 탄약)
+ *	- X를 "화면 너비 - 340"으로 정해서, 화면 크기가 달라도 오른쪽 가장자리에서 일정한 위치에 표시
+ *	- 재장전 중이면 화면 가운데보다 조금 아래(세로 60%)에 따로 표시
+ */
+void ATPSHUD::DrawWeaponStatus(ATPSPlayerCharacter* Player, UFont* Font)
+{
+	const ATPSWeapon* Weapon = Player->GetWeapon();
+
+	if (!Weapon) return;
+
+	const float Left   = Canvas->ClipX - 340.f;
 	const float Bottom = Canvas->ClipY - 80.f;
 
-	// 체력 표시
-	if (const UTPSCharacterHealthComponent* Health = Player->GetHealthComponent())
-	{
-		// 현재 체력 비율
-		const float Ratio = (Health->GetMaxHealth() > 0.f) ? (Health->GetHealth() / Health->GetMaxHealth()) : 0.f;
+	// 무기 이름 (비어 있으면 클래스 이름 -> 무기 BP에 이름을 넣지 않은 것을 알 수 있게)
+	const FString WeaponName = Weapon->GetDisplayName().IsEmpty() ? Weapon->GetClass()->GetName() : Weapon->GetDisplayName().ToString();
 
-		DrawText(
-			FString::Printf(TEXT("HP  %.0f / %.0f"), Health->GetHealth(), Health->GetMaxHealth()),	// 글자, '%.0f' : 소수점을 제거하여 출력
-			FLinearColor::LerpUsingHSV(FLinearColor::Red, FLinearColor::Green, Ratio),				// 색, 체력 비율에 따른 그라데이션 효과
-			40.f,	// X
-			Bottom,	// Y
-			Font,	// 폰트
-			1.5f	// 크기 배율
-		);
+	// 총기 종류
+	const TCHAR* TypeText = TEXT("");
+
+	switch (Weapon->GetWeaponType())
+	{
+	case ETPSWeaponType::AssaultRifle: TypeText = TEXT("ASSAULT RIFLE"); break;
+	default:															 break;
 	}
 
-	// 탄약 표시
-	if (const ATPSWeapon* Weapon = Player->GetWeapon())
+	// 사격 모드
+	const TCHAR* FireModeText = TEXT("SAFE");
+
+	switch (Weapon->GetFireComponent()->GetFireMode())
 	{
-		const UTPSInventoryComponent* Inventory = Player->GetInventory();
-		const int32					  Reserve   = Inventory ? Inventory->GetAmmo(Weapon->GetAmmoType()) : 0;
-		const UTPSItemData*			  AmmoItem  = Weapon->GetAmmoItem();
+	case ETPSFireMode::Semi:  FireModeText = TEXT("SEMI");  break;
+	case ETPSFireMode::Burst: FireModeText = TEXT("BURST"); break;
+	case ETPSFireMode::Auto:  FireModeText = TEXT("AUTO");  break;
+	default:												break;
+	}
 
-		// 탄약 이름: 탄약 아이템의 표시 이름 (비어 있으면 에셋 이름, 탄약 아이템이 없으면 '-')
-		const FString AmmoName = !AmmoItem ? FString(TEXT("-"))
-			: AmmoItem->DisplayName.IsEmpty() ? AmmoItem->GetName()
-			: AmmoItem->DisplayName.ToString();
+	// 총에 든 탄 (탄창 + 약실)
+	//	- 탄창 크기보다 많으면 넘친 만큼 '+' (ex_ '30+1'), 아니면 탄 수만 (ex_ '30', '0')
+	//	- 탄창이 없으면 '-' (사격 불가)
+	const UTPSWeaponAmmoComponent* Ammo		  = Weapon->GetAmmoComponent();
+	const int32					   Loaded	  = Ammo->GetCurrentAmmo();
+	const int32					   Size		  = Ammo->GetMagazineSize();
+	const FString				   LoadedText = !Ammo->HasMagazine() ? FString(TEXT("-"))
+		: Loaded > Size ? FString::Printf(TEXT("%d+%d"), Size, Loaded - Size)
+		: FString::FromInt(Loaded);
 
-		// 총에 든 탄 (탄창 + 약실)
-		//	- 탄창 크기보다 많으면 넘친 만큼 '+' (ex_ '30+1'), 아니면 탄 수만 (ex_ '30', '0')
-		//	- 탄창이 없으면 '-' (사격 불가)
-		const UTPSWeaponAmmoComponent* Ammo		  = Weapon->GetAmmoComponent();
-		const int32					   Loaded	  = Ammo->GetCurrentAmmo();
-		const int32					   Size		  = Ammo->GetMagazineSize();
-		const FString				   LoadedText = !Ammo->HasMagazine() ? FString(TEXT("-"))
-			: Loaded > Size ? FString::Printf(TEXT("%d+%d"), Size, Loaded - Size)
-			: FString::FromInt(Loaded);
-		const FString AmmoText = FString::Printf(TEXT("%s / %d  %s"), *LoadedText, Reserve, *AmmoName);
+	// 예비 탄약
+	const UTPSInventoryComponent* Inventory = Player->GetInventory();
+	const int32					  Reserve   = Inventory ? Inventory->GetAmmo(Weapon->GetAmmoType()) : 0;
 
-		// 화면 오른쪽 아래에 노란색으로 그림
-		// X를 "화면 너비 - 340"으로 정해서, 화면 크기가 달라도 오른쪽 가장자리에서 일정한 위치에 표시
-		DrawText(AmmoText, FLinearColor::Yellow, Canvas->ClipX - 340.f, Bottom, Font, 1.5f);
+	// 탄약 이름: 탄약 아이템의 표시 이름 (비어 있으면 에셋 이름, 탄약 아이템이 없으면 '-')
+	const UTPSItemData* AmmoItem = Weapon->GetAmmoItem();
+	const FString		AmmoName = !AmmoItem ? FString(TEXT("-"))
+		: AmmoItem->DisplayName.IsEmpty() ? AmmoItem->GetName()
+		: AmmoItem->DisplayName.ToString();
 
-		// 사격 모드 (탄약 바로 위)
-		const TCHAR* FireModeText = TEXT("SAFE");
+	DrawText(FString::Printf(TEXT("%s  %s"), *WeaponName, TypeText), FLinearColor::Yellow, Left, Bottom - 70.f, Font, 1.2f);
+	DrawText(FireModeText, FLinearColor::Yellow, Left, Bottom - 35.f, Font, 1.2f);
+	DrawText(FString::Printf(TEXT("%s / %d  %s"), *LoadedText, Reserve, *AmmoName), FLinearColor::Yellow, Left, Bottom, Font, 1.5f);
 
-		switch (Weapon->GetFireComponent()->GetFireMode())
-		{
-		case ETPSFireMode::Semi:  FireModeText = TEXT("SEMI");  break;
-		case ETPSFireMode::Burst: FireModeText = TEXT("BURST"); break;
-		case ETPSFireMode::Auto:  FireModeText = TEXT("AUTO");  break;
-		default:												break;
-		}
-
-		DrawText(FireModeText, FLinearColor::Yellow, Canvas->ClipX - 340.f, Bottom - 35.f, Font, 1.2f);
-
-		// 재장전 중이면 화면 가운데보다 조금 아래(세로 60%)에 따로 표시
-		if (Player->GetActionState() == ETPSActionState::Reloading)
-		{
-			DrawCenteredText(TEXT("RELOADING..."), FLinearColor::Yellow, Canvas->ClipY * 0.6f, Font, 1.5f);
-		}
+	if (Player->GetActionState() == ETPSActionState::Reloading)
+	{
+		DrawCenteredText(TEXT("RELOADING..."), FLinearColor::Yellow, Canvas->ClipY * 0.6f, Font, 1.5f);
 	}
 }
 

@@ -83,7 +83,12 @@ protected:
 
 private:
 	//~ [동작]
-	void DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font);
+	// 체력 (왼쪽 아래)
+	void DrawHealth(ATPSPlayerCharacter* Player, UFont* Font);
 
+	// 무기 (오른쪽 아래: 이름·종류, 사격 모드, 탄약 / 재장전 중이면 화면 가운데 문구)
+	void DrawWeaponStatus(ATPSPlayerCharacter* Player, UFont* Font);
+
+	// 글자를 화면 가로 가운데에 그림
 	void DrawCenteredText(const FString& Text, const FLinearColor& Color, float Y, UFont* Font, float Scale);
 };

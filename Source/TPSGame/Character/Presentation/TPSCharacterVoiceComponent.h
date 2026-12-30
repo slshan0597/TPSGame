@@ -169,9 +169,9 @@ public:
 protected:
 	//~ [설정]
 	// 재장전 보이스 (시작: 처음 시작만, 효과음 없이 / 키워드별: 재장전 이벤트마다, 비워 둔 칸은 소리 없음)
-	//	- 키워드별 맵에 새로 넣는 항목은 Priority 1로 들어가므로 직접 지정 (재장전 80)
+	//	- 키워드별 맵에 새로 넣는 항목은 Priority 1로 들어가므로 직접 지정
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Reload")
-	FTPSCharacterVoice ReloadStartVoice = FTPSCharacterVoice(20.f);
+	FTPSCharacterVoice ReloadStartVoice = FTPSCharacterVoice(30.f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Voice|Reload")
 	TMap<ETPSReloadEvent, FTPSCharacterVoice> ReloadEventVoices;

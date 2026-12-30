@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Item/Ammo/TPSAmmoTypes.h"
+#include "Item/Weapon/TPSWeaponTypes.h"
 #include "TPSWeapon.generated.h"
 
 class  USkeletalMeshComponent;
@@ -47,6 +48,26 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+
+
+	//~=====================================================================
+	//~ 무기 정보 (표시 이름, 총기 종류)
+	//~=====================================================================
+
+public:
+	//~ [조회]
+	const FText&   GetDisplayName() const { return DisplayName; }
+	ETPSWeaponType GetWeaponType()  const { return WeaponType; }
+
+protected:
+	//~ [설정]
+	// 사용자에게 보여 주는 이름 (무기마다 지정, ex_ 'Default Weapon')
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	FText DisplayName;
+
+	// 총기 종류
+	UPROPERTY(EditDefaultsOnly, Category = "Weapon")
+	ETPSWeaponType WeaponType = ETPSWeaponType::AssaultRifle;
 
 
 	//~=====================================================================
