@@ -113,24 +113,18 @@ void UTPSCharacterEquipmentComponent::ServerEquipWeapon_Implementation(ATPSWeapo
 
 /**
  * 손에 든 무기 변경 (서버)
- *	- 넣는 무기: 재장전 중이면 취소 (총 상태와 멈춘 위치는 무기가 기억)
- *	- 꺼낸 무기: 사격 모드가 안전이면 기본 모드로, 끊긴 재장전이 있으면 멈춘 위치부터 이어서 (착지할 때와 같음)
+ *	- 넣는 무기: 재장전 중이면 그만둠 (총 상태는 무기가 기억, 다시 꺼내면 자동 재장전이 총 상태에 맞는 단계부터 시작)
+ *	- 꺼낸 무기: 사격 모드가 안전이면 기본 모드로
  */
 void UTPSCharacterEquipmentComponent::SetCurrentWeapon(ATPSWeapon* Weapon)
 {
-	if (CurrentWeapon) CurrentWeapon->GetReloadComponent()->CancelReload();
+	if (CurrentWeapon) CurrentWeapon->GetReloadComponent()->AbandonReload();
 
 	CurrentWeapon = Weapon;
 
 	UpdateWeaponPlacement();
 
-	if (!CurrentWeapon) return;
-
-	CurrentWeapon->GetFireComponent()->OnEquipped();
-
-	UTPSWeaponReloadComponent* Reload = CurrentWeapon->GetReloadComponent();
-
-	if (Reload->HasInterruptedReload()) Reload->StartReload();
+	if (CurrentWeapon) CurrentWeapon->GetFireComponent()->OnEquipped();
 }
 
 void UTPSCharacterEquipmentComponent::OnRep_Weapons() { UpdateWeaponPlacement(); }

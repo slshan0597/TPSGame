@@ -178,7 +178,7 @@ bool UTPSWeaponReloadComponent::WantsAutoReload() const
  *	- 서버 값으로 다시 확인 (쏜 사람의 예측과 어긋난 경우, 클라이언트와 공중 판정이 어긋나는 경우 대비)
  *	- 몽타주: 재개면 끊긴 재장전의 몽타주, 처음이면 약실에 탄이 있으면 전술 / 없으면 빈 탄창
  *	- 진행 속도: 몽타주 길이 / 재장전 시간 (0이면 1), 몽타주가 없으면 재장전 시간 뒤 한 번에 (Output Log 경고)
- *	- 시작 위치: 재개면 멈춘 위치, 처음이면 0 (저장 위치는 지움: 다시 끊기면 새로 저장)
+ *	- 시작 위치: 재개면 멈춘 위치, 처음이면 총 상태에 맞는 단계 (FindStartPosition) (저장 위치는 지움: 다시 끊기면 새로 저장)
  *	- 분리·결합 키워드(MagOut·MagIn)가 빠진 몽타주는 경고 (빠진 변경은 다음 상태 키워드 또는 끝에서, BoltRelease는 전술에 없으므로 경고 안 함)
  */
 void UTPSWeaponReloadComponent::StartReload()
@@ -222,7 +222,7 @@ void UTPSWeaponReloadComponent::StartReload()
 	ReloadPlay.bTactical	   = bTactical;
 	ReloadPlay.bResumed		   = bResume;
 	ReloadPlay.ReloadId		   = bResume ? ReloadPlay.ReloadId : static_cast<uint8>(ReloadPlay.ReloadId + 1);	// 처음 시작만 새 번호
-	ReloadPlay.StartPosition   = bResume ? FMath::Min(SavedPosition, EndTime) : 0.f;
+	ReloadPlay.StartPosition   = bResume ? FMath::Min(SavedPosition, EndTime) : FindStartPosition();
 	ReloadPlay.PlayRate		   = PlayRate;
 	ReloadPlay.ServerStartTime = GetServerTime();
 
@@ -289,6 +289,27 @@ void UTPSWeaponReloadComponent::CancelReload()
 }
 
 /**
+ * 재장전 그만두기 (서버 전용, 무기를 넣을 때 장비 컴포넌트가 호출)
+ *	- 취소와 달리 멈춘 위치를 남기지 않음: 손에 든 탄창도 놓고 다른 일을 하므로, 다시 꺼냈을 때 그 자세부터 이을 수 없음
+ *	- 남는 것은 총 상태뿐 -> 다시 시작하면 총 상태에 맞는 단계부터 (FindStartPosition), 총 상태가 모두 바뀐 뒤면 할 것이 없으므로 완료와 같음
+ */
+void UTPSWeaponReloadComponent::AbandonReload()
+{
+	if (GetOwnerRole() != ROLE_Authority) return;
+
+	SavedPosition = -1.f;
+
+	if (!bReloading) return;
+
+	ProcessEvents(FMath::Min(GetPlayPosition(), EndTime));
+
+	bReloading = false;
+
+	UpdatePlayback();
+	LogReload(TEXT("Abandon"));
+}
+
+/**
  * 재장전 완료 (서버)
  *	- 시각표에 없는 상태 키워드의 변경 (이미 그 상태면 변화 없음)
  *	  MagIn·BoltRelease가 둘 다 없으면 결합 (BoltRelease가 있으면 그쪽에서 결합하므로 두 번 갈아 끼우지 않음)
@@ -305,6 +326,28 @@ void UTPSWeaponReloadComponent::FinishReload()
 
 	UpdatePlayback();
 	LogReload(TEXT("Finish"));
+}
+
+/**
+ * 처음 시작할 위치 (서버, 시각표를 읽은 뒤): 총 상태를 보고 이미 된 단계를 건너뜀
+ *	- 탄창 없음					: 새 탄창을 잡으러 가는 단계 (다음 이벤트 = MagGrab)
+ *	- 탄창에 탄 있음 + 약실 빔	: 노리쇠를 당기러 가는 단계 (다음 이벤트 = BoltPull)
+ *	- 그 외						: 처음부터
+ *	- 단계의 시작 = 다음 이벤트의 바로 앞 이벤트 (앞 단계가 끝난 순간), 시각표에 다음 이벤트가 없으면 처음부터
+ */
+float UTPSWeaponReloadComponent::FindStartPosition() const
+{
+	const UTPSWeaponAmmoComponent* Ammo		 = GetAmmoComponent();
+	ETPSReloadEvent				   NextEvent = ETPSReloadEvent::None;
+
+	if		(!Ammo->HasMagazine())								  NextEvent = ETPSReloadEvent::MagGrab;
+	else if (!Ammo->IsChambered() && Ammo->GetMagazineAmmo() > 0) NextEvent = ETPSReloadEvent::BoltPull;
+
+	if (NextEvent == ETPSReloadEvent::None) return 0.f;
+
+	const int32 Index = Timeline.Events.IndexOfByPredicate([NextEvent](const FTPSReloadTimelineEvent& Item) { return Item.Event == NextEvent; });
+
+	return Index > 0 ? Timeline.Events[Index - 1].Time : 0.f;
 }
 
 UTPSWeaponAmmoComponent* UTPSWeaponReloadComponent::GetAmmoComponent() const
@@ -335,10 +378,10 @@ void UTPSWeaponReloadComponent::OnRep_ReloadPlay() { UpdatePlayback(); }
 /**
  * 진행 시작·정지 (모든 화면: 서버는 시작·완료·취소에서 직접, 클라이언트는 복제 알림에서)
  *	- 재장전 아님 -> Tick 끔 + 몽타주 정지 (몽타주의 Blend Out 시간, 이미 끝났으면 아무것도 하지 않음)
- *	- 재장전 중 + 아직 시작하지 않은 시작 정보 -> 시각표, 처리한 이벤트, Tick, 시작 보이스(처음 시작만), 몽타주
+ *	- 재장전 중 + 아직 시작하지 않은 시작 정보 -> 시각표, 처리한 이벤트, Tick, 시작 보이스(처음부터 시작할 때만), 몽타주
  *	  처리한 이벤트: 같은 재장전(번호가 같음)의 재개면 이어서, 아니면 처음부터
  *	  (클라이언트는 서버의 취소를 편도 지연만큼 늦게 받아 멈춘 위치 뒤의 이벤트를 이미 처리했을 수 있음 -> 재개에서 다시 하지 않음)
- *	  재개: 시작 위치(멈춘 위치)까지의 이벤트는 취소 때 서버가 처리함 -> 처리한 것으로 표시
+ *	  시작 위치까지의 이벤트는 이미 된 일 (재개: 취소 때 서버가 처리함, 중간 단계부터: 총 상태가 이미 그 단계를 지남) -> 처리한 것으로 표시
  *	  시작 정보를 LateStartTime보다 늦게 받은 화면(재장전 도중 보이기 시작·큰 렉): 이미 지난 이벤트를 건너뜀 (지난 소리가 한꺼번에 나지 않게, 일반 지연은 그대로 처리)
  *	  몽타주 재생 위치 = 진행 위치 (지연만큼 앞에서, 서버의 상태 변경 시각과 맞춤)
  *	- 두 값은 같은 갱신에 함께 도착할 수 있고 알림 순서는 정해지지 않으므로, 어느 알림에서 불려도 두 값을 함께 보고 판단
@@ -374,7 +417,7 @@ void UTPSWeaponReloadComponent::UpdatePlayback()
 
 	if (!bContinue) ProcessedEvent = INDEX_NONE;
 
-	if (ReloadPlay.bResumed) SkipEvents(ReloadPlay.StartPosition);
+	if (ReloadPlay.StartPosition > 0.f) SkipEvents(ReloadPlay.StartPosition);
 
 	const float Position = GetPlayPosition();
 
@@ -382,7 +425,7 @@ void UTPSWeaponReloadComponent::UpdatePlayback()
 
 	SetComponentTickEnabled(true);
 
-	if (!ReloadPlay.bResumed && GetNetMode() != NM_DedicatedServer)
+	if (ReloadPlay.StartPosition <= 0.f && GetNetMode() != NM_DedicatedServer)
 	{
 		if (UTPSCharacterVoiceComponent* Voice = OwnerCharacter ? OwnerCharacter->GetVoiceComponent() : nullptr) Voice->PlayReloadStart();
 	}
