@@ -12,6 +12,7 @@ class UTPSCharacterHealthComponent;
 class UTPSCharacterFXComponent;
 class UTPSCharacterVoiceComponent;
 class UTPSCharacterAimSyncComponent;
+class UTPSCharacterEquipmentComponent;
 class ATPSWeapon;
 class UAnimMontage;
 class UTPSCharacterAnimInstance;
@@ -19,9 +20,9 @@ class UTPSCharacterAnimInstance;
 /**
  * 플레이어와 적의 공통 부모 클래스
  *  - 체력·사망 (체력 컴포넌트, 사망하면 래그돌)
- *  - 무기 생성·장착, 조작 주체의 무기 요청을 서버로 전달 (사격·재장전·사격 모드)
+ *  - 조작 주체의 무기 요청을 서버로 전달 (사격·재장전·사격 모드)
  *  - 이동 상태별 행동 규칙, 상체 동작 판단·중단·재개, 상체 동작 몽타주, 점프·착지 연출
- *  - 컴포넌트: 체력(Status), 연출·보이스(Presentation), 조준 동기화(서버 사격 검증 기록·다른 화면 조준 시점)
+ *  - 컴포넌트: 체력(Status), 연출·보이스(Presentation), 장비(가진 무기·손에 든 무기), 조준 동기화(서버 사격 검증 기록·다른 화면 조준 시점)
  *  - 사망 시 무기·소지품 드롭은 줍기·드롭 단계에서 추가
  */
 UCLASS(Abstract)	// 레벨에 직접 놓지 않고 상속을 통해서만 사용
@@ -42,8 +43,7 @@ protected:
 	virtual void BeginPlay() override;
 
 public:
-	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
-	virtual void Destroyed()															 override;
+	virtual void Destroyed() override;
 
 
 	//~=====================================================================
@@ -129,42 +129,40 @@ private:
 
 
 	//~=====================================================================
-	//~ 무기 장착
+	//~ 무기 (가진 무기와 손에 든 무기는 장비 컴포넌트)
 	//~=====================================================================
 
 public:
-	//~ [동작]
-	// 무기를 생성해서 손에 장착 (서버 전용)
-	ATPSWeapon* SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass);
-
 	//~ [조회]
+	// 지금 손에 든 무기 (비무장이면 nullptr)
 	UFUNCTION(BlueprintCallable, Category = "Combat")
-	ATPSWeapon* GetWeapon() const { return CurrentWeapon; }
+	ATPSWeapon* GetWeapon() const;
 
-	// 무기를 들고 있는지 (무장 해제 = 무기 없음, 무기 넣기 기능은 추후 개발)
+	// 무기를 손에 들고 있는지 (비무장이어도 가진 무기는 장비 컴포넌트에 그대로 있음)
 	UFUNCTION(BlueprintPure, Category = "Combat") bool IsArmed() const;
+
+	// 꺼내기·넣기를 지금 시작할 수 있는지 (재장전 중에도 가능: 재장전을 취소하고 넣음)
+	bool CanSwitchWeaponNow() const;
 
 	// 손에 든 탄창을 붙일 소켓 이름 (무기의 탄창 컴포넌트가 손 탄창을 붙임)
 	FName GetMagazineSocketName() const { return MagazineSocketName; }
 
 protected:
+	//~ [컴포넌트]
+	// 장비 (가진 무기·손에 든 무기·몸에 표시 옵션, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UTPSCharacterEquipmentComponent> EquipmentComponent;
+
 	//~ [설정]
+	// 처음에 들고 시작하는 무기
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	TSubclassOf<ATPSWeapon> DefaultWeaponClass;
 
-	// 캐릭터 소켓 이름 규칙: 붙는 물건 이름만 (어느 손인지는 소켓의 부모 뼈가 정함, 'Socket' 접미사 없음, 같은 메시의 뼈 이름과 겹치지 않게)
-	//	- WeaponSocketName		: 무기를 붙일 소켓 (오른손 뼈)
+	// 캐릭터 소켓 이름 규칙: 붙는 물건 이름만 (몸의 어디인지는 소켓의 부모 뼈가 정함, 'Socket' 접미사 없음, 같은 메시의 뼈 이름과 겹치지 않게)
 	//	- MagazineSocketName	: 손에 든 탄창을 붙일 소켓 (왼손 뼈, 재장전 중 손 탄창, 소켓이 없으면 손 탄창을 보이지 않음)
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	FName WeaponSocketName = TEXT("Weapon");
-
+	//	- 무기 소켓은 장비 컴포넌트
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	FName MagazineSocketName = TEXT("Magazine");
-
-	//~ [상태]
-	// 현재 무기 (서버가 정하고 복제)
-	UPROPERTY(Replicated, VisibleInstanceOnly, BlueprintReadOnly, Category = "Combat")
-	TObjectPtr<ATPSWeapon> CurrentWeapon;
 
 
 	//~=====================================================================
@@ -183,7 +181,7 @@ public:
 	/**
 	 * 무기 요청 (클라이언트 -> 서버, 조작 주체가 무기를 통해 호출)
 	 *	- 상태 변경 요청(조준·사격·달리기)과 같은 캐릭터 채널로 보내 순서가 보장됨 (Reliable은 같은 액터 안에서만 순서를 지킴)
-	 *	- 받은 무기가 지금 든 무기일 때만 처리 (추후 무기 교체 중 도착한 요청 무시)
+	 *	- 재장전·사격 모드는 받은 무기가 지금 든 무기일 때만 처리, 발사는 내 무기면 넘김 (넣은 뒤 도착한 발도 발 번호를 처리해야 쏜 사람의 예측 탄 수가 맞음)
 	 *	- ServerFireWeapon		: 사격 출발점·방향, 발 번호, 쏜 시각(쏘는 쪽 시계)
 	 *	- ServerReloadWeapon	: 재장전 시작
 	 *	- ServerCycleFireMode	: 사격 모드를 다음 모드로 ("다음으로" 요청이라 연타해도 누른 횟수만큼 넘어감)
@@ -264,7 +262,10 @@ protected:
 
 public:
 	//~ [조회]
-	// 카메라 위치 (이번 프레임, 무기의 조준 시점이 사용, 카메라가 없는 캐릭터(AI)는 false)
+	// 조준 시점 (어디서 어느 쪽을 보는지, 비무장에서도 사용: 무기의 조준점, 조준 시점 복제, 서버 검증 기록)
+	void GetAimView(FVector& OutLocation, FVector& OutDirection) const;
+
+	// 카메라 위치 (이번 프레임, 조준 시점이 사용, 카메라가 없는 캐릭터(AI)는 false)
 	virtual bool GetCameraLocation(FVector& OutLocation) const { return false; }
 
 	// 조준 방향 (서버 사격 검증, 조준 회전 속도, 무기가 없을 때의 상하 조준이 사용)
@@ -276,7 +277,7 @@ public:
 	// 사격 준비 시간 (본인 화면의 발사 제한, 서버 검증, 몸 방향이 고정된 동작 뒤의 상체 회전 공용)
 	float GetReadyTime() const { return ReadyTime; }
 
-	// 조준 동기화 (무기의 사격 검증이 서버 검증 기록, 조준 컴포넌트가 다른 화면 조준 시점에 사용)
+	// 조준 동기화 (무기의 사격 검증이 서버 검증 기록에 사용)
 	UTPSCharacterAimSyncComponent* GetAimSyncComponent() const { return AimSyncComponent; }
 
 protected:

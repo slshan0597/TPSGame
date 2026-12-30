@@ -148,6 +148,15 @@ void UTPSWeaponFireComponent::OnEquipped()
 	}
 }
 
+// 손에서 떠남 (모든 화면): 방아쇠를 누른 채 넣어도 다시 꺼냈을 때 저절로 쏘지 않게 (다시 눌러야 쏨)
+void UTPSWeaponFireComponent::OnUnequipped()
+{
+	bTriggerHeld = false;
+	StanceShots  = 0;
+
+	CancelFire();
+}
+
 // 떨어뜨림 (서버): 바닥의 무기는 안전으로 (줍기 단계에서 호출)
 void UTPSWeaponFireComponent::OnDropped()
 {
@@ -457,7 +466,7 @@ bool UTPSWeaponFireComponent::PerformLocalFire()
 
 /**
  * 발사 요청 처리 (서버, 캐릭터의 ServerFireWeapon이 호출)
- *	- 받기: 처리한 발 번호 기록, 재장전 중·쏠 탄 없음이면 무시
+ *	- 받기: 처리한 발 번호 기록, 손에 들고 있지 않음·재장전 중·쏠 탄 없음이면 무시
  *	- 검증: FTPSWeaponShotValidator (발 번호·연사 속도·출발점·큰 각도, 원격 플레이어는 되감기로 준비 시간·경로·기대 방향)
  *	- 통과하면 약실 탄 소비, 정밀도만큼 흩뜨린 방향으로 판정용 총알 발사, 다른 화면에도 같은 방향 전달
  *	- 명중·데미지는 총알이 날아가면서 UTPSBulletBallisticsSubsystem이 처리
@@ -467,10 +476,12 @@ void UTPSWeaponFireComponent::HandleShot(const FVector& ShotOrigin, const FVecto
 	// 처리한 발 번호 기록 (통과·거부 모두, 쏜 사람의 예측 탄 수가 이 발까지 서버 결과로 맞춰짐)
 	LastProcessedShotIndex = FMath::Max(LastProcessedShotIndex, ShotIndex);
 
-	ATPSWeapon* Weapon = GetWeapon();
+	ATPSWeapon*				 Weapon			= GetWeapon();
+	const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
 
-	if (!Weapon || Weapon->GetReloadComponent()->IsReloading() || !Weapon->GetAmmoComponent()->CanFireRound()) return;
-	if (!ShotValidator.Validate(*this, ShotOrigin, ShotDirection, ShotIndex, ClientTime))					   return;
+	if (!Weapon || !OwnerCharacter || OwnerCharacter->GetWeapon() != Weapon)						return;
+	if (Weapon->GetReloadComponent()->IsReloading() || !Weapon->GetAmmoComponent()->CanFireRound()) return;
+	if (!ShotValidator.Validate(*this, ShotOrigin, ShotDirection, ShotIndex, ClientTime))			return;
 
 	// 통과 (약실 탄 소비 -> 탄창에서 다음 탄 장전)
 	Weapon->GetAmmoComponent()->ConsumeChamberedRound();

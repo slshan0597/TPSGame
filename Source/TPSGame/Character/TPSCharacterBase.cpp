@@ -3,6 +3,7 @@
 
 #include "Character/TPSCharacterBase.h"
 #include "Character/TPSCharacterAimSyncComponent.h"
+#include "Character/TPSCharacterEquipmentComponent.h"
 #include "Character/Animation/TPSCharacterAnimInstance.h"
 #include "Character/Presentation/TPSCharacterFXComponent.h"
 #include "Character/Presentation/TPSCharacterVoiceComponent.h"
@@ -15,10 +16,8 @@
 #include "Animation/AnimMontage.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/Controller.h"
-#include "Net/UnrealNetwork.h"
 
 ATPSCharacterBase::ATPSCharacterBase(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -33,6 +32,9 @@ ATPSCharacterBase::ATPSCharacterBase(const FObjectInitializer& ObjectInitializer
 
 	// 조준 동기화 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 다른 화면 조준 시점을 복제)
 	AimSyncComponent = CreateDefaultSubobject<UTPSCharacterAimSyncComponent>(TEXT("AimSyncComponent"));
+
+	// 장비 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 가진 무기와 손에 든 무기를 복제)
+	EquipmentComponent = CreateDefaultSubobject<UTPSCharacterEquipmentComponent>(TEXT("EquipmentComponent"));
 
 	// 총알 판정은 메시의 피직스 에셋(부위별 바디)으로 받음
 	//	- 캡슐은 무시: 몸을 감싼 캡슐이 먼저 맞으면 팔·다리 사이 빈 곳도 명중이 됨
@@ -77,19 +79,12 @@ void ATPSCharacterBase::BeginPlay()
 	HealthComponent->OnDeath.AddDynamic(this, &ATPSCharacterBase::HandleDeath);
 
 	// 무기는 서버에서만 생성하고, 복제를 통해 클라이언트에 나타남
-	if (HasAuthority() && DefaultWeaponClass) SpawnAndEquipWeapon(DefaultWeaponClass);
-}
-
-void ATPSCharacterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
-{
-	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
-
-	DOREPLIFETIME(ATPSCharacterBase, CurrentWeapon);
+	if (HasAuthority() && DefaultWeaponClass) EquipmentComponent->SpawnAndEquipWeapon(DefaultWeaponClass);
 }
 
 void ATPSCharacterBase::Destroyed()
 {
-	if (HasAuthority() && CurrentWeapon) CurrentWeapon->Destroy();
+	if (HasAuthority()) EquipmentComponent->DestroyWeapons();
 
 	Super::Destroyed();
 }
@@ -164,7 +159,7 @@ ETPSMoveState ATPSCharacterBase::GetMoveState() const
  */
 ETPSActionState ATPSCharacterBase::GetActionState() const
 {
-	if (CurrentWeapon && CurrentWeapon->GetReloadComponent()->IsReloading()) return ETPSActionState::Reloading;
+	if (GetWeapon() && GetWeapon()->GetReloadComponent()->IsReloading()) return ETPSActionState::Reloading;
 
 	return ETPSActionState::None;
 }
@@ -172,7 +167,7 @@ ETPSActionState ATPSCharacterBase::GetActionState() const
 // 끊긴 재장전: 서버가 취소할 때 저장한 멈춘 위치 (서버·본인 화면만 앎, 다른 화면에는 복제하지 않음)
 bool ATPSCharacterBase::HasInterruptedAction() const
 {
-	return CurrentWeapon && CurrentWeapon->GetReloadComponent()->HasInterruptedReload();
+	return GetWeapon() && GetWeapon()->GetReloadComponent()->HasInterruptedReload();
 }
 
 const FTPSActionRules& ATPSCharacterBase::GetCurrentRules() const
@@ -212,43 +207,22 @@ bool ATPSCharacterBase::IsWeaponReady() const
 
 
 //======================================================================
-// 무기 장착
+// 무기 (가진 무기와 손에 든 무기는 장비 컴포넌트)
 //======================================================================
 
-ATPSWeapon* ATPSCharacterBase::SpawnAndEquipWeapon(TSubclassOf<ATPSWeapon> WeaponClass)
+ATPSWeapon* ATPSCharacterBase::GetWeapon() const
 {
-	if (!HasAuthority() || !WeaponClass) return nullptr;
-
-	// 생성 설정
-	//	- 액터를 생성할 때 함꼐 넘길 설정 묶음
-	FActorSpawnParameters Params;
-
-	Params.Owner						  = this;	// 무기의 주인 = 이 캐릭터 (본인에게만 복제하는 무기 상태(탄창·약실·처리한 발 번호)를 이 캐릭터의 플레이어가 받음)
-	Params.Instigator					  = this;	// 무기를 사용한 캐릭터, "이 무기가 일으킨 일은 이 캐릭터의 책임"이라는 표시
-	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;	// 생성 위치에 다른 물체가 겹처 있어도 "무조건 생성"
-
-	// 무기 생성
-	ATPSWeapon* Weapon = GetWorld()->SpawnActor<ATPSWeapon>(WeaponClass, GetActorTransform(), Params);
-
-	if (Weapon)
-	{
-		// 무기를 캐릭터 메시의 소캣(손)에 붙임
-		//	- 'GetMesh()'						: 캐릭터의 스켈레탈 메시
-		//	- 'SnapToTargetNotIncludingScale'	: 붙이는 규칙 (위치/회전은 소켓에 맞춤, 무기 자신의 크기는 유지)
-		//	- 'WeaponSocketName'				: 붙일 위치 (기본 값은 오른손 뼈의 무기 소켓 'Weapon')
-		Weapon->AttachToComponent(GetMesh(), FAttachmentTransformRules::SnapToTargetNotIncludingScale, WeaponSocketName);
-
-		CurrentWeapon = Weapon;
-
-		Weapon->GetFireComponent()->OnEquipped();	// 사격 모드가 안전이면 기본 모드로
-	}
-
-	return Weapon;
+	return EquipmentComponent ? EquipmentComponent->GetCurrentWeapon() : nullptr;
 }
 
 bool ATPSCharacterBase::IsArmed() const
 {
-	return CurrentWeapon != nullptr;
+	return GetWeapon() != nullptr;
+}
+
+bool ATPSCharacterBase::CanSwitchWeaponNow() const
+{
+	return !IsDead() && GetCurrentRules().bCanStartAction;
 }
 
 
@@ -258,17 +232,17 @@ bool ATPSCharacterBase::IsArmed() const
 
 void ATPSCharacterBase::StartFire()
 {
-	if (!IsDead() && CurrentWeapon) CurrentWeapon->GetFireComponent()->StartFire();
+	if (!IsDead() && GetWeapon()) GetWeapon()->GetFireComponent()->StartFire();
 }
 
 void ATPSCharacterBase::StopFire()
 {
-	if (CurrentWeapon) CurrentWeapon->GetFireComponent()->StopFire();
+	if (GetWeapon()) GetWeapon()->GetFireComponent()->StopFire();
 }
 
 void ATPSCharacterBase::Reload()
 {
-	if (CurrentWeapon && CanStartActionNow()) CurrentWeapon->GetReloadComponent()->RequestReload();
+	if (GetWeapon() && CanStartActionNow()) GetWeapon()->GetReloadComponent()->RequestReload();
 }
 
 /**
@@ -282,28 +256,29 @@ void ATPSCharacterBase::Reload()
  */
 void ATPSCharacterBase::CycleFireMode()
 {
-	if (!CurrentWeapon || !IsUpperBodyFree() || !GetCurrentRules().bCanSwitchFireMode || CurrentWeapon->GetFireComponent()->IsTriggerActive()) return;
+	if (!GetWeapon() || !IsUpperBodyFree() || !GetCurrentRules().bCanSwitchFireMode || GetWeapon()->GetFireComponent()->IsTriggerActive()) return;
 
-	ServerCycleFireMode(CurrentWeapon);
+	ServerCycleFireMode(GetWeapon());
 }
 
 /**
  * 무기 요청 (서버)
- *	- 받은 무기가 지금 든 무기일 때만 무기에 넘김
+ *	- 재장전·사격 모드: 받은 무기가 지금 든 무기일 때만 무기에 넘김
+ *	- 발사: 내 무기면 넘김 (손에 들고 있는지는 사격 컴포넌트가 발 번호를 기록한 뒤 확인)
  */
 void ATPSCharacterBase::ServerFireWeapon_Implementation(ATPSWeapon* Weapon, FVector_NetQuantize ShotOrigin, FVector_NetQuantizeNormal ShotDirection, int32 ShotIndex, float ClientTime)
 {
-	if (Weapon && Weapon == CurrentWeapon) Weapon->GetFireComponent()->HandleShot(ShotOrigin, ShotDirection, ShotIndex, ClientTime);
+	if (Weapon && Weapon->GetOwner() == this) Weapon->GetFireComponent()->HandleShot(ShotOrigin, ShotDirection, ShotIndex, ClientTime);
 }
 
 void ATPSCharacterBase::ServerReloadWeapon_Implementation(ATPSWeapon* Weapon)
 {
-	if (Weapon && Weapon == CurrentWeapon) Weapon->GetReloadComponent()->StartReload();
+	if (Weapon && Weapon == GetWeapon()) Weapon->GetReloadComponent()->StartReload();
 }
 
 void ATPSCharacterBase::ServerCycleFireMode_Implementation(ATPSWeapon* Weapon)
 {
-	if (Weapon && Weapon == CurrentWeapon && !IsDead()) Weapon->GetFireComponent()->CycleFireModeOnServer();
+	if (Weapon && Weapon == GetWeapon() && !IsDead()) Weapon->GetFireComponent()->CycleFireModeOnServer();
 }
 
 
@@ -318,7 +293,7 @@ void ATPSCharacterBase::ServerCycleFireMode_Implementation(ATPSWeapon* Weapon)
  */
 void ATPSCharacterBase::InterruptAction()
 {
-	if (CurrentWeapon) CurrentWeapon->GetReloadComponent()->CancelReload();
+	if (GetWeapon()) GetWeapon()->GetReloadComponent()->CancelReload();
 }
 
 /**
@@ -328,7 +303,7 @@ void ATPSCharacterBase::InterruptAction()
  */
 void ATPSCharacterBase::ResumeAction()
 {
-	if (CurrentWeapon && HasInterruptedAction()) CurrentWeapon->GetReloadComponent()->StartReload();
+	if (GetWeapon() && HasInterruptedAction()) GetWeapon()->GetReloadComponent()->StartReload();
 }
 
 /**
@@ -428,7 +403,42 @@ void ATPSCharacterBase::Landed(const FHitResult& Hit)
 //======================================================================
 
 /**
- * 조준 방향 = 컨트롤러의 시점 (무기의 조준 시점과 같은 기준)
+ * 조준 시점 (무기의 조준점, 조준 시점 복제, 서버 검증 공용)
+ *	- 'Controller'			: 내 캐릭터, 서버의 AI, 서버가 보는 원격 플레이어 (서버는 모든 캐릭터의 컨트롤러를 가짐 -> 서버 검증도 클라이언트와 같은 기준)
+ *	- 플레이어 위치			: GetCameraLocation (정조준이면 총의 조준기 뒤, 이번 프레임 값, 'GetPlayerViewPoint'는 카메라 매니저가 모든 Tick 뒤에 갱신해서 이 시점에는 한 프레임 전 값)
+ *	- 'GetPlayerViewPoint'	: 카메라 컴포넌트가 없는 경우(AI 등) 위치, AI는 눈 위치
+ *	- 'GetControlRotation'	: 이번 프레임 입력이 반영된 조준 회전 (카메라가 이 회전을 따르므로 방향은 이것을 사용, AI는 포커스 방향)
+ *	- 컨트롤러 없음			: 클라이언트 화면의 다른 플레이어 -> 서버가 복제한 조준 시점 (쏜 사람 화면과 같은 조준선 -> 같은 조준점·자세)
+ *	- 'GetPawnViewLocation'	: 캐릭터 눈 높이 위치 (복제된 조준 시점을 아직 받지 못했을 때)
+ *	- 'GetBaseAimRotation'	: 조준 각도, 위아래 각도가 1바이트로 자동 복제됨 (복제된 조준 시점을 아직 받지 못했을 때)
+ */
+void ATPSCharacterBase::GetAimView(FVector& OutLocation, FVector& OutDirection) const
+{
+	const AController* OwnerController = GetController();
+	FRotator		   ViewRotation;
+
+	if (OwnerController)
+	{
+		if (!GetCameraLocation(OutLocation))
+		{
+			FRotator UnusedRotation;
+
+			OwnerController->GetPlayerViewPoint(OutLocation, UnusedRotation);
+		}
+
+		ViewRotation = OwnerController->GetControlRotation();
+	}
+	else if (!AimSyncComponent->GetProxyAimView(OutLocation, ViewRotation))
+	{
+		OutLocation  = GetPawnViewLocation();
+		ViewRotation = GetBaseAimRotation();
+	}
+
+	OutDirection = ViewRotation.Vector();
+}
+
+/**
+ * 조준 방향 = 컨트롤러의 시점 (조준 시점과 같은 기준)
  *	- 엔진 기본값은 플레이어에게 화면 카메라의 방향을 돌려줌 -> 프리룩처럼 화면만 돌리면 실제 조준과 달라짐
  *	- 컨트롤러가 없으면(다른 화면의 플레이어) 엔진 기본값 (몸 방향 + 복제된 상하 각도)
  */
@@ -475,11 +485,11 @@ void ATPSCharacterBase::PlayFireAnimation(bool bDryFire)
  */
 void ATPSCharacterBase::OnFireStanceEnded()
 {
-	if (!CurrentWeapon || CurrentWeapon->GetFireComponent()->ConsumeStanceShots() < FireReleaseMinShots) return;
+	if (!GetWeapon() || GetWeapon()->GetFireComponent()->ConsumeStanceShots() < FireReleaseMinShots) return;
 
 	if (VoiceComponent) VoiceComponent->PlayFireRelease();
 
-	if (CurrentWeapon->GetFXComponent()) CurrentWeapon->GetFXComponent()->PlayBarrelSmoke();
+	if (GetWeapon()->GetFXComponent()) GetWeapon()->GetFXComponent()->PlayBarrelSmoke();
 
 	ServerBarrelSmoke();
 }
@@ -493,7 +503,7 @@ void ATPSCharacterBase::ServerBarrelSmoke_Implementation()
 // 모든 화면 (쏜 사람 화면은 OnFireStanceEnded에서 이미 재생)
 void ATPSCharacterBase::MulticastBarrelSmoke_Implementation()
 {
-	if (!IsLocallyControlled() && CurrentWeapon && CurrentWeapon->GetFXComponent()) CurrentWeapon->GetFXComponent()->PlayBarrelSmoke();
+	if (!IsLocallyControlled() && GetWeapon() && GetWeapon()->GetFXComponent()) GetWeapon()->GetFXComponent()->PlayBarrelSmoke();
 }
 
 /**
@@ -506,5 +516,5 @@ void ATPSCharacterBase::PlayMotionFX()
 {
 	if (FXComponent) FXComponent->PlayMovement();
 
-	if (CurrentWeapon && CurrentWeapon->GetFXComponent()) CurrentWeapon->GetFXComponent()->PlaySway(CurrentWeapon->GetActorLocation());
+	if (GetWeapon() && GetWeapon()->GetFXComponent()) GetWeapon()->GetFXComponent()->PlaySway(GetWeapon()->GetActorLocation());
 }

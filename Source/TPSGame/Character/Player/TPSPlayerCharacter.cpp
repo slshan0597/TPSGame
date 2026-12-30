@@ -4,6 +4,7 @@
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Character/Player/TPSPlayerCameraComponent.h"
 #include "Character/TPSCharacterAimSyncComponent.h"
+#include "Character/TPSCharacterEquipmentComponent.h"
 #include "Character/Movement/TPSCharacterMovementComponent.h"
 #include "Character/Movement/TPSCharacterMoveStateComponent.h"
 #include "Character/Movement/TPSCharacterParkourComponent.h"
@@ -236,6 +237,7 @@ void ATPSPlayerCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInput
 	EIC->BindAction(CrouchAction,	ETriggerEvent::Completed, MoveState, &UTPSCharacterMoveStateComponent::OnCrouchReleased);
 	EIC->BindAction(FreeLookAction, ETriggerEvent::Started,   this,		 &ATPSPlayerCharacter::OnFreeLookPressed);
 	EIC->BindAction(FreeLookAction, ETriggerEvent::Completed, this,		 &ATPSPlayerCharacter::OnFreeLookReleased);
+	EIC->BindAction(HolsterAction,	ETriggerEvent::Started,   this,		 &ATPSPlayerCharacter::OnHolsterPressed);
 }
 
 /**
@@ -599,15 +601,16 @@ void ATPSPlayerCharacter::ServerSetCombatState_Implementation(ETPSAimStage NewAi
 /**
  * 조준·사격 중인지 (이동 상태 컴포넌트의 WantsSprint가 사용, 켜져 있으면 달리기가 양보)
  *	- 누름 상태는 본인 컴퓨터만 알고, 서버/다른 플레이어는 복제된 실제 상태(AimStage, bIsFiring)로 판정
+ *	- 비무장이면 사격 키는 아무 일도 하지 않으므로 달리기를 막지 않음
  */
 bool ATPSPlayerCharacter::HasCombatInput() const
 {
-	return bADSHeld || bFireHeld || IsADS() || bIsFiring;
+	return bADSHeld || (bFireHeld && IsArmed()) || IsADS() || bIsFiring;
 }
 
 
 //======================================================================
-// 재장전·사격 모드
+// 재장전·사격 모드·꺼내기와 넣기
 //======================================================================
 
 void ATPSPlayerCharacter::OnReloadPressed()
@@ -617,6 +620,9 @@ void ATPSPlayerCharacter::OnReloadPressed()
 
 // 사격 모드 변경 (서버가 다음 모드로 바꾸고 복제, 레버·HUD·조정간 소리는 복제가 도착하면)
 void ATPSPlayerCharacter::OnFireModePressed() { CycleFireMode(); }
+
+// 무기 꺼내기·넣기 (서버가 손에 든 무기를 바꾸고 복제)
+void ATPSPlayerCharacter::OnHolsterPressed() { EquipmentComponent->RequestToggleWeapon(); }
 
 /**
  * 자동 재장전 (본인 화면에서만, Tick)

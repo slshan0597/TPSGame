@@ -65,8 +65,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 ADSAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireAction;
 	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 ReloadAction;
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireModeAction;	// 사격 모드 변경 (B)
-	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FreeLookAction;	// 프리룩 (Left Alt, 누르는 동안)
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FireModeAction;	// 사격 모드 변경
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 FreeLookAction;	// 프리룩 (누르는 동안)
+	UPROPERTY(EditDefaultsOnly, Category = "Input") TObjectPtr<UInputAction>		 HolsterAction;		// 무기 꺼내기·넣기
 
 private:
 	//~ [이벤트] 키 입력 (SetupPlayerInputComponent가 연결)
@@ -177,13 +178,14 @@ private:
 
 
 	//~=====================================================================
-	//~ 재장전·사격 모드
+	//~ 재장전·사격 모드·꺼내기와 넣기
 	//~=====================================================================
 
 private:
 	//~ [이벤트] 키 입력 (SetupPlayerInputComponent가 연결)
 	void OnReloadPressed();
 	void OnFireModePressed();
+	void OnHolsterPressed();
 
 	//~ [동작]
 	// 자동 재장전 (동작 시작 가능 + 사격 상태 아님 + 쏠 탄 없음 + 재장전할 것이 있음이 충족되는 순간 시도)

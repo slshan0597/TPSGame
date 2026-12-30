@@ -83,8 +83,10 @@ public:
 	//~ [동작]
 	// 장착 / 떨어뜨림 (서버 전용, 캐릭터가 호출)
 	//	- OnEquipped	: 사격 모드가 안전이면 기본 모드로 (등에 맸다가 다시 들면 고른 모드 유지)
+	//	- OnUnequipped	: 손에서 떠나면 방아쇠·사격 자세를 처음으로 (모든 화면, 장비 컴포넌트가 호출)
 	//	- OnDropped		: 바닥에 떨어뜨리면 안전으로 (줍기 단계에서 호출)
 	void OnEquipped();
+	void OnUnequipped();
 	void OnDropped();
 
 	// 사격 모드를 목록 순서대로 다음 모드로 (서버, 캐릭터의 ServerCycleFireMode가 호출, 안전은 건너뜀)

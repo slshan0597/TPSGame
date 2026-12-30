@@ -3,8 +3,6 @@
 
 #include "Character/TPSCharacterAimSyncComponent.h"
 #include "Character/TPSCharacterBase.h"
-#include "Item/Weapon/TPSWeapon.h"
-#include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Engine/World.h"
 #include "Net/UnrealNetwork.h"
 
@@ -43,7 +41,7 @@ void UTPSCharacterAimSyncComponent::GetLifetimeReplicatedProps(TArray<FLifetimeP
  * 서버 사격 검증 상태 (서버의 Tick에서 매 프레임)
  *	- 사격 가능 시작 시각: 사격 불가 -> 가능이 되면 기록 (처음 한 번은 이미 준비된 것으로 봄 -> 쏘는 쪽 준비 시간의 시작값 0과 같음)
  *	- 조준 회전 속도: 지난 프레임과 조준 방향의 각도 차 / 시간, 부드럽게 (클라이언트 회전 정보가 프레임마다 고르게 오지 않음)
- *	- 상태 기록: 조준선(무기의 조준 시점과 같은 기준), 캐릭터 위치, 사격 가능 후 지난 시간, 조준 회전 속도
+ *	- 상태 기록: 조준선(캐릭터의 조준 시점), 캐릭터 위치, 사격 가능 후 지난 시간, 조준 회전 속도
  *	  (최근 ServerStateHistoryTime초, 원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사)
  */
 void UTPSCharacterAimSyncComponent::UpdateServerFireState(float DeltaSeconds)
@@ -82,19 +80,16 @@ void UTPSCharacterAimSyncComponent::UpdateServerFireState(float DeltaSeconds)
 	LastServerAimRotation = AimRotation;
 
 	// 상태 기록, 오래된 것은 앞에서부터 제거
-	if (ATPSWeapon* Weapon = OwnerCharacter->GetWeapon())
-	{
-		FTPSServerStateSample& Sample = ServerStateHistory.AddDefaulted_GetRef();
+	FTPSServerStateSample& Sample = ServerStateHistory.AddDefaulted_GetRef();
 
-		Sample.Time			 = Now;
-		Sample.ActorLocation = OwnerCharacter->GetActorLocation();
-		Sample.ReadyElapsed  = bCanFire ? Now - ServerFireAllowedSince : -1.f;
-		Sample.AimTurnSpeed  = ServerAimTurnSpeed;
+	Sample.Time			 = Now;
+	Sample.ActorLocation = OwnerCharacter->GetActorLocation();
+	Sample.ReadyElapsed  = bCanFire ? Now - ServerFireAllowedSince : -1.f;
+	Sample.AimTurnSpeed  = ServerAimTurnSpeed;
 
-		Weapon->GetAimComponent()->GetAimView(Sample.ViewLocation, Sample.ViewDirection);
+	OwnerCharacter->GetAimView(Sample.ViewLocation, Sample.ViewDirection);
 
-		ServerCameraOffset = OwnerCharacter->GetControlRotation().UnrotateVector(Sample.ViewLocation - Sample.ActorLocation);
-	}
+	ServerCameraOffset = OwnerCharacter->GetControlRotation().UnrotateVector(Sample.ViewLocation - Sample.ActorLocation);
 
 	int32 ExpiredCount = 0;
 
@@ -113,7 +108,7 @@ void UTPSCharacterAimSyncComponent::HandleServerMovementUpdated(float DeltaSecon
 {
 	const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
 
-	if (!OwnerCharacter || OwnerCharacter->IsLocallyControlled() || !OwnerCharacter->GetWeapon() || !bServerFireStateInitialized) return;
+	if (!OwnerCharacter || OwnerCharacter->IsLocallyControlled() || !bServerFireStateInitialized) return;
 
 	const float	   Now			   = static_cast<float>(GetWorld()->GetTimeSeconds());
 	const FRotator ControlRotation = OwnerCharacter->GetControlRotation();
@@ -154,15 +149,14 @@ float UTPSCharacterAimSyncComponent::GetServerReadyElapsed() const
  */
 void UTPSCharacterAimSyncComponent::UpdateReplicatedAimView()
 {
-	ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
-	ATPSWeapon*		   Weapon		  = OwnerCharacter ? OwnerCharacter->GetWeapon() : nullptr;
+	const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
 
-	if (!Weapon) return;
+	if (!OwnerCharacter) return;
 
 	FVector ViewLocation;
 	FVector ViewDirection;
 
-	Weapon->GetAimComponent()->GetAimView(ViewLocation, ViewDirection);
+	OwnerCharacter->GetAimView(ViewLocation, ViewDirection);
 
 	RepAimView.ViewOffset = ViewDirection.Rotation().UnrotateVector(ViewLocation - OwnerCharacter->GetActorLocation());
 	RepAimView.Direction  = ViewDirection;

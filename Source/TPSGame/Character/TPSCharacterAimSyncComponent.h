@@ -34,7 +34,7 @@ struct FTPSRepAimView
  *	- 서버 사격 검증 기록	: 서버가 매 Tick + 원격 플레이어의 이동마다 조준선·위치·사격 가능 후 지난 시간·조준 회전 속도를 기록
  *							  -> 무기의 사격 검증(사격 컴포넌트의 FTPSWeaponShotValidator)이 원격 플레이어의 발사 요청을 쏜 시각의 상태로 검사 (되감기)
  *	- 다른 화면 조준 시점	: 서버가 조준 시점을 보내고(쏜 사람 본인 제외), 클라이언트 화면의 다른 플레이어는 받은 값을 부드럽게 따라감
- *							  -> 무기의 조준 컴포넌트(GetAimView)가 사용
+ *							  -> 캐릭터의 조준 시점(GetAimView)이 사용
  *	- 갱신은 캐릭터의 Tick이 호출 (컴포넌트 Tick 없음 -> 캐릭터 Tick 안의 순서가 그대로), 이동마다 기록은 BeginPlay에서 캐릭터의 이동 알림에 연결
  *	- 무기와 따로 둠: 기록하는 값이 모두 캐릭터의 것(카메라·컨트롤러 회전, 위치, 사격 가능 상태) -> 무기를 바꿔도 기록이 이어짐
  *	- 설정: 캐릭터 BP의 컴포넌트 패널에서 이 컴포넌트(AimSyncComponent)를 선택해 지정
@@ -121,7 +121,7 @@ public:
 	void UpdateProxyAimView(float DeltaSeconds);
 
 	//~ [조회]
-	// 클라이언트 화면의 다른 플레이어 조준 시점 (서버가 복제한 값을 부드럽게 따라간 것, 무기의 GetAimView가 사용, 아직 받지 못했으면 false)
+	// 클라이언트 화면의 다른 플레이어 조준 시점 (서버가 복제한 값을 부드럽게 따라간 것, 캐릭터의 GetAimView가 사용, 아직 받지 못했으면 false)
 	bool GetProxyAimView(FVector& OutLocation, FRotator& OutRotation) const;
 
 protected:
