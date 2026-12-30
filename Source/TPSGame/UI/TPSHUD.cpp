@@ -3,24 +3,24 @@
 
 #include "UI/TPSHUD.h"
 #include "Character/TPSCharacterTypes.h"
-#include "Character/Player/TPSPlayerCharacter.h"
 #include "Character/Movement/TPSCharacterMoveStateComponent.h"
+#include "Character/Player/TPSPlayerCharacter.h"
 #include "Character/Status/TPSCharacterHealthComponent.h"
 #include "Inventory/TPSInventoryComponent.h"
+#include "Item/TPSItemData.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Item/Weapon/Action/TPSWeaponFireComponent.h"
 #include "Item/Weapon/Feed/TPSWeaponAmmoComponent.h"
-#include "Item/TPSItemData.h"
-#include "GameFramework/PlayerController.h"
-#include "Engine/Canvas.h"
-#include "Engine/Engine.h"
-#include "Engine/Font.h"
-#include "Engine/World.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/StaticMeshComponent.h"
-#include "Engine/StaticMesh.h"
+#include "Engine/Canvas.h"
 #include "Engine/CollisionProfile.h"
+#include "Engine/Engine.h"
+#include "Engine/Font.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
 ATPSHUD::ATPSHUD()
@@ -65,7 +65,7 @@ void ATPSHUD::DrawHUD()
 
 	if (!Canvas) return;
 
-	UFont*				 Font   = GEngine->GetMediumFont();
+	UFont* Font = GEngine->GetMediumFont();
 	ATPSPlayerCharacter* Player = Cast<ATPSPlayerCharacter>(GetOwningPawn());
 
 	if (!Player || Player->IsDead()) return;
@@ -90,6 +90,11 @@ void ATPSHUD::DrawHUD()
 	}
 }
 
+
+//======================================================================
+// 크로스헤어
+//======================================================================
+
 /**
  * 크로스헤어 (적응형)
  *	- 가운데 빈 간격 = 기본(조준 4 / 비조준 8) + 반동으로 총구가 크로스헤어에서 벗어난 각도를 화면 픽셀로 바꾼 값
@@ -111,11 +116,16 @@ void ATPSHUD::DrawCrosshair(float CenterX, float CenterY, bool bAiming, float De
 	//		|
 	//	-		-
 	//		|
-	DrawLine(CenterX - Gap - Len, CenterY,			   CenterX - Gap,		CenterY,			 Color, 2.f);	// 왼쪽
-	DrawLine(CenterX + Gap,		  CenterY,			   CenterX + Gap + Len, CenterY,			 Color, 2.f);	// 오른쪽
-	DrawLine(CenterX,			  CenterY - Gap - Len, CenterX,				CenterY - Gap,		 Color, 2.f);	// 위
-	DrawLine(CenterX,			  CenterY + Gap,	   CenterX,				CenterY + Gap + Len, Color, 2.f);	// 아래
+	DrawLine(CenterX - Gap - Len, CenterY, CenterX - Gap, CenterY, Color, 2.f);	// 왼쪽
+	DrawLine(CenterX + Gap, CenterY, CenterX + Gap + Len, CenterY, Color, 2.f);	// 오른쪽
+	DrawLine(CenterX, CenterY - Gap - Len, CenterX, CenterY - Gap, Color, 2.f);	// 위
+	DrawLine(CenterX, CenterY + Gap, CenterX, CenterY + Gap + Len, Color, 2.f);	// 아래
 }
+
+
+//======================================================================
+// 총구 가림 표시 (월드에 놓는 O / X)
+//======================================================================
 
 /**
  * 총구 가림 표시 (무기가 준비된 상태에서만)
@@ -123,7 +133,6 @@ void ATPSHUD::DrawCrosshair(float CenterX, float CenterY, bool bAiming, float De
  *	- 월드에 놓는 평면: 맞은 면의 법선을 따라 눕히고, 앞에 있는 물체(다리·엄폐물)에 가려짐
  *	- 위치: 착탄 지점에서 카메라 쪽으로 MarkerCameraOffset (카메라를 향한 선 위라 화면 위치는 그대로, 깊이만 앞으로)
  *	- 크기: 화면에서 MarkerPixelSize 픽셀 (깊이 x 2 x tan(시야각 절반) / 화면 너비 = 픽셀 하나의 월드 크기)
- *	- 달리기/공중/재장전 등 사격 불가 상태는 총을 내려 총구 방향이 조준과 무관하므로 표시하지 않음 (검사도 생략)
  *	- 실제로 쏠 수 있을 때만 표시: 달리기·공중·파쿠르·재장전 등 사격 불가 상태와 그 뒤의 준비 시간에는 총구 방향이 조준과 무관함 (검사도 생략)
  */
 void ATPSHUD::UpdateMuzzleMarker()
@@ -189,17 +198,10 @@ void ATPSHUD::UpdateMuzzleMarker()
 	MuzzleMarker->SetVisibility(true);
 }
 
-// 글자를 화면 "가로 가운데"에 그리는 도우미 함수
-void ATPSHUD::DrawCenteredText(const FString& Text, const FLinearColor& Color, float Y, UFont* Font, float Scale)
-{
-	float Width = 0.f, Height = 0.f;
 
-	// 해당 폰트와 스케일로 글자를 그렸을 때의 너비와 높이를 미리 잼
-	GetTextSize(Text, Width, Height, Font, Scale);
-
-	// 화면 중앙에서 글자 너비의 절반만큼 왼쪽에서 시작 -> 글자의 가운데가 화면 중앙에 옴
-	DrawText(Text, Color, Canvas->ClipX * 0.5f - Width * 0.5f, Y, Font, Scale);
-}
+//======================================================================
+// 상태 글자 (체력, 탄약, 사격 모드, 재장전, 일어서기 불가)
+//======================================================================
 
 // 체력과 탄약
 void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
@@ -215,10 +217,10 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 		DrawText(
 			FString::Printf(TEXT("HP  %.0f / %.0f"), Health->GetHealth(), Health->GetMaxHealth()),	// 글자, '%.0f' : 소수점을 제거하여 출력
 			FLinearColor::LerpUsingHSV(FLinearColor::Red, FLinearColor::Green, Ratio),				// 색, 체력 비율에 따른 그라데이션 효과
-			40.f,		// X
-			Bottom,		// Y
-			Font,		// 폰트
-			1.5f		// 크기 배율
+			40.f,	// X
+			Bottom,	// Y
+			Font,	// 폰트
+			1.5f	// 크기 배율
 		);
 	}
 
@@ -226,13 +228,13 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 	if (const ATPSWeapon* Weapon = Player->GetWeapon())
 	{
 		const UTPSInventoryComponent* Inventory = Player->GetInventory();
-		const int32					  Reserve	= Inventory ? Inventory->GetAmmo(Weapon->GetAmmoType()) : 0;
+		const int32					  Reserve   = Inventory ? Inventory->GetAmmo(Weapon->GetAmmoType()) : 0;
 		const UTPSItemData*			  AmmoItem  = Weapon->GetAmmoItem();
 
 		// 탄약 이름: 탄약 아이템의 표시 이름 (비어 있으면 에셋 이름, 탄약 아이템이 없으면 '-')
 		const FString AmmoName = !AmmoItem ? FString(TEXT("-"))
-										   : AmmoItem->DisplayName.IsEmpty() ? AmmoItem->GetName()
-																			 : AmmoItem->DisplayName.ToString();
+			: AmmoItem->DisplayName.IsEmpty() ? AmmoItem->GetName()
+			: AmmoItem->DisplayName.ToString();
 
 		// 총에 든 탄 (탄창 + 약실)
 		//	- 탄창 크기보다 많으면 넘친 만큼 '+' (ex_ '30+1'), 아니면 탄 수만 (ex_ '30', '0')
@@ -241,8 +243,8 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 		const int32					   Loaded	  = Ammo->GetCurrentAmmo();
 		const int32					   Size		  = Ammo->GetMagazineSize();
 		const FString				   LoadedText = !Ammo->HasMagazine() ? FString(TEXT("-"))
-																		 : Loaded > Size ? FString::Printf(TEXT("%d+%d"), Size, Loaded - Size)
-																						 : FString::FromInt(Loaded);
+			: Loaded > Size ? FString::Printf(TEXT("%d+%d"), Size, Loaded - Size)
+			: FString::FromInt(Loaded);
 		const FString AmmoText = FString::Printf(TEXT("%s / %d  %s"), *LoadedText, Reserve, *AmmoName);
 
 		// 화면 오른쪽 아래에 노란색으로 그림
@@ -268,4 +270,16 @@ void ATPSHUD::DrawPlayerStatus(ATPSPlayerCharacter* Player, UFont* Font)
 			DrawCenteredText(TEXT("RELOADING..."), FLinearColor::Yellow, Canvas->ClipY * 0.6f, Font, 1.5f);
 		}
 	}
+}
+
+// 글자를 화면 "가로 가운데"에 그리는 도우미 함수
+void ATPSHUD::DrawCenteredText(const FString& Text, const FLinearColor& Color, float Y, UFont* Font, float Scale)
+{
+	float Width = 0.f, Height = 0.f;
+
+	// 해당 폰트와 스케일로 글자를 그렸을 때의 너비와 높이를 미리 잼
+	GetTextSize(Text, Width, Height, Font, Scale);
+
+	// 화면 중앙에서 글자 너비의 절반만큼 왼쪽에서 시작 -> 글자의 가운데가 화면 중앙에 옴
+	DrawText(Text, Color, Canvas->ClipX * 0.5f - Width * 0.5f, Y, Font, Scale);
 }

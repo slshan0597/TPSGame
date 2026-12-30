@@ -31,23 +31,31 @@ class TPSGAME_API UTPSInventoryComponent : public UActorComponent
 {
 	GENERATED_BODY()
 
-public:	
+public:
 	UTPSInventoryComponent();
 
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
-	// 탄약
+protected:
+	virtual void BeginPlay() override;
+
+public:
+	//~ [조회]
+	// 이 구경의 예비 탄약 수 (없으면 0)
 	int32 GetAmmo(ETPSAmmoType Type) const;
+
+	//~ [동작]
+	// 예비 탄약 넣기 / 꺼내기 (서버, 꺼내기는 실제로 꺼낸 수를 돌려줌)
 	void  AddAmmo(ETPSAmmoType Type, int32 Count);
 	int32 ConsumeAmmo(ETPSAmmoType Type, int32 Wanted);
 
 protected:
-	virtual void BeginPlay() override;
-
+	//~ [설정]
 	// 레이드 시작 시 지급할 탄약
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory")
 	TArray<FTPSAmmoStack> StartingAmmo;
 
 private:
+	//~ [상태]
 	UPROPERTY(Replicated) TArray<FTPSAmmoStack> AmmoStacks;
 };

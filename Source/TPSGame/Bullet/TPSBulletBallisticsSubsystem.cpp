@@ -2,94 +2,27 @@
 
 
 #include "Bullet/TPSBulletBallisticsSubsystem.h"
-#include "Item/Ammo/TPSAmmoFragment.h"
 #include "Bullet/TPSBulletImpactSet.h"
 #include "Bullet/TPSBulletImpactSubsystem.h"
+#include "Item/Ammo/TPSAmmoFragment.h"
+#include "Audio/TPSAudioLibrary.h"
 #include "Core/TPSTypes.h"
-#include "GameFramework/Pawn.h"
-#include "GameFramework/Controller.h"
-#include "GameFramework/PlayerController.h"
-#include "GameFramework/DamageType.h"
-#include "Kismet/GameplayStatics.h"
 #include "DrawDebugHelpers.h"
 #include "Engine/World.h"
-#include "NiagaraFunctionLibrary.h"
+#include "GameFramework/Controller.h"
+#include "GameFramework/DamageType.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
 #include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Sound/SoundBase.h"
-#include "Audio/TPSAudioLibrary.h"
 
-/**
- * 총알 발사
- *	- 효과는 화면이 있는 컴퓨터만 (데디케이티드 서버 제외), 이 화면에 맞게 고름
- *	  예광탄			: 예광탄인 발 (탄약의 예광탄 주기, 모든 화면에서 같은 발 번호 -> 같은 결과)
- *	  지나가는 소리		: 쏜 사람이 아닌 화면, 모든 발 (실제 탄은 모두 지나가는 소리를 냄, 겹침은 사운드 큐의 Concurrency가 제한)
- *	- 예광탄은 총알이 처음 이동할 때 Tick에서 생성 (StartTracer)
- */
-void UTPSBulletBallisticsSubsystem::FireBullet(const UTPSAmmoFragment& Ammo, const FTPSBulletLaunch& Launch)
-{
-	FTPSBullet& Bullet = Bullets.AddDefaulted_GetRef();
 
-	Bullet.Launch	= Launch;
-	Bullet.Ammo		= &Ammo;
-	Bullet.Location = Launch.Origin;
-	Bullet.Velocity = Launch.Velocity;
-
-	if (GetWorld()->GetNetMode() == NM_DedicatedServer) return;
-
-	Bullet.bFlybyPending = !Launch.bShooterView && Ammo.FlybySound != nullptr;
-}
-
-// 예광탄이 총구에서 총알 속력까지 가속하는 시간 (초, 화면용, 판정과 무관)
-//	- 총알은 한 프레임에 약 15m를 가서, 그대로 따라가면 총구 근처의 움직임이 보이지 않음
-//	- 가속이 끝난 뒤에는 총알과 같은 속력이고, 이 시간의 절반만큼 늦게 도착
-static constexpr double TracerEaseTime = 0.1;
-
-/**
- * 예광탄 생성 (총알이 처음 이동한 프레임, 위치·길이는 MoveTracer가 정함)
- */
-void UTPSBulletBallisticsSubsystem::StartTracer(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo) const
-{
-	if (!Ammo.TracerSystem || !Ammo.IsTracerShot(Bullet.Launch.ShotIndex)) return;
-
-	Bullet.Tracer = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
-		this,
-		Ammo.TracerSystem.Get(),
-		Bullet.Launch.Origin,
-		Bullet.Launch.Velocity.Rotation(),
-		FVector::OneVector,
-		false,
-		true,
-		ENCPoolMethod::AutoRelease);
-}
-
-/**
- * 예광탄 이동
- *	- 앞 끝	: 총구에서 TracerEaseTime 동안 가속, 그 뒤 총알과 같은 속력 (발사 후 시간으로 계산해 프레임 속도와 무관, 총알이 도달한 위치를 넘지 않음)
- *	- 길이	: TracerLength, 총구 뒤로 나오지 않음
- *	- 컴포넌트 위치 = 꼬리, 앞 끝은 진행 방향(X)으로 길이만큼 앞 (나이아가라 User 파라미터 'TracerTip')
- */
-bool UTPSBulletBallisticsSubsystem::MoveTracer(const FTPSBullet& Bullet, const FVector& End)
-{
-	UNiagaraComponent*		Tracer = Bullet.Tracer.Get();
-	const UTPSAmmoFragment* Ammo   = Bullet.Ammo.Get();
-
-	if (!Tracer || !Ammo) return true;
-
-	const FVector& Origin	 = Bullet.Launch.Origin;
-	const FVector  Direction = (End - Origin).GetSafeNormal();
-	const double   Traveled  = FVector::Dist(Origin, End);
-	const double   Speed	 = Bullet.Launch.Velocity.Size();
-	const double   Time		 = Bullet.Age;
-	const double   Eased	 = Time < TracerEaseTime ? Speed * Time * Time / (2.0 * TracerEaseTime) : Speed * (Time - TracerEaseTime * 0.5);
-	const double   Head		 = FMath::Min(Traveled, Eased);
-	const double   Length	 = FMath::Min<double>(Head, Ammo->TracerLength);
-
-	Tracer->SetVariableVec3(TEXT("TracerTip"), FVector(Length, 0.0, 0.0));
-	Tracer->SetWorldLocationAndRotation(Origin + Direction * (Head - Length), Direction.Rotation());
-
-	return Head >= Traveled;
-}
+//======================================================================
+// 엔진 이벤트
+//======================================================================
 
 /**
  * 모든 총알 처리 (단계별)
@@ -183,6 +116,37 @@ TStatId UTPSBulletBallisticsSubsystem::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(UTPSBulletBallisticsSubsystem, STATGROUP_Tickables);
 }
 
+
+//======================================================================
+// 발사
+//======================================================================
+
+/**
+ * 총알 발사
+ *	- 효과는 화면이 있는 컴퓨터만 (데디케이티드 서버 제외), 이 화면에 맞게 고름
+ *	  예광탄			: 예광탄인 발 (탄약의 예광탄 주기, 모든 화면에서 같은 발 번호 -> 같은 결과)
+ *	  지나가는 소리		: 쏜 사람이 아닌 화면, 모든 발 (실제 탄은 모두 지나가는 소리를 냄, 겹침은 사운드 큐의 Concurrency가 제한)
+ *	- 예광탄은 총알이 처음 이동할 때 Tick에서 생성 (StartTracer)
+ */
+void UTPSBulletBallisticsSubsystem::FireBullet(const UTPSAmmoFragment& Ammo, const FTPSBulletLaunch& Launch)
+{
+	FTPSBullet& Bullet = Bullets.AddDefaulted_GetRef();
+
+	Bullet.Launch	= Launch;
+	Bullet.Ammo		= &Ammo;
+	Bullet.Location = Launch.Origin;
+	Bullet.Velocity = Launch.Velocity;
+
+	if (GetWorld()->GetNetMode() == NM_DedicatedServer) return;
+
+	Bullet.bFlybyPending = !Launch.bShooterView && Ammo.FlybySound != nullptr;
+}
+
+
+//======================================================================
+// 이동과 명중
+//======================================================================
+
 /**
  * 총알 한 프레임 이동
  *	- 가속도 = 중력(월드 기본 중력) + 공기저항(-계수 x 속력 x 속도, 속도^2에 비례해 진행 반대 방향, 계수는 탄약)
@@ -197,7 +161,7 @@ bool UTPSBulletBallisticsSubsystem::StepBullet(FTPSBullet& Bullet, const UTPSAmm
 	const FVector Drag = -Ammo.DragCoefficient * Bullet.Velocity.Size() * Bullet.Velocity;
 
 	Bullet.Velocity += (Gravity + Drag) * DeltaTime;
-	Bullet.Age		+= DeltaTime;
+	Bullet.Age += DeltaTime;
 
 	const FVector Start = Bullet.Location;
 	const FVector End	= Start + Bullet.Velocity * DeltaTime;
@@ -266,6 +230,67 @@ void UTPSBulletBallisticsSubsystem::FinishBullet(FTPSBullet& Bullet, const FVect
 	Bullet.bFlybyPending = false;
 	Bullet.Phase		 = Bullet.Tracer.IsValid() ? EBulletPhase::Stopping : EBulletPhase::Done;
 }
+
+
+//======================================================================
+// 예광탄
+//======================================================================
+
+// 예광탄이 총구에서 총알 속력까지 가속하는 시간 (초, 화면용, 판정과 무관)
+//	- 총알은 한 프레임에 약 15m를 가서, 그대로 따라가면 총구 근처의 움직임이 보이지 않음
+//	- 가속이 끝난 뒤에는 총알과 같은 속력이고, 이 시간의 절반만큼 늦게 도착
+static constexpr double TracerEaseTime = 0.1;
+
+/**
+ * 예광탄 생성 (총알이 처음 이동한 프레임, 위치·길이는 MoveTracer가 정함)
+ */
+void UTPSBulletBallisticsSubsystem::StartTracer(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo) const
+{
+	if (!Ammo.TracerSystem || !Ammo.IsTracerShot(Bullet.Launch.ShotIndex)) return;
+
+	Bullet.Tracer = UNiagaraFunctionLibrary::SpawnSystemAtLocation(
+		this,
+		Ammo.TracerSystem.Get(),
+		Bullet.Launch.Origin,
+		Bullet.Launch.Velocity.Rotation(),
+		FVector::OneVector,
+		false,
+		true,
+		ENCPoolMethod::AutoRelease);
+}
+
+/**
+ * 예광탄 이동
+ *	- 앞 끝	: 총구에서 TracerEaseTime 동안 가속, 그 뒤 총알과 같은 속력 (발사 후 시간으로 계산해 프레임 속도와 무관, 총알이 도달한 위치를 넘지 않음)
+ *	- 길이	: TracerLength, 총구 뒤로 나오지 않음
+ *	- 컴포넌트 위치 = 꼬리, 앞 끝은 진행 방향(X)으로 길이만큼 앞 (나이아가라 User 파라미터 'TracerTip')
+ */
+bool UTPSBulletBallisticsSubsystem::MoveTracer(const FTPSBullet& Bullet, const FVector& End)
+{
+	UNiagaraComponent*		Tracer = Bullet.Tracer.Get();
+	const UTPSAmmoFragment* Ammo   = Bullet.Ammo.Get();
+
+	if (!Tracer || !Ammo) return true;
+
+	const FVector& Origin	 = Bullet.Launch.Origin;
+	const FVector  Direction = (End - Origin).GetSafeNormal();
+	const double   Traveled  = FVector::Dist(Origin, End);
+	const double   Speed	 = Bullet.Launch.Velocity.Size();
+	const double   Time		 = Bullet.Age;
+	const double   Eased	 = Time < TracerEaseTime ? Speed * Time * Time / (2.0 * TracerEaseTime) : Speed * (Time - TracerEaseTime * 0.5);
+	const double   Head		 = FMath::Min(Traveled, Eased);
+	const double   Length	 = FMath::Min<double>(Head, Ammo->TracerLength);
+
+	Tracer->SetVariableVec3(TEXT("TracerTip"), FVector(Length, 0.0, 0.0));
+	Tracer->SetWorldLocationAndRotation(Origin + Direction * (Head - Length), Direction.Rotation());
+
+	return Head >= Traveled;
+}
+
+
+//======================================================================
+// 지나가는 소리
+//======================================================================
 
 /**
  * 지나가는 소리

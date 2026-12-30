@@ -17,7 +17,7 @@ class UTPSAmmoFragment;
  */
 struct FTPSBulletLaunch
 {
-	FVector Origin	 = FVector::ZeroVector;	// 출발점 (총구)
+	FVector Origin   = FVector::ZeroVector;	// 출발점 (총구)
 	FVector Velocity = FVector::ZeroVector;	// 초기 속도 (방향 x 실제 총구 속도, cm/s)
 
 	TWeakObjectPtr<AActor>		Shooter;				// 쏜 캐릭터 (트레이스에서 제외)
@@ -45,12 +45,10 @@ class TPSGAME_API UTPSBulletBallisticsSubsystem : public UTickableWorldSubsystem
 {
 	GENERATED_BODY()
 
-public:
-	// 총알 발사 (탄약 조각: 탄의 성질·효과, 발사 정보: 출발점·초기 속도·쏜 사람·발 번호 등)
-	void FireBullet(const UTPSAmmoFragment& Ammo, const FTPSBulletLaunch& Launch);
 
-	virtual void	Tick(float DeltaTime) override;
-	virtual TStatId GetStatId()			  const override;
+	//~=====================================================================
+	//~ 날아가는 총알 (단계와 정보)
+	//~=====================================================================
 
 private:
 	/**
@@ -76,34 +74,78 @@ private:
 	{
 		FTPSBulletLaunch					   Launch;	// 발사 정보 (쏜 사람, 판정용 여부 등)
 		TWeakObjectPtr<const UTPSAmmoFragment> Ammo;	// 탄약 조각 (탄의 성질·효과)
-		FVector								   Location		 = FVector::ZeroVector;
-		FVector								   Velocity		 = FVector::ZeroVector;
-		float								   Age			 = 0.f;
-		EBulletPhase						   Phase		 = EBulletPhase::Flying;
-		bool								   bFlybyPending = false;	// 지나가는 소리를 낼 총알인데 아직 재생 안 함
-		TWeakObjectPtr<UNiagaraComponent>	   Tracer;					// 예광탄 (총구에서 가속해 총알을 뒤따라감)
+
+		FVector		 Location	   = FVector::ZeroVector;
+		FVector		 Velocity	   = FVector::ZeroVector;
+		float		 Age		   = 0.f;
+		EBulletPhase Phase		   = EBulletPhase::Flying;
+		bool		 bFlybyPending = false;	// 지나가는 소리를 낼 총알인데 아직 재생 안 함
+
+		TWeakObjectPtr<UNiagaraComponent> Tracer;	// 예광탄 (총구에서 가속해 총알을 뒤따라감)
 	};
 
+	//~ [상태]
+	TArray<FTPSBullet> Bullets;
+
+
+	//~=====================================================================
+	//~ 엔진 이벤트
+	//~=====================================================================
+
+public:
+	virtual void	Tick(float DeltaTime) override;
+	virtual TStatId GetStatId()			  const override;
+
+
+	//~=====================================================================
+	//~ 발사
+	//~=====================================================================
+
+public:
+	//~ [동작]
+	// 총알 발사 (탄약 조각: 탄의 성질·효과, 발사 정보: 출발점·초기 속도·쏜 사람·발 번호 등)
+	void FireBullet(const UTPSAmmoFragment& Ammo, const FTPSBulletLaunch& Launch);
+
+
+	//~=====================================================================
+	//~ 이동과 명중
+	//~=====================================================================
+
+private:
+	//~ [동작]
 	// 한 총알을 이번 프레임만큼 이동 (명중하면 OutHit을 채우고 true, 계속 날아가면 false)
 	bool StepBullet(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo, float DeltaTime, FHitResult& OutHit) const;
 
 	// 명중 데미지 (판정용 총알만)
 	void ApplyHit(const FTPSBullet& Bullet, const FHitResult& Hit) const;
 
+	// 총알 끝내기 (끝 위치 기록, 예광탄이 있으면 Stopping, 없으면 바로 Done)
+	static void FinishBullet(FTPSBullet& Bullet, const FVector& EndLocation);
+
+
+	//~=====================================================================
+	//~ 예광탄
+	//~=====================================================================
+
+private:
+	//~ [동작]
 	// 예광탄 생성 (총구, 예광탄인 발만)
 	void StartTracer(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo) const;
 
 	// 예광탄 이동 (End: 총알이 도달한 위치, 예광탄이 End에 닿았거나 예광탄이 없으면 true)
 	static bool MoveTracer(const FTPSBullet& Bullet, const FVector& End);
 
-	// 총알 끝내기 (끝 위치 기록, 예광탄이 있으면 Stopping, 없으면 바로 Done)
-	static void FinishBullet(FTPSBullet& Bullet, const FVector& EndLocation);
 
+	//~=====================================================================
+	//~ 지나가는 소리
+	//~=====================================================================
+
+private:
+	//~ [동작]
 	// 지나가는 소리 (이번 프레임 구간 Start -> End에서 듣는 위치와 가장 가까운 점을 지나고, 그 거리가 탄약의 FlybyRadius 안이면 그 점에서 한 번 재생)
 	void TryPlayFlyby(FTPSBullet& Bullet, const UTPSAmmoFragment& Ammo, const FVector& Start, const FVector& End, const FVector& ListenerLocation) const;
 
+	//~ [조회]
 	// 이 화면의 듣는 위치 (거리 판정 기준: 조종 중인 캐릭터의 눈 높이, 캐릭터가 없으면 카메라, 로컬 플레이어가 없으면 false: 데디케이티드 서버 등)
 	bool GetListenerLocation(FVector& OutLocation) const;
-
-	TArray<FTPSBullet> Bullets;
 };
