@@ -4,93 +4,6 @@
 #include "Item/Weapon/Action/TPSWeaponRecoil.h"
 
 /**
- * 반동 무작위 값 (-1 ~ 1)
- *	- (시드, 발 번호 x 4 + 축)을 섞은 수로 난수 생성기를 만들어 한 번 뽑음 -> 같은 입력이면 어느 컴퓨터에서나 같은 값
- *	- x 4: 축 0 ~ 3이 다른 발의 축과 겹치지 않게
- */
-float FTPSWeaponRecoil::Random(int32 Seed, int32 ShotIndex, int32 Axis)
-{
-	const FRandomStream Stream(static_cast<int32>(HashCombine(GetTypeHash(Seed), GetTypeHash(ShotIndex * 4 + Axis))));
-
-	return Stream.FRandRange(-1.f, 1.f);
-}
-
-/**
- * 스프링 한 축 진행 (감쇠 스프링)
- *	- 가속도 = -강도^2 x (위치 - 목표) - 2 x 감쇠 x 강도 x 속도
- *	- 속도를 먼저 갱신하고 그 속도로 위치 갱신 (반암시적 오일러, 단순하고 안정적)
- *	- 1/240초 이하 단계로 나눔 (최대 16단계, 프레임이 크게 끊겨도 튀지 않음)
- *	- double: UE5의 FVector2D 성분이 double이라 그대로 넘김
- */
-void FTPSWeaponRecoil::StepSpring(double& Angle, double& Velocity, double Target, double Stiffness, double Damping, double DeltaSeconds)
-{
-	if (DeltaSeconds <= 0.0) return;
-
-	const int32	 Steps = FMath::Clamp(FMath::CeilToInt(DeltaSeconds * 240.0), 1, 16);
-	const double Step  = DeltaSeconds / Steps;
-
-	for (int32 i = 0; i < Steps; ++i)
-	{
-		const double Acceleration = -Stiffness * Stiffness * (Angle - Target) - 2.0 * Damping * Stiffness * Velocity;
-
-		Velocity += Acceleration * Step;
-		Angle	 += Velocity * Step;
-	}
-}
-
-/**
- * 플레이어 보정
- *	- 반동 이동량(Offset)과 반대 방향으로 입력이 있으면, 그 크기만큼(최대 Offset까지) 이동량을 줄인 값을 반환
- *	- 예: 반동으로 2도 올라간 상태에서 마우스로 1.5도 내림 -> 남은 이동량 0.5도 (스프링은 0.5도만 더 되돌림)
- */
-double FTPSWeaponRecoil::ConsumeCompensation(double Offset, double Input)
-{
-	if (Offset * Input >= 0.0) return Offset;		// 같은 방향이거나 둘 중 하나가 0
-
-	const double Consumed = FMath::Min(FMath::Abs(Input), FMath::Abs(Offset));
-
-	return Offset - FMath::Sign(Offset) * Consumed;
-}
-
-// 반동이 모두 멈췄는지
-bool FTPSWeaponRecoil::IsAtRest() const
-{
-	return BarrelAngle.IsZero() && BarrelVelocity.IsZero() && AimOffset.IsZero() && AimPending.IsZero() && UnfollowedAimKick == 0.f;
-}
-
-/**
- * 조준 이동 상태 초기화
- *	- 남은 이동량·대기 튐·돌아갈 위치·연사 긴장·입력 기준을 모두 처음으로 (총구 튐은 모든 화면용이라 유지)
- */
-void FTPSWeaponRecoil::ResetAim()
-{
-	AimOffset		  = FVector2D::ZeroVector;
-	AimPending		  = FVector2D::ZeroVector;
-	AimAnchorPitch	  = 0.0;
-	AimTension		  = 0.f;
-	TimeSinceLastShot = 1000.f;
-	bHasLastControl   = false;
-}
-
-/**
- * 총구 튐 (모든 화면)
- *	- 속도에 충격을 더함: 위쪽 = 충격 x (1 ± 10% 무작위), 좌우 = ± 충격 무작위
- *	- 배율 = 축 배율 x 자세 배율 (비조준 HipBarrelMultiplier / 조준 ADSBarrelMultiplier / 정조준 ScopeBarrelMultiplier)
- */
-void FTPSWeaponRecoil::AddBarrelKick(const FTPSWeaponRecoilSettings& Settings, ETPSAimStage AimStage, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex)
-{
-	float StageMultiplier = Settings.HipBarrelMultiplier;
-
-	if		(AimStage == ETPSAimStage::ADS)	  StageMultiplier = Settings.ADSBarrelMultiplier;
-	else if (AimStage == ETPSAimStage::Scope) StageMultiplier = Settings.ScopeBarrelMultiplier;
-
-	const FVector2D Scale = AxisScale * StageMultiplier;
-
-	BarrelVelocity.X += Settings.BarrelPitchImpulse * (1.f + 0.1f * Random(Seed, ShotIndex, 2)) * Scale.X;
-	BarrelVelocity.Y += Settings.BarrelYawImpulse * Random(Seed, ShotIndex, 0) * Scale.Y;
-}
-
-/**
  * 쏜 사람 화면의 한 발
  *	- 총구 튐 + 조준 이동의 대기 튐에 더함 (위쪽 = 튐 x (1 ± 10% 무작위), 좌우 = 치우침 + ± 튐 무작위)
  *	- 연사 긴장: 직전 발에서 AimBurstWindow 안이면 남은 차이의 AimTensionPerShot만큼 오름 (연사 첫 발은 그대로 -> 툭 튐)
@@ -114,6 +27,24 @@ void FTPSWeaponRecoil::AddShooterShot(const FTPSWeaponRecoilSettings& Settings, 
 	AimPending.X   += Settings.AimPitchKick * (1.f + 0.1f * Random(Seed, ShotIndex, 3)) * Scale.X;
 	AimPending.Y   += (Settings.AimYawBias + Settings.AimYawKick * Random(Seed, ShotIndex, 1)) * Scale.Y;
 	AimAnchorPitch += Settings.PermanentClimb * Scale.X;
+}
+
+/**
+ * 총구 튐 (모든 화면)
+ *	- 속도에 충격을 더함: 위쪽 = 충격 x (1 ± 10% 무작위), 좌우 = ± 충격 무작위
+ *	- 배율 = 축 배율 x 자세 배율 (비조준 HipBarrelMultiplier / 조준 ADSBarrelMultiplier / 정조준 ScopeBarrelMultiplier)
+ */
+void FTPSWeaponRecoil::AddBarrelKick(const FTPSWeaponRecoilSettings& Settings, ETPSAimStage AimStage, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex)
+{
+	float StageMultiplier = Settings.HipBarrelMultiplier;
+
+	if		(AimStage == ETPSAimStage::ADS)	  StageMultiplier = Settings.ADSBarrelMultiplier;
+	else if (AimStage == ETPSAimStage::Scope) StageMultiplier = Settings.ScopeBarrelMultiplier;
+
+	const FVector2D Scale = AxisScale * StageMultiplier;
+
+	BarrelVelocity.X += Settings.BarrelPitchImpulse * (1.f + 0.1f * Random(Seed, ShotIndex, 2)) * Scale.X;
+	BarrelVelocity.Y += Settings.BarrelYawImpulse * Random(Seed, ShotIndex, 0) * Scale.Y;
 }
 
 /**
@@ -199,4 +130,73 @@ FRotator FTPSWeaponRecoil::Update(const FTPSWeaponRecoilSettings& Settings, floa
 	if (FMath::Abs(AimOffset.X - AimAnchorPitch) < 0.001 && FMath::Abs(AimOffset.Y) < 0.001 && AimPending.IsNearlyZero(0.001)) ResetAim();
 
 	return CameraDelta;
+}
+
+/**
+ * 조준 이동 상태 초기화
+ *	- 남은 이동량·대기 튐·돌아갈 위치·연사 긴장·입력 기준을 모두 처음으로 (총구 튐은 모든 화면용이라 유지)
+ */
+void FTPSWeaponRecoil::ResetAim()
+{
+	AimOffset		  = FVector2D::ZeroVector;
+	AimPending		  = FVector2D::ZeroVector;
+	AimAnchorPitch	  = 0.0;
+	AimTension		  = 0.f;
+	TimeSinceLastShot = 1000.f;
+	bHasLastControl   = false;
+}
+
+/**
+ * 스프링 한 축 진행 (감쇠 스프링)
+ *	- 가속도 = -강도^2 x (위치 - 목표) - 2 x 감쇠 x 강도 x 속도
+ *	- 속도를 먼저 갱신하고 그 속도로 위치 갱신 (반암시적 오일러, 단순하고 안정적)
+ *	- 1/240초 이하 단계로 나눔 (최대 16단계, 프레임이 크게 끊겨도 튀지 않음)
+ *	- double: UE5의 FVector2D 성분이 double이라 그대로 넘김
+ */
+void FTPSWeaponRecoil::StepSpring(double& Angle, double& Velocity, double Target, double Stiffness, double Damping, double DeltaSeconds)
+{
+	if (DeltaSeconds <= 0.0) return;
+
+	const int32	 Steps = FMath::Clamp(FMath::CeilToInt(DeltaSeconds * 240.0), 1, 16);
+	const double Step  = DeltaSeconds / Steps;
+
+	for (int32 i = 0; i < Steps; ++i)
+	{
+		const double Acceleration = -Stiffness * Stiffness * (Angle - Target) - 2.0 * Damping * Stiffness * Velocity;
+
+		Velocity += Acceleration * Step;
+		Angle	 += Velocity * Step;
+	}
+}
+
+// 반동이 모두 멈췄는지
+bool FTPSWeaponRecoil::IsAtRest() const
+{
+	return BarrelAngle.IsZero() && BarrelVelocity.IsZero() && AimOffset.IsZero() && AimPending.IsZero() && UnfollowedAimKick == 0.f;
+}
+
+/**
+ * 반동 무작위 값 (-1 ~ 1)
+ *	- (시드, 발 번호 x 4 + 축)을 섞은 수로 난수 생성기를 만들어 한 번 뽑음 -> 같은 입력이면 어느 컴퓨터에서나 같은 값
+ *	- x 4: 축 0 ~ 3이 다른 발의 축과 겹치지 않게
+ */
+float FTPSWeaponRecoil::Random(int32 Seed, int32 ShotIndex, int32 Axis)
+{
+	const FRandomStream Stream(static_cast<int32>(HashCombine(GetTypeHash(Seed), GetTypeHash(ShotIndex * 4 + Axis))));
+
+	return Stream.FRandRange(-1.f, 1.f);
+}
+
+/**
+ * 플레이어 보정
+ *	- 반동 이동량(Offset)과 반대 방향으로 입력이 있으면, 그 크기만큼(최대 Offset까지) 이동량을 줄인 값을 반환
+ *	- 예: 반동으로 2도 올라간 상태에서 마우스로 1.5도 내림 -> 남은 이동량 0.5도 (스프링은 0.5도만 더 되돌림)
+ */
+double FTPSWeaponRecoil::ConsumeCompensation(double Offset, double Input)
+{
+	if (Offset * Input >= 0.0) return Offset;		// 같은 방향이거나 둘 중 하나가 0
+
+	const double Consumed = FMath::Min(FMath::Abs(Input), FMath::Abs(Offset));
+
+	return Offset - FMath::Sign(Offset) * Consumed;
 }

@@ -65,6 +65,7 @@ struct TPSGAME_API FTPSWeaponRecoilSettings
 struct TPSGAME_API FTPSWeaponRecoil
 {
 public:
+	//~ [동작]
 	// 쏜 사람 화면 (플레이어): 총구 튐 + 조준 이동
 	void AddShooterShot(const FTPSWeaponRecoilSettings& Settings, ETPSAimStage AimStage, const FVector2D& AxisScale, int32 Seed, int32 ShotIndex);
 
@@ -78,6 +79,7 @@ public:
 	 */
 	FRotator Update(const FTPSWeaponRecoilSettings& Settings, float DeltaSeconds, float BodyFollowSpeed, const FRotator* ControlRotation);
 
+	//~ [조회]
 	// 지금 총구 튐 (X = 위아래, Y = 좌우, 도)
 	const FVector2D& GetBarrelKick() const { return BarrelAngle; }
 
@@ -88,17 +90,21 @@ public:
 	bool IsAtRest() const;
 
 private:
-	static float Random(int32 Seed, int32 ShotIndex, int32 Axis);
+	//~ [동작]
+	// 조준 이동 상태 초기화 (조종하는 플레이어가 없을 때: 무기를 버림·주인 사망·다른 사람이 주움 -> 남은 반동이 다음 주인에게 가지 않게)
+	void ResetAim();
 
 	// 스프링 한 축 진행 (작은 단계로 나눠 계산 -> 프레임 시간과 무관하게 안정)
 	static void StepSpring(double& Angle, double& Velocity, double Target, double Stiffness, double Damping, double DeltaSeconds);
 
-	// 조준 이동 상태 초기화 (조종하는 플레이어가 없을 때: 무기를 버림·주인 사망·다른 사람이 주움 -> 남은 반동이 다음 주인에게 가지 않게)
-	void ResetAim();
+	//~ [조회]
+	// 반동 무작위 값 (-1 ~ 1, 같은 입력이면 어느 컴퓨터에서나 같은 값)
+	static float Random(int32 Seed, int32 ShotIndex, int32 Axis);
 
 	// 플레이어가 반동 반대 방향으로 직접 움직인 만큼 반동 이동량에서 뺌 (자동 회복과 겹쳐 원래 점을 지나치지 않게)
 	static double ConsumeCompensation(double Offset, double Input);
 
+	//~ [상태]
 	// 총구 튐
 	FVector2D BarrelAngle	 = FVector2D::ZeroVector;
 	FVector2D BarrelVelocity = FVector2D::ZeroVector;

@@ -1,20 +1,20 @@
 // Fill out your copyright notice in the Description page of Project Settings.
 
 
-#include  "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
-#include "Item/Weapon/Presentation/TPSWeaponAnimInstance.h"
+#include "Item/Weapon/Presentation/TPSWeaponFXComponent.h"
 #include "Item/Weapon/TPSWeapon.h"
-#include "Components/SkeletalMeshComponent.h"
-#include "Kismet/GameplayStatics.h"
-#include "NiagaraFunctionLibrary.h"
-#include "NiagaraSystem.h"
-#include "NiagaraComponent.h"
+#include "Item/Weapon/Presentation/TPSWeaponAnimInstance.h"
+#include "Audio/TPSAudioLibrary.h"
 #include "Camera/CameraShakeBase.h"
 #include "Camera/PlayerCameraManager.h"
-#include "GameFramework/PlayerController.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "Audio/TPSAudioLibrary.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
+#include "Kismet/GameplayStatics.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
 #include "TimerManager.h"
 
 UTPSWeaponFXComponent::UTPSWeaponFXComponent()
@@ -22,6 +22,11 @@ UTPSWeaponFXComponent::UTPSWeaponFXComponent()
 	// 매 프레임 할 일이 없음 (사격 컴포넌트가 한 발마다 호출)
 	PrimaryComponentTick.bCanEverTick = false;
 }
+
+
+//======================================================================
+// 사격 (발마다: 사격음, 총구 화염, 노리쇠, 탄피, 카메라 흔들림)
+//======================================================================
 
 /**
  * 사격 연출 한 발
@@ -130,6 +135,23 @@ void UTPSWeaponFXComponent::SpawnShellEject(USkeletalMeshComponent* WeaponMesh, 
 }
 
 /**
+ * 사격 카메라 흔들림 (쏜 사람 화면만)
+ *	- 카메라 매니저가 최종 화면에만 더함 -> 조준 계산(카메라 컴포넌트 + 컨트롤러 회전)·서버 검증·크로스헤어와 무관
+ *	- 배율: 비조준 / 조준
+ */
+void UTPSWeaponFXComponent::PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const
+{
+	if (!FireCameraShake || !ShooterController || !ShooterController->PlayerCameraManager) return;
+
+	ShooterController->PlayerCameraManager->StartCameraShake(FireCameraShake, bADS ? FireCameraShakeScaleADS : FireCameraShakeScaleHip);
+}
+
+
+//======================================================================
+// 사격 종료 후 총구 연기
+//======================================================================
+
+/**
  * 사격 종료 후 총구 연기 (이어진 사격이 끝나는 순간, 모든 화면)
  *	- 전용 서버는 화면이 없으므로 생략
  *	- 'SetAbsolute'	: 위치는 총구를 따라가고 회전만 월드 기준 (총을 기울여도 연기는 위로 오름)
@@ -146,17 +168,10 @@ void UTPSWeaponFXComponent::PlayBarrelSmoke()
 	if (BarrelSmoke.IsValid()) BarrelSmoke->SetAbsolute(false, true, false);
 }
 
-/**
- * 사격 카메라 흔들림 (쏜 사람 화면만)
- *	- 카메라 매니저가 최종 화면에만 더함 -> 조준 계산(카메라 컴포넌트 + 컨트롤러 회전)·서버 검증·크로스헤어와 무관
- *	- 배율: 비조준 / 조준
- */
-void UTPSWeaponFXComponent::PlayFireCameraShake(APlayerController* ShooterController, bool bADS) const
-{
-	if (!FireCameraShake || !ShooterController || !ShooterController->PlayerCameraManager) return;
 
-	ShooterController->PlayerCameraManager->StartCameraShake(FireCameraShake, bADS ? FireCameraShakeScaleADS : FireCameraShakeScaleHip);
-}
+//======================================================================
+// 그 밖의 소리 (빈 격발, 조정간, 흔들림, 재장전)
+//======================================================================
 
 /**
  * 빈 격발 (쏜 사람 화면만)

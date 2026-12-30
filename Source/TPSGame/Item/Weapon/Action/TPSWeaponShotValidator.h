@@ -37,7 +37,7 @@ struct TPSGAME_API FTPSWeaponShotValidationSettings
 	UPROPERTY(EditAnywhere, Category = "Validation") float ServerFireGraceTime		= 0.15f;
 	UPROPERTY(EditAnywhere, Category = "Validation") float ShotAngleToleranceADS	= 3.f;
 	UPROPERTY(EditAnywhere, Category = "Validation") float ShotAngleToleranceHip	= 6.f;
-	UPROPERTY(EditAnywhere, Category = "Validation") float ShotAngleTurnLagTimeHip  = 0.12f;
+	UPROPERTY(EditAnywhere, Category = "Validation") float ShotAngleTurnLagTimeHip	= 0.12f;
 	UPROPERTY(EditAnywhere, Category = "Validation") float ShotNearObstacleDistance = 300.f;
 	UPROPERTY(EditAnywhere, Category = "Validation") bool  bEnforceShotDirection	= true;
 	UPROPERTY(EditAnywhere, Category = "Validation") bool  bLogShotValidation		= false;
@@ -53,6 +53,8 @@ struct TPSGAME_API FTPSWeaponShotValidationSettings
  */
 struct TPSGAME_API FTPSWeaponShotValidator
 {
+public:
+	//~ [동작]
 	// 서버 기록 초기화 (사격 컴포넌트의 BeginPlay(서버)·ResetServerShotRecords가 호출, 발사 예산은 최대치로)
 	void Reset(const FTPSWeaponShotValidationSettings& Settings);
 
@@ -60,6 +62,7 @@ struct TPSGAME_API FTPSWeaponShotValidator
 	bool Validate(const UTPSWeaponFireComponent& Fire, const FVector& ShotOrigin, const FVector& ShotDirection, int32 ShotIndex, float ClientTime);
 
 private:
+	//~ [조회]
 	// 검사 (Validate가 호출)
 	//	- GetExpectedShotDirection	: 받은 출발점에서 기대되는 사격 방향 (조준선 위에서 받은 방향과 가장 가까운 점을 겨눈 총신, 조준선은 되감기 구간의 상태 기록 중 하나, BarrelKick: 쏜 순간의 총구 튐)
 	//	- GetShotAngleTolerance		: 기대 방향과의 허용 각도 (AimTurnSpeed: 그 상태의 조준 회전 속도, RecoilDeviation: 쏜 순간의 총구 튐 크기)
@@ -70,6 +73,7 @@ private:
 	bool	IsShotPathBlocked(const UTPSWeaponFireComponent& Fire, const FVector& BodyLocation, const FVector& ShotOrigin, const FVector& ShotDirection)																   const;
 	bool	IsShotNearObstacle(const UTPSWeaponFireComponent& Fire, const FVector& ShotOrigin, const FVector& ShotDirection)																							   const;
 
+	//~ [상태]
 	int32 LastServerShotIndex	 = -1;								// 서버가 마지막으로 받은 발 번호 (같은 요청 반복·조작 차단)
 	float ServerFireBudget		 = 0.f;								// 서버 발사 예산 (쏜 시각 간격만큼 채워지고 한 발에 1 소모, 최대 ServerFireBurstShots)
 	float LastServerFireTime	 = -1000.f;							// 서버가 마지막으로 받아들인 발의 쏜 시각 (서버 시계)
