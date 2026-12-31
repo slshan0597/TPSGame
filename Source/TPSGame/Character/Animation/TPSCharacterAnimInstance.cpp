@@ -376,9 +376,12 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 /**
  * 무장 비율, 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
  *	- ArmedAlpha		: 무장 1, 비무장 0, ArmedBlendTime 동안 일정하게
- *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이거나 비무장이면 0, 아니면 1
- *						  점프·낙하 중에는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
- *	- SwayAlpha			: 걷기 흔들림, 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 비조준·조준 세기를 ADSAlpha로 섞음
+ *	- UnarmedHoldAlpha	: 비무장으로 걷는 동안 클립 위에 가운데 자세를 덮어 팔 흔들림을 UnarmedSwayScale만큼으로 줄임
+ *						  멈춤·달리기·공중·슬라이딩은 0 (클립의 팔 그대로)
+ *	- HoldPoseAlpha		: 서기의 팔·머리, 무장은 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1 / 비무장은 UnarmedHoldAlpha와 같은 목표
+ *						  무장은 점프·낙하 중에는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
+ *	- CrouchHoldAlpha	: 앉기의 팔·머리, 무장은 1 (슬라이딩에서도 총을 잡고 있음) / 비무장은 UnarmedHoldAlpha
+ *	- SwayAlpha			: 총 잡는 자세의 걷기 흔들림, 무장으로 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 비조준·조준 세기를 ADSAlpha로 섞음
  *	- HoldSpineAlpha	: 허리, 걷는 동안 WalkTorsoScale만큼 줄여 걷기 클립의 숙임을 일부 따름
  */
 void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)

@@ -32,6 +32,11 @@ ATPSWeapon::ATPSWeapon()
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Mesh->SetReceivesDecals(false);		// 벽에 붙어 쏠 때 탄흔이 총에 투영되지 않게
 
+	// 화면에 보일 때만 애니메이션 계산 (노리쇠·방아쇠·조정간은 화면용, 넣어서 숨긴 무기는 계산하지 않음)
+	//	- 안 보인 뒤 1초까지는 엔진이 계속 계산 -> 넣는 순간 움직이던 노리쇠도 제자리로 돌아간 뒤 멈춤
+	//	- 총구·손잡이·조준기 소켓은 총에 고정된 자리라 계산하지 않아도 위치가 맞음
+	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+
 	RootComponent = Mesh;
 
 	// 사격 연출 컴포넌트 (위치가 없는 컴포넌트라 부착 불필요, 복제하지 않음)

@@ -185,7 +185,7 @@ private:
 
 public:
 	//~ [조회] 리타겟 애님 인스턴스가 사용
-	// 무장 비율 (왼손 IK와 상체 조준 보정을 켜고 끄는 데 씀)
+	// 무장 비율 (오른손 위치 보정, 왼손 IK, 상체 조준 보정을 켜고 끄는 데 씀)
 	float GetArmedAlpha() const { return ArmedAlpha; }
 
 protected:
@@ -193,17 +193,18 @@ protected:
 	// 조준(ADS) 단계 (비조준(Hipfire)이 아닐 때 1, 정조준(Scope)도 ADS 자세 공용)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;
 
-	// 무장 비율 (비무장 0, 무장 1, ArmedBlendTime 동안 일정하게 바뀜 -> 앉기의 총 잡는 자세, 리타겟 ABP의 왼손 IK와 상체 조준 보정)
+	// 무장 비율 (비무장 0, 무장 1, ArmedBlendTime 동안 일정하게 바뀜 -> 덮을 상체 자세 선택, 리타겟 ABP의 오른손 위치 보정, 왼손 IK, 상체 조준 보정)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ArmedAlpha = 0.f;
 
-	// 총 잡는 자세 (비조준 Idle <-> 조준 ADSPose를 섞은 자세)를 걷기 상체에 덮는 가중치
-	//	- 달리는 중(달리기 클립의 팔 동작 유지)과 비무장이면 0, 그 외 1
+	// 상체 자세를 서기·걷기의 팔·머리에 덮는 가중치
+	//	- 무장: 총 잡는 자세 (비조준 Idle <-> 조준 ADSPose), 달리는 중에는 0 (달리기 클립의 팔 동작 유지), 그 외 1
+	//	- 비무장: 걷기 클립의 가운데 자세, 걷는 동안 흔들림을 줄이는 만큼만 (UnarmedHoldAlpha와 같은 목표)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float HoldPoseAlpha = 1.f;
 
-	// 총 잡는 자세를 허리에 덮는 가중치 (걸을 때 WalkTorsoScale만큼 줄여 걷기 클립의 몸통 숙임을 남김, 멈추면 HoldPoseAlpha와 같음)
+	// 상체 자세를 허리에 덮는 가중치 (걸을 때 WalkTorsoScale만큼 줄여 걷기 클립의 몸통 숙임을 남김, 멈추면 HoldPoseAlpha와 같음)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float HoldSpineAlpha = 1.f;
 
-	// 총 잡는 자세에 더하는 걷기 흔들림 세기 (멈춰 있거나 공중이면 0)
+	// 총 잡는 자세에 더하는 걷기 흔들림 세기 (비무장이거나 멈춰 있거나 공중이면 0)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float SwayAlpha = 0.f;
 
 	// 상체 자세를 앉기의 팔·머리에 덮는 가중치 (무장은 1, 비무장은 앉아 걷는 동안 흔들림을 줄이는 만큼만)
