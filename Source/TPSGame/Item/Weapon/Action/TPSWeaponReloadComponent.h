@@ -21,7 +21,7 @@ struct FTPSReloadTimelineEvent
  * 재장전 시각표 (재장전 몽타주의 'Reload' 노티파이 = 재장전 이벤트 목록)
  *	- 노티파이 이름 = 'Reload' + 키워드(ETPSReloadEvent), 'Reload'로 시작하는 노티파이만 읽음, 키워드가 아니면 역할 없음(None)
  *	- 순서: 시각 순, 같은 시각은 키워드 순 (재장전 진행 순서)
- *	- 노티파이는 실행하지 않고 위치만 읽음 (각 화면이 진행 위치로 직접 처리 -> 재개할 때 이미 지난 이벤트를 다시 처리하지 않음)
+ *	- 노티파이는 실행하지 않고 위치만 읽음 (각 화면이 진행 위치로 직접 처리 -> 중간 단계부터 시작할 때 이미 된 이벤트를 다시 처리하지 않음)
  */
 struct FTPSReloadTimeline
 {
@@ -33,6 +33,9 @@ struct FTPSReloadTimeline
 
 	// 키워드의 이벤트 (같은 키워드가 여러 개면 처음 것, 없으면 nullptr)
 	const FTPSReloadTimelineEvent* Find(ETPSReloadEvent Event) const;
+
+	// 키워드의 이벤트 번호 (같은 키워드가 여러 개면 처음 것, 없으면 INDEX_NONE)
+	int32 FindIndex(ETPSReloadEvent Event) const;
 
 	bool Contains(ETPSReloadEvent Event) const { return Find(Event) != nullptr; }
 };
@@ -46,12 +49,11 @@ struct FTPSReloadPlay
 {
 	GENERATED_BODY()
 
-	UPROPERTY() bool  bTactical		  = false;	// 전술 몽타주인지 (아니면 빈 탄창, 재개할 때도 이 값으로 같은 몽타주)
-	UPROPERTY() bool  bResumed		  = false;	// 끊긴 재장전의 재개인지 (시작 위치까지의 이벤트는 이미 처리됨)
-	UPROPERTY() uint8 ReloadId		  = 0;		// 재장전 번호 (서버가 처음 시작할 때마다 1씩, 재개는 그대로 -> 각 화면이 같은 재장전의 이어짐인지 구분, 0~255 반복)
-	UPROPERTY() uint8 OldMagazineAmmo = 0;		// 빼낼 탄창의 탄 수 (처음 시작할 때의 탄창 탄, 재개는 그대로 -> 손 탄창 맨 위 탄 표시, 다른 화면은 탄 수를 모름)
-	UPROPERTY() uint8 NewMagazineAmmo = 0;		// 꽂을 탄창의 탄 수 (min(탄창 크기, 예비 탄약 + 빼낼 탄창 탄), MagIn의 실제 결합과 같은 계산, 재개는 그대로)
-	UPROPERTY() float StartPosition   = 0.f;	// 시작 위치 (몽타주 시간 초, 재개면 멈춘 위치, 처음이면 총 상태에 맞는 단계)
+	UPROPERTY() bool  bTactical		  = false;	// 전술 몽타주인지 (아니면 빈 탄창, 시작할 때 약실에 탄이 있으면 전술)
+	UPROPERTY() bool  bResumed		  = false;	// 끊긴 재장전을 이어서 하는 것인지 (시작 보이스를 다시 내지 않음)
+	UPROPERTY() uint8 OldMagazineAmmo = 0;		// 빼낼 탄창의 탄 수 (시작할 때의 탄창 탄 -> 손 탄창 맨 위 탄 표시, 다른 화면은 탄 수를 모름)
+	UPROPERTY() uint8 NewMagazineAmmo = 0;		// 꽂을 탄창의 탄 수 (min(탄창 크기, 예비 탄약 + 빼낼 탄창 탄), MagIn의 실제 결합과 같은 계산)
+	UPROPERTY() float StartPosition   = 0.f;	// 시작 위치 (몽타주 시간 초, 총 상태에 맞는 단계)
 	UPROPERTY() float PlayRate		  = 1.f;	// 진행 속도 (= 몽타주 재생 속도)
 	UPROPERTY() float ServerStartTime = -1.f;	// 시작한 서버 시각 (게임 스테이트의 서버 시계, 새 재장전 구분에도 사용)
 };
@@ -61,12 +63,13 @@ struct FTPSReloadPlay
  *	- 요청				: 조작 주체(로컬 플레이어 / 서버 AI)가 RequestReload -> 사격 취소 + 캐릭터의 ServerReloadWeapon -> 서버에서 StartReload
  *	- 진행				: 진행 위치(몽타주 위치) = 시작 위치 + 서버 시작 뒤 지난 시간 x 속도, 재장전 동안 모든 화면이 Tick
  *							재장전 이벤트를 지날 때 한 번씩: 서버는 총 상태 변경(MagOut 분리, MagIn 결합, BoltRelease 약실 장전), 모든 화면은 소리·보이스
- *	- 취소				: 캐릭터의 InterruptAction (공중·사망), 멈춘 위치까지의 이벤트를 처리하고 그 위치를 저장 (총 상태는 그 순간 그대로, 재개될 때까지 조준·사격 불가)
- *	- 그만둠			: 장비 컴포넌트가 무기를 넣을 때, 위치를 저장하지 않고 총 상태만 남김 -> 다시 시작하면 총 상태에 맞는 단계부터
- *	- 재개				: 저장 위치가 있으면 같은 몽타주를 그 위치부터 (그 위치까지의 이벤트는 처리된 것으로 봄, 착지하면 캐릭터의 ResumeAction이 서버에서 바로), 없으면 총 상태에 맞는 단계부터 (FindStartPosition)
- *							(처음 시작: 약실에 탄이 있으면 전술, 없으면 빈 탄창, 시작 보이스는 처음부터 시작할 때만)
+ *	- 끊김				: 캐릭터의 InterruptAction (공중·파쿠르·사망), 총 상태는 그 순간 그대로, 이어서 할 것으로 표시 (재개될 때까지 조준·사격 불가)
+ *							총 상태를 바꾸는 마지막 단계(전술 MagIn, 빈 탄창 BoltRelease)를 지났으면 남은 손동작은 버리고 완료
+ *	- 그만둠			: 장비 컴포넌트가 무기를 넣을 때, 이어서 할 것으로 표시하지 않음 (끊김과의 차이는 이것뿐)
+ *	- 시작 단계			: 처음이든 재개든 총 상태에 맞는 단계부터 (FindStartPosition), 재개는 착지하면 캐릭터의 ResumeAction이 서버에서 바로
+ *							(약실에 탄이 있으면 전술, 없으면 빈 탄창, 시작 보이스는 새 재장전을 처음부터 시작할 때만)
  *	- 완료				: 몽타주 끝 (시각표에 없는 상태 키워드의 변경도 이때)
- *	- 저장 위치를 지움	: 시작·재개 (다시 끊기면 새로 저장), 완료, 그만둠 (추후 줍기로 총 상태가 바뀔 때도)
+ *	- 표시를 지움		: 시작·재개, 완료, 그만둠 (추후 줍기로 총 상태가 바뀔 때도)
  *	- 설정				: 무기 BP의 컴포넌트 패널에서 이 컴포넌트(ReloadComponent)를 선택해 지정, 몽타주는 애님 세트, 키워드는 ETPSReloadEvent
  */
 UCLASS(ClassGroup = (TPS), meta = (BlueprintSpawnableComponent))
@@ -112,7 +115,7 @@ public:
 	 */
 	bool CanReload()			const;
 	bool WantsAutoReload()		const;
-	bool HasInterruptedReload() const { return SavedPosition >= 0.f; }
+	bool HasInterruptedReload() const { return bInterrupted; }
 
 
 	//~=====================================================================
@@ -124,8 +127,8 @@ public:
 	/**
 	 * 서버 처리
 	 *	- StartReload	: 재장전 시작·재개 (캐릭터의 ServerReloadWeapon이 호출, 끊긴 재장전은 캐릭터의 ResumeAction이 호출)
-	 *	- CancelReload	: 재장전 취소 (캐릭터의 InterruptAction이 호출, 멈춘 위치를 저장 -> 재개될 때까지 끊긴 재장전)
-	 *	- AbandonReload	: 재장전 그만두기 (장비 컴포넌트가 무기를 넣을 때 호출, 멈춘 위치를 남기지 않음)
+	 *	- CancelReload	: 재장전 끊기 (캐릭터의 InterruptAction이 호출, 이어서 할 것으로 표시 -> 재개될 때까지 끊긴 재장전, 마지막 단계 뒤면 완료)
+	 *	- AbandonReload	: 재장전 그만두기 (장비 컴포넌트가 무기를 넣을 때 호출, 이어서 할 것으로 표시하지 않음)
 	 */
 	void StartReload();
 	void CancelReload();
@@ -150,8 +153,11 @@ private:
 	void FinishReload();
 
 	//~ [조회]
-	// 처음 시작할 위치 (총 상태에 맞는 단계의 시작, 몽타주 시간 초)
+	// 시작할 위치 (총 상태에 맞는 단계의 시작, 몽타주 시간 초)
 	float FindStartPosition() const;
+
+	// 총 상태를 바꾸는 마지막 단계가 아직 남았는지 (지났으면 남은 것은 손동작뿐)
+	bool HasPendingStateChange() const;
 
 	UTPSWeaponAmmoComponent* GetAmmoComponent() const;
 
@@ -162,8 +168,8 @@ private:
 	UPROPERTY(ReplicatedUsing = OnRep_Reloading)  bool			 bReloading = false;
 	UPROPERTY(ReplicatedUsing = OnRep_ReloadPlay) FTPSReloadPlay ReloadPlay;
 
-	// 끊긴 재장전의 멈춘 위치 (몽타주 시간 초, 서버가 취소할 때 저장, 본인에게 복제 -> 재장전 가능·끊긴 재장전 판단(조준·사격 막음), 음수 = 없음)
-	UPROPERTY(Replicated) float SavedPosition = -1.f;
+	// 끊긴 재장전이 남아 있는지 (서버가 끊을 때 표시, 본인에게 복제 -> 재장전 가능·끊긴 재장전 판단(조준·사격 막음))
+	UPROPERTY(Replicated) bool bInterrupted = false;
 
 
 	//~=====================================================================
@@ -182,7 +188,7 @@ private:
 	/**
 	 * 이벤트 처리 (시각표 순서대로, ProcessedEvent 다음부터)
 	 *	- ProcessEvents	: Position까지 지난 이벤트를 처리 (서버: 상태 변경, 모든 화면: 소리·보이스)
-	 *	- SkipEvents	: Position까지의 이벤트를 처리한 것으로만 표시 (재개·늦게 받은 화면)
+	 *	- SkipEvents	: Position까지의 이벤트를 처리한 것으로만 표시 (중간 단계부터 시작·늦게 받은 화면)
 	 *	- HandleEvent	: 이벤트 하나
 	 */
 	void ProcessEvents(float Position);
@@ -195,6 +201,9 @@ private:
 	// 키워드의 연출 (모든 화면, 전용 서버 제외: 무기 소리·보이스·탄창 연출)
 	void PlayEventFX(ETPSReloadEvent Event) const;
 
+	// 빼낸 탄창을 버리기 전에 멈췄으면 그 자리에서 떨어뜨림 (모든 화면, 손에서 그냥 사라지지 않게)
+	void DropHeldMagazine();
+
 	//~ [조회]
 	// 서버 시각 (게임 스테이트의 서버 시계, 없으면 월드 시각) / 진행 위치 (몽타주 시간 초, 시작 정보로 계산, 재장전 고정 중이면 고정 위치)
 	float GetServerTime()	const;
@@ -203,14 +212,12 @@ private:
 	//~ [상태]
 	// 이 화면의 진행 (복제 안 함)
 	//	- Timeline			: 지금 몽타주의 시각표
-	//	- ProcessedEvent	: 이 재장전에서 처리한 마지막 이벤트 번호 (같은 재장전의 재개면 이어서 씀)
+	//	- ProcessedEvent	: 이 재장전에서 처리한 마지막 이벤트 번호
 	//	- PlayedStartTime	: 마지막으로 시작한 재장전의 서버 시작 시각 (같은 재장전을 두 번 시작하지 않게)
-	//	- PlayedReloadId	: 마지막으로 시작한 재장전 번호 (재개가 이 재장전의 이어짐인지 판단)
 	//	- EndTime			: 끝 위치 (서버 전용, 몽타주 끝, 몽타주가 없으면 재장전 시간)
 	FTPSReloadTimeline Timeline;
 	int32			   ProcessedEvent  = INDEX_NONE;
 	float			   PlayedStartTime = -1.f;
-	uint8			   PlayedReloadId  = 0;
 	float			   EndTime		   = 0.f;
 
 
@@ -262,7 +269,7 @@ private:
 	float FindHoldPosition()   const;
 	void  UpdateHold();
 
-	// 로그 (재장전 종류·진행 위치·저장 위치·총 상태)
+	// 로그 (재장전 종류·진행 위치·끊김 여부·총 상태)
 	void LogReload(const TCHAR* What) const;
 
 	//~ [상태]
