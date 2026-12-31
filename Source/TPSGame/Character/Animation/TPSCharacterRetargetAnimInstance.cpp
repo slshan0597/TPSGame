@@ -30,7 +30,11 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 	// 생성 순서에 따라 초기화 때 캐릭터가 없을 수 있음
 	if (!Character) Character = Cast<ATPSCharacterBase>(TryGetPawnOwner());
 
-	const ATPSWeapon* Weapon = Character ? Character->GetWeapon() : nullptr;
+	const ATPSWeapon*				 Weapon = Character ? Character->GetWeapon() : nullptr;
+	const UTPSCharacterAnimInstance* Source = Character ? Character->GetSourceAnimInstance() : nullptr;
+
+	// 무장 비율 (숨은 마네킹이 없으면 무기가 있는지로 바로 정함)
+	if (Character) ArmedAlpha = Source ? Source->GetArmedAlpha() : (Weapon ? 1.f : 0.f);
 
 	UpdateSpineAim(DeltaSeconds, Weapon);
 	UpdateLeftHandIK(Weapon);
@@ -65,9 +69,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 	}
 
 	// 1. 켜기/끄기 가중치 (사격 가능 상태가 바뀌어도 자세 전환 동안 서서히, 비무장이면 사격할 수 없으므로 0으로)
-	const UTPSCharacterAnimInstance* Source		 = Character->GetSourceAnimInstance();
-	const bool						 bPoseReady  = !Source || Source->GetArmedAlpha() >= 1.f;
-	const float						 TargetAlpha = (bPoseReady && Character->CanFireNow()) ? 1.f : 0.f;
+	const float TargetAlpha = (ArmedAlpha >= 1.f && Character->CanFireNow()) ? 1.f : 0.f;
 
 	SpineAlpha = FMath::FInterpConstantTo(SpineAlpha, TargetAlpha, DeltaSeconds, 1.f / FMath::Max(SpineBlendTime, KINDA_SMALL_NUMBER));
 
@@ -75,6 +77,8 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 	if (SpineAlpha <= 0.f || !Weapon) return;
 
 	// 2. 목표: 부드러운 조준점 (없으면 실제 조준점) -> 사격 컴포넌트가 영점·총구 튐을 적용한 총신 목표점
+	const UTPSCharacterAnimInstance* Source = Character->GetSourceAnimInstance();
+
 	FVector AimPointWorld;
 
 	if (!Source || !Source->GetSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimComponent()->GetAimPoint();
@@ -131,9 +135,6 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 		return;
 	}
 
-	const UTPSCharacterAnimInstance* Source		= Character->GetSourceAnimInstance();
-	const float						 ArmedAlpha = Source ? Source->GetArmedAlpha() : (Weapon ? 1.f : 0.f);
-
 	// 무기를 넣었으면 마지막 목표에서 서서히 풀림
 	if (!Weapon)
 	{
@@ -143,6 +144,8 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 	}
 
 	// 1. 가중치 (재장전 목표는 콘솔 TPS.LeftHandIK.Reload가 1일 때만, 커브 값은 측정 표시용으로 항상 읽음)
+	const UTPSCharacterAnimInstance* Source = Character->GetSourceAnimInstance();
+
 	FTransform MagazineGripTM;
 	FTransform BoltGripTM;
 

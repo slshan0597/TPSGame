@@ -31,6 +31,11 @@ public:
 	virtual void NativeInitializeAnimation()			   override;
 	virtual void NativeUpdateAnimation(float DeltaSeconds) override;
 
+protected:
+	//~ [상태] ABP가 읽는 값
+	// 무장 비율 (마네킹 ABP의 값, 비무장 0, 무장 1 -> 리타게터의 오른손 위치 보정(총 잡는 자세용), 왼손 IK, 상체 조준 보정, 에디터 미리보기는 1)
+	UPROPERTY(BlueprintReadOnly, Category = "Retarget") float ArmedAlpha = 1.f;
+
 private:
 	//~ [상태]
 	UPROPERTY(Transient) TObjectPtr<ATPSCharacterBase> Character;
