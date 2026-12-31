@@ -87,7 +87,7 @@ public:
 	// 조준·사격 중인지 (달리기가 양보하는 기준, 키 입력이 있는 플레이어 캐릭터가 덮어씀)
 	virtual bool HasCombatInput() const { return false; }
 
-	// 현재 상체 동작 (무기 상태에서 계산)
+	// 현재 상체 동작 (장비 컴포넌트의 무기 전환과 무기의 재장전 상태에서 계산)
 	UFUNCTION(BlueprintPure, Category = "Combat") ETPSActionState GetActionState() const;
 
 	// 끊긴 상체 동작이 남아 있는지 (현재: 공중에서 취소된 재장전, 재개될 때까지 조준·사격 불가)
@@ -106,8 +106,8 @@ public:
 	// 몸이 카메라를 따라 도는지 (꺼지는 상태 = 몸 전체를 쓰는 동작, 몸 방향은 그 동작이 정함)
 	bool CanTurnBody() const { return GetCurrentRules().bCanTurnBody; }
 
-	// 상체가 카메라의 위아래를 따라가는지 (무장이면 사격할 수 있을 때, 비무장이면 사격이 막히지 않은 이동 상태일 때 -> 달리기·공중 등에서는 정면)
-	bool CanAimUpperBody() const { return IsArmed() ? CanFireNow() : GetCurrentRules().bCanFire; }
+	// 상체가 카메라의 위아래를 따라가는지 (상체 동작 중이면 정면, 무장이면 사격할 수 있을 때, 비무장이면 사격이 막히지 않은 이동 상태일 때 -> 달리기·공중 등에서는 정면)
+	bool CanAimUpperBody() const { return IsArmed() ? CanFireNow() : GetActionState() == ETPSActionState::None && GetCurrentRules().bCanFire; }
 
 protected:
 	//~ [동작]
@@ -227,10 +227,10 @@ public:
 
 protected:
 	//~ [동작]
-	// 진행 중인 상체 동작 중단 (서버 전용, 현재: 재장전 취소)
+	// 진행 중인 상체 동작 중단 (서버 전용, 재장전은 취소, 무기 전환은 체크포인트 전이면 취소)
 	void InterruptAction();
 
-	// 끊긴 상체 동작 재개 (서버 전용, 착지 등 동작을 다시 시작할 수 있게 되는 순간, 현재: 끊긴 재장전)
+	// 끊긴 상체 동작 재개 (서버 전용, 착지 등 동작을 다시 시작할 수 있게 되는 순간, 취소된 무기 전환과 끊긴 재장전)
 	void ResumeAction();
 
 
@@ -330,6 +330,11 @@ public:
 	// 캐릭터 보이스 (무기의 재장전 컴포넌트가 재장전 보이스에 사용)
 	UTPSCharacterVoiceComponent* GetVoiceComponent() const { return VoiceComponent; }
 
+	//~ [동작]
+	// 몸이 크게 움직임 (옷·장비 소리 + 들고 있는 무기의 흔들림 소리, 겹침은 각 사운드 큐의 Concurrency)
+	//	- 점프·착지(여기), 달리기 자세 시작·끝, 앉기·일어서기(플레이어 캐릭터), 무기 넣기·꺼내기(장비 컴포넌트)
+	void PlayMotionFX();
+
 protected:
 	//~ [이벤트]
 	// 사격 자세가 끝남 (플레이어 캐릭터가 사격 상태가 꺼지는 순간 호출): 이어진 사격이 FireReleaseMinShots발 이상이면 사격 종료 보이스 + 총구 연기
@@ -340,10 +345,6 @@ protected:
 	//	- 'Unreliable'	: 화면용이라 빠져도 판정에는 영향 없음
 	UFUNCTION(Server, Unreliable)		void ServerBarrelSmoke();
 	UFUNCTION(NetMulticast, Unreliable) void MulticastBarrelSmoke();
-
-	// 몸이 크게 움직임 (옷·장비 소리 + 들고 있는 무기의 흔들림 소리, 겹침은 각 사운드 큐의 Concurrency)
-	//	- 점프·착지(여기), 달리기 자세 시작·끝, 앉기·일어서기(플레이어 캐릭터)
-	void PlayMotionFX();
 
 	//~ [컴포넌트]
 	// 캐릭터 연출 (옷·장비 소리·발소리, 이후 파티클, 설정은 캐릭터 BP에서 이 컴포넌트를 선택해 지정)

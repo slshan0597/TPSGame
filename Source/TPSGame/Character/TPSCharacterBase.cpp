@@ -154,11 +154,14 @@ ETPSMoveState ATPSCharacterBase::GetMoveState() const
 }
 
 /**
- * 현재 상체 동작
- *	- 재장전	: 무기 재장전 컴포넌트의 재장전 상태 (서버에서 정하고 모두에게 복제됨)
+ * 현재 상체 동작 (모두 서버에서 정하고 모두에게 복제됨)
+ *	- 넣기·꺼내기	: 장비 컴포넌트의 무기 전환 상태
+ *	- 재장전		: 무기 재장전 컴포넌트의 재장전 상태
  */
 ETPSActionState ATPSCharacterBase::GetActionState() const
 {
+	if (EquipmentComponent && EquipmentComponent->GetSwitchState() != ETPSActionState::None) return EquipmentComponent->GetSwitchState();
+
 	if (GetWeapon() && GetWeapon()->GetReloadComponent()->IsReloading()) return ETPSActionState::Reloading;
 
 	return ETPSActionState::None;
@@ -288,21 +291,27 @@ void ATPSCharacterBase::ServerCycleFireMode_Implementation(ATPSWeapon* Weapon)
 
 /**
  * 진행 중인 상체 동작 중단 (서버 전용, 공중에 뜰 때·사망)
- *	- 현재	: 재장전 끊기 (총 상태는 그 순간 그대로, 이어서 할 것으로 표시 -> 착지하면 재개, 마지막 단계 뒤면 완료)
+ *	- 무기 전환	: 하던 넣기·꺼내기를 멈춤 (체크포인트 전이면 취소하고 착지하면 처음부터, 뒤면 완료)
+ *	- 재장전	: 끊기 (총 상태는 그 순간 그대로, 이어서 할 것으로 표시 -> 착지하면 재개, 마지막 단계 뒤면 완료)
  *	- 무기를 넣을 때는 부르지 않음 (장비 컴포넌트가 재장전을 그만둠, 이어서 할 것으로 표시하지 않음)
  */
 void ATPSCharacterBase::InterruptAction()
 {
+	EquipmentComponent->InterruptSwitch();
+
 	if (GetWeapon()) GetWeapon()->GetReloadComponent()->CancelReload();
 }
 
 /**
  * 끊긴 상체 동작 재개 (서버 전용, 착지 등)
- *	- 현재	: 끊긴 재장전이 있으면 총 상태에 맞는 단계부터 재개 (재장전 컴포넌트의 StartReload가 동작 시작 가능 여부를 다시 확인, 사망이면 무시)
+ *	- 무기 전환	: 취소된 넣기·꺼내기를 처음부터, 빈손인 동안 꺼내기를 눌렀으면 이제 꺼냄
+ *	- 재장전	: 끊긴 재장전이 있으면 총 상태에 맞는 단계부터 재개 (재장전 컴포넌트의 StartReload가 동작 시작 가능 여부를 다시 확인, 사망이면 무시)
  *	- 무기를 넣어 그만둔 재장전은 여기서 재개하지 않음 (다시 꺼내면 총 상태에 맞는 단계부터 새로 시작)
  */
 void ATPSCharacterBase::ResumeAction()
 {
+	EquipmentComponent->ResumeSwitch();
+
 	if (GetWeapon() && HasInterruptedAction()) GetWeapon()->GetReloadComponent()->StartReload();
 }
 

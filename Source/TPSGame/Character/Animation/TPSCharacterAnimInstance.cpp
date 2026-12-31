@@ -87,6 +87,7 @@ void UTPSCharacterAnimInstance::CacheReferences()
 /**
  * 애니메이션 세트 선택
  *	- 손에 든 무기에 세트가 지정되어 있으면 그 세트, 아니면 기본 세트(비무장)
+ *	- 꺼내는 중 총이 손에 잡히기 전에는 지금 세트를 유지 (넣기 -> 꺼내기로 이어질 때 비무장을 거치지 않게)
  *	- 'RequestSlotGroupInertialization'	: 직전 자세에서 새 자세로 ArmedBlendTime 동안 섞도록 ABP의 Dead Blending 노드에 요청 (이 그룹의 슬롯 노드가 전달)
  *	  -> 걷기, 앉기, 점프, AO의 애니메이션이 한꺼번에 바뀌어도 온몸이 한 번에 부드럽게 바뀜
  */
@@ -96,7 +97,8 @@ void UTPSCharacterAnimInstance::UpdateAnimSet()
 	UTPSCharacterWeaponAnimSet* WeaponSet = Weapon ? Weapon->GetAnimSet() : nullptr;
 	UTPSCharacterWeaponAnimSet* NewSet	  = WeaponSet ? WeaponSet : DefaultAnimSet.Get();
 
-	if (AnimSet == NewSet) return;
+	if (AnimSet == NewSet)															   return;
+	if (AnimSet && !Weapon && Character->GetActionState() == ETPSActionState::Drawing) return;
 
 	AnimSet = NewSet;
 
@@ -375,7 +377,7 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 
 /**
  * 무장 비율, 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
- *	- ArmedAlpha		: 무장 1, 비무장 0, ArmedBlendTime 동안 일정하게
+ *	- ArmedAlpha		: 무장 1, 비무장 0, ArmedBlendTime 동안 일정하게 (꺼내기는 시작할 때부터 올림 -> 꺼내기가 끝날 때 1이 되어 상체 조준 보정이 바로 켜짐)
  *	- UnarmedHoldAlpha	: 비무장으로 걷는 동안 클립 위에 가운데 자세를 덮어 팔 흔들림을 UnarmedSwayScale만큼으로 줄임
  *						  멈춤·달리기·공중·슬라이딩은 0 (클립의 팔 그대로)
  *	- HoldPoseAlpha		: 서기의 팔·머리, 무장은 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1 / 비무장은 UnarmedHoldAlpha와 같은 목표
@@ -387,11 +389,12 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
 {
 	const bool	bArmed			  = Character->IsArmed();
+	const bool	bDrawing		  = Character->GetActionState() == ETPSActionState::Drawing;
 	const bool	bSprinting		  = Character->GetMoveState() == ETPSMoveState::Sprinting;
 	const float MoveTarget		  = (bShouldMove && !bIsFalling) ? 1.f : 0.f;
 	const float UnarmedHoldTarget = bSprinting ? 0.f : MoveTarget * (1.f - UnarmedSwayScale);
 
-	ArmedAlpha		 = FMath::FInterpConstantTo(ArmedAlpha, bArmed ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ArmedBlendTime, KINDA_SMALL_NUMBER));
+	ArmedAlpha		 = FMath::FInterpConstantTo(ArmedAlpha, (bArmed || bDrawing) ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ArmedBlendTime, KINDA_SMALL_NUMBER));
 	MoveAlpha		 = FMath::FInterpTo(MoveAlpha, MoveTarget, DeltaSeconds, PoseAlphaInterpSpeed);
 	UnarmedHoldAlpha = FMath::FInterpTo(UnarmedHoldAlpha, UnarmedHoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
 

@@ -59,11 +59,14 @@ struct FTPSActionRules
  * 상체 동작 (조준 단계 대신 상체를 차지하는 동작, 하나만 선택됨)
  *	- 동작 중에는 조준/사격/상체 보정 불가, 달리기보다 우선
  *	- 공중에서는 시작 불가, 진행 중에 공중에 뜨면 중단 (InterruptAction)
- *	- 줍기(Pickup), 무기 교체(Swap)는 추후 값 추가
+ *	- Stowing (무기 넣기), Drawing (무기 꺼내기)	: 장비 컴포넌트가 진행, 중단하면 체크포인트 전에는 취소, 뒤에는 완료
+ *	- 줍기(Pickup)는 추후 값 추가
  */
 UENUM(BlueprintType)
 enum class ETPSActionState : uint8
 {
 	None,
-	Reloading
+	Reloading,
+	Stowing,
+	Drawing
 };

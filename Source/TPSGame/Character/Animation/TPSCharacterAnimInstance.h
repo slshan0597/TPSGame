@@ -57,7 +57,8 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
 
 	// 세트가 바뀔 때(무장 <-> 비무장) 온몸의 자세를 섞는 시간 (초)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings", meta = (ClampMin = "0")) float ArmedBlendTime = 0.5f;
+	//	- 넣은 뒤 팔이 내려오는 시간, 꺼내는 중 총을 잡은 뒤 총 든 자세가 되는 시간, 무장 비율(ArmedAlpha)이 바뀌는 시간
+	UPROPERTY(EditDefaultsOnly, Category = "Settings", meta = (ClampMin = "0")) float ArmedBlendTime = 0.4f;
 
 private:
 	//~ [동작]
