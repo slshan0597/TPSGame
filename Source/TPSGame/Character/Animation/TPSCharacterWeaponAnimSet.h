@@ -29,11 +29,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Locomotion") TObjectPtr<UAnimSequence> Idle;					// 대기 (비조준)
 
 	// 앉기 (마네킹 ABP의 Crouch Locomotion이 사용)
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UBlendSpace>	  CrouchLocomotion;		// 앉아 걷기 블렌드 스페이스
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchIdle;			// 앉은 대기 (비조준)
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchUpperIdle;		// 앉아 있을 때 팔·머리에 덮는 대기 (라이플은 서서 잡는 자세 그대로, 비무장은 앉은 대기)
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchTurnLeft90;		// 앉은 채 하체가 왼쪽으로 90도 따라 돎 (루트 잠금 + 회전 커브)
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchTurnRight90;	// 앉은 채 하체가 오른쪽으로 90도 따라 돎
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UBlendSpace>	  CrouchLocomotion;			// 앉아 걷기 블렌드 스페이스
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UBlendSpace>	  CrouchLocomotionNeutral;	// 앉아 걷기 방향별 가운데 자세 (한 프레임 고정, 비무장 팔 흔들림을 줄이는 기준)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchIdle;				// 앉은 대기 (비조준)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchTurnLeft90;			// 앉은 채 하체가 왼쪽으로 90도 따라 돎 (루트 잠금 + 회전 커브)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crouch") TObjectPtr<UAnimSequence> CrouchTurnRight90;		// 앉은 채 하체가 오른쪽으로 90도 따라 돎
 
 	// 조준
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Aim") TObjectPtr<UAnimSequence>		  ADSPose;			// 조준 상체 자세

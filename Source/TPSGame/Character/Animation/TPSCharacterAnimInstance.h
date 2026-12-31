@@ -185,7 +185,7 @@ private:
 
 public:
 	//~ [조회] 리타겟 애님 인스턴스가 사용
-	// 무장 비율 (오른손 위치 보정, 왼손 IK, 상체 조준 보정을 켜고 끄는 데 씀)
+	// 무장 비율 (왼손 IK와 상체 조준 보정을 켜고 끄는 데 씀)
 	float GetArmedAlpha() const { return ArmedAlpha; }
 
 protected:
@@ -193,21 +193,21 @@ protected:
 	// 조준(ADS) 단계 (비조준(Hipfire)이 아닐 때 1, 정조준(Scope)도 ADS 자세 공용)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;
 
-	// 무장 비율 (비무장 0, 무장 1, ArmedBlendTime 동안 일정하게 바뀜 -> 리타겟 ABP의 오른손 위치 보정, 왼손 IK, 상체 조준 보정)
+	// 무장 비율 (비무장 0, 무장 1, ArmedBlendTime 동안 일정하게 바뀜 -> 앉기의 총 잡는 자세, 리타겟 ABP의 왼손 IK와 상체 조준 보정)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ArmedAlpha = 0.f;
 
-	// 상체 자세 (비조준 Idle <-> 조준 ADSPose를 섞은 자세, 무장은 총 잡는 자세, 비무장은 팔을 내린 대기)를 걷기 상체에 덮는 가중치
-	//	- 달리는 중에는 0 (달리기 클립의 팔 동작 유지), 그 외 1
+	// 총 잡는 자세 (비조준 Idle <-> 조준 ADSPose를 섞은 자세)를 걷기 상체에 덮는 가중치
+	//	- 달리는 중(달리기 클립의 팔 동작 유지)과 비무장이면 0, 그 외 1
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float HoldPoseAlpha = 1.f;
 
 	// 총 잡는 자세를 허리에 덮는 가중치 (걸을 때 WalkTorsoScale만큼 줄여 걷기 클립의 몸통 숙임을 남김, 멈추면 HoldPoseAlpha와 같음)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float HoldSpineAlpha = 1.f;
 
-	// 상체 자세를 앉기의 팔·머리에 덮는 가중치 (비무장으로 슬라이딩하는 중이면 0 = 클립의 팔 그대로, 그 외 1)
-	UPROPERTY(BlueprintReadOnly, Category = "Aim") float CrouchHoldAlpha = 1.f;
-
 	// 총 잡는 자세에 더하는 걷기 흔들림 세기 (멈춰 있거나 공중이면 0)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float SwayAlpha = 0.f;
+
+	// 상체 자세를 앉기의 팔·머리에 덮는 가중치 (무장은 1, 비무장은 앉아 걷는 동안 흔들림을 줄이는 만큼만)
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float CrouchHoldAlpha = 0.f;
 
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float PoseAlphaInterpSpeed = 10.f;	// 상체 자세 가중치가 0-1로 바뀌는 속도
@@ -216,9 +216,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0", ClampMax = "1")) float WalkTorsoScale = 0.6f;
 
 	// 걷기 상체 흔들림 세기 (1 = 걷기 클립의 움직임 그대로)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float UnarmedSwayScale = 0.25f;	// 비무장 (비조준·조준 공통)
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float HipfireSwayScale = 0.5f;		// 무장 비조준
-	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float ADSSwayScale		= 0.5f;		// 무장 조준
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0", ClampMax = "1")) float UnarmedSwayScale = 0.5f;	// 비무장 (서기·앉기 공통, 걷기 클립의 팔이 흔들리는 폭)
+
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float HipfireSwayScale = 0.5f;	// 비조준
+	UPROPERTY(EditDefaultsOnly, Category = "Settings|Sway", meta = (ClampMin = "0")) float ADSSwayScale		= 0.5f;	// 조준
 
 private:
 	//~ [동작]
@@ -229,7 +230,8 @@ private:
 	void UpdateHoldPose(float DeltaSeconds);
 
 	//~ [상태]
-	float MoveAlpha = 0.f;	// 땅에서 이동 중이면 1 (출발·정지 때 부드럽게, 흔들림 세기 계산용)
+	float MoveAlpha		   = 0.f;	// 땅에서 이동 중이면 1 (출발·정지 때 부드럽게, 흔들림 세기 계산용)
+	float UnarmedHoldAlpha = 0.f;	// 비무장으로 걷는 동안 가운데 자세를 덮는 비율 (흔들림을 줄이는 만큼, 멈춤·달리기·공중·슬라이딩은 0)
 
 
 	//~=====================================================================

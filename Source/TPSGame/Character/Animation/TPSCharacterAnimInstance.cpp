@@ -376,32 +376,32 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 /**
  * 무장 비율, 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
  *	- ArmedAlpha		: 무장 1, 비무장 0, ArmedBlendTime 동안 일정하게
- *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1
+ *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이거나 비무장이면 0, 아니면 1
  *						  점프·낙하 중에는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
- *	- CrouchHoldAlpha	: 앉기의 팔·머리, 비무장으로 슬라이딩하는 중이면 0 (클립의 팔 그대로), 아니면 1 (무장이면 슬라이딩에서도 총을 잡고 있음)
- *	- SwayAlpha			: 걷기 흔들림, 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 무장은 비조준·조준 세기를 ADSAlpha로 섞고, 비무장은 조준과 관계없이 UnarmedSwayScale (ArmedAlpha로 섞음)
+ *	- SwayAlpha			: 걷기 흔들림, 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 비조준·조준 세기를 ADSAlpha로 섞음
  *	- HoldSpineAlpha	: 허리, 걷는 동안 WalkTorsoScale만큼 줄여 걷기 클립의 숙임을 일부 따름
  */
 void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
 {
-	const bool bArmed = Character->IsArmed();
+	const bool	bArmed			  = Character->IsArmed();
+	const bool	bSprinting		  = Character->GetMoveState() == ETPSMoveState::Sprinting;
+	const float MoveTarget		  = (bShouldMove && !bIsFalling) ? 1.f : 0.f;
+	const float UnarmedHoldTarget = bSprinting ? 0.f : MoveTarget * (1.f - UnarmedSwayScale);
 
-	ArmedAlpha = FMath::FInterpConstantTo(ArmedAlpha, bArmed ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ArmedBlendTime, KINDA_SMALL_NUMBER));
+	ArmedAlpha		 = FMath::FInterpConstantTo(ArmedAlpha, bArmed ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ArmedBlendTime, KINDA_SMALL_NUMBER));
+	MoveAlpha		 = FMath::FInterpTo(MoveAlpha, MoveTarget, DeltaSeconds, PoseAlphaInterpSpeed);
+	UnarmedHoldAlpha = FMath::FInterpTo(UnarmedHoldAlpha, UnarmedHoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
 
-	if (!bIsFalling || bIsParkouring)
+	if (!bArmed || !bIsFalling || bIsParkouring)
 	{
-		const float HoldTarget = (Character->GetMoveState() == ETPSMoveState::Sprinting) ? 0.f : 1.f;
+		const float ArmedHoldTarget = bSprinting ? 0.f : 1.f;
 
-		HoldPoseAlpha = FMath::FInterpTo(HoldPoseAlpha, HoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
+		HoldPoseAlpha = FMath::FInterpTo(HoldPoseAlpha, bArmed ? ArmedHoldTarget : UnarmedHoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
 	}
 
-	const float CrouchHoldTarget = (bArmed || !bIsSliding) ? 1.f : 0.f;
-	const float MoveTarget		 = (bShouldMove && !bIsFalling) ? 1.f : 0.f;
-
-	CrouchHoldAlpha = FMath::FInterpTo(CrouchHoldAlpha, CrouchHoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
-	MoveAlpha		= FMath::FInterpTo(MoveAlpha, MoveTarget, DeltaSeconds, PoseAlphaInterpSpeed);
-	SwayAlpha		= MoveAlpha * FMath::Lerp(UnarmedSwayScale, FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha), ArmedAlpha);
-	HoldSpineAlpha  = HoldPoseAlpha * (1.f - MoveAlpha * WalkTorsoScale);
+	CrouchHoldAlpha = FMath::Lerp(UnarmedHoldAlpha, 1.f, ArmedAlpha);
+	SwayAlpha		= MoveAlpha * ArmedAlpha * FMath::Lerp(HipfireSwayScale, ADSSwayScale, ADSAlpha);
+	HoldSpineAlpha	= HoldPoseAlpha * (1.f - MoveAlpha * WalkTorsoScale);
 }
 
 
