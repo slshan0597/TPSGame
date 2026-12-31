@@ -25,6 +25,7 @@ struct TPSGAME_API FAnimNode_TPSCharacterSpine : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) FVector MuzzleLocationInHand  = FVector::ZeroVector;	// 총구 위치 (오른손 뼈 기준)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) FVector MuzzleDirectionInHand = FVector::ForwardVector;	// 총구 방향 (오른손 뼈 기준)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) FVector BodyRight			  = FVector::RightVector;	// 몸의 오른쪽 축 (컴포넌트 공간)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) bool	bHold				  = false;					// 새로 계산하지 않고 마지막 보정 각도를 유지
 
 	// 설정 (뼈대마다 다름, 노드 디테일에서 지정)
 	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  HandBone;			// 총이 붙은 오른손 뼈
@@ -37,4 +38,7 @@ struct TPSGAME_API FAnimNode_TPSCharacterSpine : public FAnimNode_SkeletalContro
 
 private:
 	virtual void InitializeBoneReferences(const FBoneContainer& RequiredBones) override;
+
+	// 마지막 보정 각도 (허리 뼈 전체가 나눠 도는 회전, 컴포넌트 공간)
+	FQuat LastRotation = FQuat::Identity;
 };

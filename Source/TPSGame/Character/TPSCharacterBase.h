@@ -90,6 +90,9 @@ public:
 	// 현재 상체 동작 (장비 컴포넌트의 무기 전환과 무기의 재장전 상태에서 계산)
 	UFUNCTION(BlueprintPure, Category = "Combat") ETPSActionState GetActionState() const;
 
+	// 무기를 넣거나 꺼내는 중인지
+	bool IsSwitchingWeapon() const { return GetActionState() == ETPSActionState::Stowing || GetActionState() == ETPSActionState::Drawing; }
+
 	// 끊긴 상체 동작이 남아 있는지 (현재: 공중에서 취소된 재장전, 재개될 때까지 조준·사격 불가)
 	bool HasInterruptedAction() const;
 
@@ -106,8 +109,8 @@ public:
 	// 몸이 카메라를 따라 도는지 (꺼지는 상태 = 몸 전체를 쓰는 동작, 몸 방향은 그 동작이 정함)
 	bool CanTurnBody() const { return GetCurrentRules().bCanTurnBody; }
 
-	// 상체가 카메라의 위아래를 따라가는지 (상체 동작 중이면 정면, 무장이면 사격할 수 있을 때, 비무장이면 사격이 막히지 않은 이동 상태일 때 -> 달리기·공중 등에서는 정면)
-	bool CanAimUpperBody() const { return IsArmed() ? CanFireNow() : GetActionState() == ETPSActionState::None && GetCurrentRules().bCanFire; }
+	// 상체가 카메라의 위아래를 따라가는지 (무장이면 사격할 수 있을 때, 비무장이거나 무기를 넣고 꺼내는 중이면 사격이 막히지 않은 이동 상태일 때 -> 달리기·공중 등에서는 정면)
+	bool CanAimUpperBody() const { return (IsArmed() && !IsSwitchingWeapon()) ? CanFireNow() : GetCurrentRules().bCanFire; }
 
 protected:
 	//~ [동작]

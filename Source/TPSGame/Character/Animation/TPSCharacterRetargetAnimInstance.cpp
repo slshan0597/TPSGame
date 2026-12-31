@@ -51,7 +51,7 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
  * 상체 조준 보정 노드 입력 (계산은 AnimGraph의 TPS Spine Aim 노드가 이번 프레임 자세로)
  *	- 켜기/끄기: 사격 가능 여부를 SpineBlendTime 동안 0-1로 (노드의 Alpha)
  *	- 무기를 꺼낼 때: 총 잡는 자세가 다 잡힌 뒤에 켬 (팔이 내려가 있는 동안 켜면 아래를 향한 총구를 조준점에 맞추느라 허리가 크게 젖혀짐)
- *	- 무기를 넣을 때: 마지막 입력 그대로 SpineBlendTime 동안 풀림
+ *	- 무기를 넣을 때: 마지막 보정 각도 그대로 SpineBlendTime 동안 풀림 (총이 등으로 돌아가는 동안 계속 겨누면 허리가 총을 따라 꺾임)
  *	- 목표: 마네킹 ABP의 부드러운 조준점 (AO와 같은 목표 -> 반동 없음), 없으면 실제 조준점, 무기의 사격 컴포넌트가 영점·총구 튐을 적용
  *	- 총구: 오른손 뼈 기준 위치·방향 (총이 오른손에 붙어 있어 이 관계는 자세와 무관 -> 직전 프레임 값으로 읽어도 정확)
  *	- 조준점·몸 오른쪽 축은 메시 컴포넌트 공간 (메시의 -90° 배치와 무관)
@@ -63,15 +63,19 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 	// 캐릭터가 없으면(에디터 미리보기) 바로 해제
 	if (!MeshComp || !Character)
 	{
+		SpineBlend = 0.f;
 		SpineAlpha = 0.f;
 
 		return;
 	}
 
 	// 1. 켜기/끄기 가중치 (사격 가능 상태가 바뀌어도 자세 전환 동안 서서히, 비무장이면 사격할 수 없으므로 0으로)
+	//	- 천천히 시작해 천천히 끝남 (일정한 빠르기로 켜면 꺼낸 직후 총이 덜 올라온 만큼 허리가 갑자기 젖혀졌다 멈춤)
 	const float TargetAlpha = (ArmedAlpha >= 1.f && Character->CanFireNow()) ? 1.f : 0.f;
 
-	SpineAlpha = FMath::FInterpConstantTo(SpineAlpha, TargetAlpha, DeltaSeconds, 1.f / FMath::Max(SpineBlendTime, KINDA_SMALL_NUMBER));
+	SpineBlend = FMath::FInterpConstantTo(SpineBlend, TargetAlpha, DeltaSeconds, 1.f / FMath::Max(SpineBlendTime, KINDA_SMALL_NUMBER));
+	SpineAlpha = FMath::SmoothStep(0.f, 1.f, SpineBlend);
+	bSpineHold = TargetAlpha <= 0.f && (bSpineHold || Character->GetActionState() == ETPSActionState::Stowing);
 
 	// 무기를 넣었으면 마지막 입력 그대로 풀림
 	if (SpineAlpha <= 0.f || !Weapon) return;

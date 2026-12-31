@@ -9,6 +9,7 @@
 class ATPSCharacterBase;
 class UCharacterMovementComponent;
 class UTPSCharacterWeaponAnimSet;
+class UAimOffsetBlendSpace;
 class UAnimMontage;
 class UAnimSequence;
 
@@ -338,6 +339,9 @@ protected:
 	// AO 상하 입력
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float AimPitch = 0.f;
 
+	// 비조준 AO (지금 세트의 것, 무기를 넣는 동안에는 비무장 세트의 것)
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") TObjectPtr<UAimOffsetBlendSpace> HipfireAimOffset;
+
 	// AO 좌우 입력 = 부드러운 조준 Yaw - 캐릭터 Yaw (발 고정분은 ABP의 Orientation Warping 노드가 처리)
 	UPROPERTY(BlueprintReadOnly, Category = "Rotation") float AimYaw = 0.f;
 
@@ -350,6 +354,9 @@ protected:
 	//	- 허리 회전은 리타겟 ABP의 TPS Spine Aim이 채움 -> 리타겟 메시가 없는 캐릭터는 0으로 둘 것
 	UPROPERTY(EditDefaultsOnly, Category = "Settings", meta = (ClampMin = "0", ClampMax = "90")) float SpinePitchLimit = 50.f;
 
+	// 무기를 꺼낸 뒤 AO가 맡던 상하 각도를 허리가 넘겨받는 시간 (길면 허리가 두 번에 나눠 젖혀지고, 짧으면 한 번에 빠르게 젖혀짐)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings", meta = (ClampMin = "0")) float SpinePitchReturnTime = 0.25f;
+
 private:
 	//~ [동작]
 	void UpdateAim(float DeltaSeconds);
@@ -361,6 +368,8 @@ private:
 	float	 InverseAimDistance    = 0.f;					// 1 / (총구 깊이부터 조준점까지 거리), 역수로 보간해야 깊이가 바뀔 때 총신 각도가 양방향 같은 모양으로 변함
 	float	 PreviousTargetInverse = 0.f;					// 직전 프레임의 목표 깊이(역수), 남은 차이 계산과 면이 바뀔 때 깊이 차이 계산용
 	float	 AimPitchAlpha		   = 0.f;					// AO 상하 가중치 (상체가 조준을 따르는 상태면 1, 켜고 끌 때만 서서히)
+	bool	 bUseUnarmedAimOffset  = false;					// 비조준 AO로 비무장 세트의 것을 쓰는지 (넣기 시작 ~ 상체 조준 보정이 각도를 다 돌려받을 때까지)
+	float	 SpinePitchShare	   = 1.f;					// 상하 각도 중 SpinePitchLimit까지를 상체 조준 보정에 맡기는 비율 (무장 1, 비무장·넣기·꺼내기 0 = 전부 AO가 맡음)
 	bool	 bHasSmoothedAim	   = false;					// 무기가 있고 부드러운 조준이 계산됨
 	float	 BodyTurnRemaining	   = 0.f;					// 조준이 몸 방향을 그대로 따르는 남은 시간 (몸 방향이 고정된 동작 중에는 계속 가득, 끝난 뒤 줄어듦)
 

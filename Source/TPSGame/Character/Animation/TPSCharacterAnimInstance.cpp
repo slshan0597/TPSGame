@@ -8,6 +8,7 @@
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Item/Weapon/TPSWeapon.h"
 #include "Item/Weapon/TPSWeaponAimComponent.h"
+#include "Animation/AimOffsetBlendSpace.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
 #include "Animation/Skeleton.h"
@@ -496,6 +497,7 @@ void UTPSCharacterAnimInstance::UpdateTriggerFinger(float DeltaSeconds)
  *	  조준점이 다른 면으로 넘어갈 때만 부드럽게, 바닥처럼 이어진 면을 따라 바뀔 때는 그대로 따라감 (늦으면 조준점이 면 뒤에 찍혀 총구 가림이 잘못 뜸)
  *	- 상하: 가슴 -> 부드러운 조준점의 위아래 각도, 사격 불가 상태(달리기·공중 등)면 0 (켜고 끌 때만 서서히)
  *	        SpinePitchLimit까지는 AO에 넣지 않음 -> 리타겟 ABP의 상체 조준 보정이 허리로 채움
+ *	        넣기·꺼내기: 상체 조준 보정이 꺼지고 켜지는 동안 그 몫을 AO가 넘겨받고 돌려줌 (SpinePitchShare) -> 위아래를 보며 넣고 꺼내도 상체 각도가 이어짐
  *	- 좌우: 부드러운 조준 Yaw - 캐릭터 Yaw (발 고정분은 ABP의 Orientation Warping 노드가 허리뼈로 되돌림)
  *	        캐릭터는 카메라 방향으로 즉시 돌기 때문에 이 차이 = 조준이 부드럽게 늦게 따라오는 양
  *	- 몸 방향이 고정된 동작(파쿠르 등) 중과 끝난 뒤 사격 준비 시간 동안은 몸 방향 그대로 (몸이 이미 부드럽게 카메라 쪽으로 돌고 있으므로 또 늦추지 않음)
@@ -525,6 +527,21 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	// 2. 좌우: 조준 방향이 캐릭터보다 늦은 만큼, 상하: 켜고 끄는 가중치
 	AimYaw		  = FRotator::NormalizeAxis(AimRotation.Yaw - Character->GetActorRotation().Yaw);
 	AimPitchAlpha = FMath::FInterpTo(AimPitchAlpha, Character->CanAimUpperBody() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
+
+	// 상체 조준 보정이 맡는 비율: 넣을 때는 보정이 꺼지는 시간(사격 준비 시간과 같음)에 맞춰 줄이고, 꺼낸 뒤에는 보정이 켜지는 것보다 천천히 늘림
+	const bool	bSpineAims = Weapon && !Character->IsSwitchingWeapon();
+	const float ShareTime  = bSpineAims ? SpinePitchReturnTime : Character->GetReadyTime();
+
+	SpinePitchShare = FMath::FInterpConstantTo(SpinePitchShare, bSpineAims ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ShareTime, KINDA_SMALL_NUMBER));
+
+	// 비조준 AO: 넣는 동안에는 비무장 AO (총 AO는 겨누려고 팔을 몸통보다 많이 돌리므로 등으로 간 손이 몸에서 떨어짐)
+	//	- 도중에 취소되면 상체 조준 보정이 각도를 다 돌려받은 뒤에 총 AO로 (AO가 맡은 각도가 없을 때 바꿔야 팔이 튀지 않음)
+	if		(Character->GetActionState() == ETPSActionState::Stowing) bUseUnarmedAimOffset = true;
+	else if (!Weapon || SpinePitchShare >= 1.f)						  bUseUnarmedAimOffset = false;
+
+	const UTPSCharacterWeaponAnimSet* AimSet = bUseUnarmedAimOffset ? DefaultAnimSet.Get() : AnimSet.Get();
+
+	HipfireAimOffset = AimSet ? AimSet->HipfireAimOffset.Get() : nullptr;
 
 	// 비무장: 겨눌 총구가 없으므로 조준점 없이 카메라의 위아래 각도 전부를 AO가 맡음
 	if (!Weapon)
@@ -575,7 +592,7 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	const FVector LocalDirection = Character->GetActorTransform().InverseTransformVectorNoScale((SmoothedAimPoint - ChestLocation).GetSafeNormal());
 	const float	  RawPitch		 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f)));
 
-	AimPitch = (RawPitch - FMath::Clamp(RawPitch, -SpinePitchLimit, SpinePitchLimit)) * AimPitchAlpha;
+	AimPitch = (RawPitch - FMath::Clamp(RawPitch, -SpinePitchLimit, SpinePitchLimit) * SpinePitchShare) * AimPitchAlpha;
 }
 
 bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const

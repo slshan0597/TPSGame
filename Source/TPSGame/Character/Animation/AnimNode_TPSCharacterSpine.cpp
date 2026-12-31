@@ -29,7 +29,7 @@ bool FAnimNode_TPSCharacterSpine::IsValidToEvaluate(const USkeleton* Skeleton, c
  *	2. 허리를 돌리면 가슴과 총도 옮겨 감 -> 옮겨 간 자리에서 다시 겨누기를 SolveCount번 반복 (한 번만 하면 크게 숙일수록 총구가 조준점을 벗어남)
  *	3. 목표 방향: 총구가 가슴에서 옆으로 떨어진 만큼 조준점도 옮겨 놓고 가슴에서 겨눔 (가까워도 떨리지 않음)
  *	4. 비틀기(좌우, 축 = 몸 오른쪽 축과 총 방향에 수직) -> 숙이기(상하)
- *	5. 안전 한도
+ *	5. 안전 한도, 유지(bHold) 중이면 계산한 값 대신 마지막 보정 각도를 씀
  *	6. 허리 뼈마다 같은 회전을 자기 위치 중심으로 차례로 적용 (부모가 움직인 만큼 자식에 반영) -> 총 방향 회전 = 목표 회전
  */
 void FAnimNode_TPSCharacterSpine::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseContext& Output, TArray<FBoneTransform>& OutBoneTransforms)
@@ -82,6 +82,9 @@ void FAnimNode_TPSCharacterSpine::EvaluateSkeletalControl_AnyThread(FComponentSp
 
 		// 5. 안전 한도
 		if (Desired.GetAngle() > MaxRadians) Desired = FQuat(Desired.GetRotationAxis(), MaxRadians);
+
+		if (bHold) Desired		= LastRotation;
+		else	   LastRotation = Desired;
 
 		// 뼈 하나 몫 (같은 회전을 뼈 수만큼 차례로 더하면 전체 보정)
 		const FQuat BoneRotation = FQuat::Slerp(FQuat::Identity, Desired, 1.f / SpineBones.Num());
