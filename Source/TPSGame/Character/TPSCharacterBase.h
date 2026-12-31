@@ -106,6 +106,9 @@ public:
 	// 몸이 카메라를 따라 도는지 (꺼지는 상태 = 몸 전체를 쓰는 동작, 몸 방향은 그 동작이 정함)
 	bool CanTurnBody() const { return GetCurrentRules().bCanTurnBody; }
 
+	// 상체가 카메라의 위아래를 따라가는지 (무장이면 사격할 수 있을 때, 비무장이면 사격이 막히지 않은 이동 상태일 때 -> 달리기·공중 등에서는 정면)
+	bool CanAimUpperBody() const { return IsArmed() ? CanFireNow() : GetCurrentRules().bCanFire; }
+
 protected:
 	//~ [동작]
 	// 무기 준비 시간 갱신 (조작 주체의 Tick에서 호출)

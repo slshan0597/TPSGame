@@ -46,6 +46,8 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 /**
  * 상체 조준 보정 노드 입력 (계산은 AnimGraph의 TPS Spine Aim 노드가 이번 프레임 자세로)
  *	- 켜기/끄기: 사격 가능 여부를 SpineBlendTime 동안 0-1로 (노드의 Alpha)
+ *	- 무기를 꺼낼 때: 총 잡는 자세가 다 잡힌 뒤에 켬 (팔이 내려가 있는 동안 켜면 아래를 향한 총구를 조준점에 맞추느라 허리가 크게 젖혀짐)
+ *	- 무기를 넣을 때: 마지막 입력 그대로 SpineBlendTime 동안 풀림
  *	- 목표: 마네킹 ABP의 부드러운 조준점 (AO와 같은 목표 -> 반동 없음), 없으면 실제 조준점, 무기의 사격 컴포넌트가 영점·총구 튐을 적용
  *	- 총구: 오른손 뼈 기준 위치·방향 (총이 오른손에 붙어 있어 이 관계는 자세와 무관 -> 직전 프레임 값으로 읽어도 정확)
  *	- 조준점·몸 오른쪽 축은 메시 컴포넌트 공간 (메시의 -90° 배치와 무관)
@@ -54,24 +56,25 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 {
 	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
 
-	// 무기가 없으면(에디터 미리보기 포함) 바로 해제
-	if (!MeshComp || !Weapon)
+	// 캐릭터가 없으면(에디터 미리보기) 바로 해제
+	if (!MeshComp || !Character)
 	{
 		SpineAlpha = 0.f;
 
 		return;
 	}
 
-	// 1. 켜기/끄기 가중치 (사격 가능 상태가 바뀌어도 자세 전환 동안 서서히)
-	const float TargetAlpha = Character->CanFireNow() ? 1.f : 0.f;
+	// 1. 켜기/끄기 가중치 (사격 가능 상태가 바뀌어도 자세 전환 동안 서서히, 비무장이면 사격할 수 없으므로 0으로)
+	const UTPSCharacterAnimInstance* Source		 = Character->GetSourceAnimInstance();
+	const bool						 bPoseReady  = !Source || Source->GetArmedAlpha() >= 1.f;
+	const float						 TargetAlpha = (bPoseReady && Character->CanFireNow()) ? 1.f : 0.f;
 
 	SpineAlpha = FMath::FInterpConstantTo(SpineAlpha, TargetAlpha, DeltaSeconds, 1.f / FMath::Max(SpineBlendTime, KINDA_SMALL_NUMBER));
 
-	if (SpineAlpha <= 0.f) return;
+	// 무기를 넣었으면 마지막 입력 그대로 풀림
+	if (SpineAlpha <= 0.f || !Weapon) return;
 
 	// 2. 목표: 부드러운 조준점 (없으면 실제 조준점) -> 사격 컴포넌트가 영점·총구 튐을 적용한 총신 목표점
-	const UTPSCharacterAnimInstance* Source = Character->GetSourceAnimInstance();
-
 	FVector AimPointWorld;
 
 	if (!Source || !Source->GetSmoothedAimPoint(AimPointWorld)) AimPointWorld = Weapon->GetAimComponent()->GetAimPoint();
@@ -114,22 +117,32 @@ static TAutoConsoleVariable<int32> CVarLeftHandReloadIK(
  *	- 몽타주 가중치·커브는 몽타주가 재생되는 숨은 마네킹에서 읽음 (마네킹이 먼저 계산되므로 이번 프레임 값)
  *	  몽타주 Blend In/Out 동안 커브도 함께 섞임 -> IK도 몽타주와 같은 속도로 넘어감
  *	- 소켓이 없는 재장전 목표는 가중치 0, 숨은 마네킹이 없으면 몽타주·커브 0 (총열 덮개만)
+ *	- 무기를 꺼내고 넣을 때: IK 세기를 무장 비율만큼만 (넣은 뒤에는 마지막 목표에서 서서히 풀림)
  */
 void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapon)
 {
 	const USkeletalMeshComponent* MeshComp = GetSkelMeshComponent();
 
-	// 무기가 없거나(에디터 미리보기 포함) 사망하면 바로 해제
-	if (!MeshComp || !Weapon || Character->IsDead())
+	// 캐릭터가 없거나(에디터 미리보기) 사망하면 바로 해제
+	if (!MeshComp || !Character || Character->IsDead())
 	{
 		LeftHandIKAlpha = 0.f;
 
 		return;
 	}
 
-	// 1. 가중치 (재장전 목표는 콘솔 TPS.LeftHandIK.Reload가 1일 때만, 커브 값은 측정 표시용으로 항상 읽음)
-	const UTPSCharacterAnimInstance* Source = Character->GetSourceAnimInstance();
+	const UTPSCharacterAnimInstance* Source		= Character->GetSourceAnimInstance();
+	const float						 ArmedAlpha = Source ? Source->GetArmedAlpha() : (Weapon ? 1.f : 0.f);
 
+	// 무기를 넣었으면 마지막 목표에서 서서히 풀림
+	if (!Weapon)
+	{
+		LeftHandIKAlpha = FMath::Min(LeftHandIKAlpha, ArmedAlpha);
+
+		return;
+	}
+
+	// 1. 가중치 (재장전 목표는 콘솔 TPS.LeftHandIK.Reload가 1일 때만, 커브 값은 측정 표시용으로 항상 읽음)
 	FTransform MagazineGripTM;
 	FTransform BoltGripTM;
 
@@ -148,7 +161,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateLeftHandIK(const ATPSWeapon* Weapo
 	const float BoltGripWeight	   = bReloadTargets ? BoltGripCurve : 0.f;
 	const float TotalWeight		   = GripWeight + MagazineGripWeight + BoltGripWeight;
 
-	LeftHandIKAlpha = FMath::Min(TotalWeight, 1.f);
+	LeftHandIKAlpha = FMath::Min(TotalWeight, 1.f) * ArmedAlpha;
 
 	// 가중치 확인용 글자 (커브가 실제로 읽히는지, 내 캐릭터만: 모든 캐릭터가 같은 줄에 쓰므로 섞이지 않게)
 	if (bDrawLeftHandIKDebug && GEngine && Character->IsLocallyControlled())

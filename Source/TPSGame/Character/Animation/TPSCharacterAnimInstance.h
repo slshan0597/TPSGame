@@ -53,8 +53,11 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Animation") TObjectPtr<UTPSCharacterWeaponAnimSet> AnimSet;
 
 	//~ [설정]
-	// 무기가 없을 때와 에디터 미리보기용 (현재 라이플, 무기 넣기 단계에서 비무장 세트로)
+	// 비무장일 때와 에디터 미리보기용 (비무장 세트)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") TObjectPtr<UTPSCharacterWeaponAnimSet> DefaultAnimSet;
+
+	// 세트가 바뀔 때(무장 <-> 비무장) 온몸의 자세를 섞는 시간 (초)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings", meta = (ClampMin = "0")) float ArmedBlendTime = 0.5f;
 
 private:
 	//~ [동작]
@@ -180,13 +183,21 @@ private:
 	//~ 5. 상체 자세 (조준 자세, 총 잡는 자세, 걷기 흔들림)
 	//~=====================================================================
 
+public:
+	//~ [조회] 리타겟 애님 인스턴스가 사용
+	// 무장 비율 (왼손 IK와 상체 조준 보정을 켜고 끄는 데 씀)
+	float GetArmedAlpha() const { return ArmedAlpha; }
+
 protected:
 	//~ [상태] ABP가 읽는 값
 	// 조준(ADS) 단계 (비조준(Hipfire)이 아닐 때 1, 정조준(Scope)도 ADS 자세 공용)
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ADSAlpha = 0.f;
 
+	// 무장 비율 (비무장 0, 무장 1, ArmedBlendTime 동안 일정하게 바뀜 -> 앉기의 총 잡는 자세, 리타겟 ABP의 왼손 IK와 상체 조준 보정)
+	UPROPERTY(BlueprintReadOnly, Category = "Aim") float ArmedAlpha = 0.f;
+
 	// 총 잡는 자세 (비조준 Idle <-> 조준 ADSPose를 섞은 자세)를 걷기 상체에 덮는 가중치
-	//	- 달리는 중에는 0 (달리기 클립의 팔 동작 유지), 그 외 1
+	//	- 달리는 중(달리기 클립의 팔 동작 유지)과 비무장이면 0, 그 외 1
 	UPROPERTY(BlueprintReadOnly, Category = "Aim") float HoldPoseAlpha = 1.f;
 
 	// 총 잡는 자세를 허리에 덮는 가중치 (걸을 때 WalkTorsoScale만큼 줄여 걷기 클립의 몸통 숙임을 남김, 멈추면 HoldPoseAlpha와 같음)
@@ -210,7 +221,7 @@ private:
 	// 조준 자세 가중치 갱신
 	void UpdateADSAlpha(float DeltaSeconds);
 
-	// 총 잡는 자세(팔·머리, 허리)와 걷기 흔들림 가중치 갱신
+	// 무장 비율, 총 잡는 자세(팔·머리, 허리)와 걷기 흔들림 가중치 갱신
 	void UpdateHoldPose(float DeltaSeconds);
 
 	//~ [상태]
@@ -227,8 +238,11 @@ protected:
 	//	- 들어가고 빠지는 비율은 슬롯이 이미 섞으므로 0과 1만 씀
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float UpperBodyAlpha = 0.f;
 
-	// 전신 동작(파쿠르)의 비율 (그만큼 오른팔에 총 잡는 자세를 덮음)
+	// 전신 동작(파쿠르)의 비율 (그만큼 왼손을 총에서 놓음)
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float FullBodyAlpha = 0.f;
+
+	// 전신 동작 중 오른팔에 총 잡는 자세를 덮는 가중치 (전신 동작의 비율 x 무장 비율 -> 비무장이면 클립의 팔 그대로)
+	UPROPERTY(BlueprintReadOnly, Category = "Action") float FullBodyHoldAlpha = 0.f;
 
 	// 사격 반동(UpperBodyAdditive 슬롯)을 허리 위에 더할지 (사격 몽타주가 섞여 있으면 1, 없으면 0 = 섞기 계산을 건너뜀)
 	UPROPERTY(BlueprintReadOnly, Category = "Action") float FireAlpha = 0.f;
@@ -338,7 +352,7 @@ private:
 	FVector	 SmoothedAimPoint	   = FVector::ZeroVector;	// 시점 + 부드러운 방향 x (총구 깊이 + 부드러운 깊이)
 	float	 InverseAimDistance    = 0.f;					// 1 / (총구 깊이부터 조준점까지 거리), 역수로 보간해야 깊이가 바뀔 때 총신 각도가 양방향 같은 모양으로 변함
 	float	 PreviousTargetInverse = 0.f;					// 직전 프레임의 목표 깊이(역수), 남은 차이 계산과 면이 바뀔 때 깊이 차이 계산용
-	float	 AimPitchAlpha		   = 0.f;					// AO 상하 가중치 (사격 가능하면 1, 켜고 끌 때만 서서히)
+	float	 AimPitchAlpha		   = 0.f;					// AO 상하 가중치 (상체가 조준을 따르는 상태면 1, 켜고 끌 때만 서서히)
 	bool	 bHasSmoothedAim	   = false;					// 무기가 있고 부드러운 조준이 계산됨
 	float	 BodyTurnRemaining	   = 0.f;					// 조준이 몸 방향을 그대로 따르는 남은 시간 (몸 방향이 고정된 동작 중에는 계속 가득, 끝난 뒤 줄어듦)
 

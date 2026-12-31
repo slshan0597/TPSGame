@@ -10,6 +10,7 @@
 #include "Item/Weapon/TPSWeaponAimComponent.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequence.h"
+#include "Animation/Skeleton.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/World.h"
@@ -58,7 +59,11 @@ void UTPSCharacterAnimInstance::CacheReferences()
 	MovementComponent = Character ? Character->GetCharacterMovement() : nullptr;
 
 	// 처음 찾은 프레임의 방향을 기준으로 (첫 업데이트에서 큰 회전으로 계산되지 않게)
-	if (Character) LastActorYaw = Character->GetActorRotation().Yaw;
+	if (Character)
+	{
+		LastActorYaw		= Character->GetActorRotation().Yaw;
+		SmoothedAimRotation = Character->GetBaseAimRotation();
+	}
 
 	// 이 ABP를 쓰는 메시가 캐릭터 이동 다음에 Tick하도록 (같은 프레임의 회전·속도로 계산)
 	//	- 엔진은 캐릭터의 기본 메시(Mesh)에만 이 순서를 자동으로 걸어 줌, 숨은 마네킹(AnimSource)은 직접 걸어야 함
@@ -81,14 +86,21 @@ void UTPSCharacterAnimInstance::CacheReferences()
 
 /**
  * 애니메이션 세트 선택
- *	- 무기가 있고 무기에 세트가 지정되어 있으면 그 세트, 아니면 기본 세트
+ *	- 손에 든 무기에 세트가 지정되어 있으면 그 세트, 아니면 기본 세트(비무장)
+ *	- 'RequestSlotGroupInertialization'	: 직전 자세에서 새 자세로 ArmedBlendTime 동안 섞도록 ABP의 Dead Blending 노드에 요청 (이 그룹의 슬롯 노드가 전달)
+ *	  -> 걷기, 앉기, 점프, AO의 애니메이션이 한꺼번에 바뀌어도 온몸이 한 번에 부드럽게 바뀜
  */
 void UTPSCharacterAnimInstance::UpdateAnimSet()
 {
 	const ATPSWeapon*			Weapon	  = Character->GetWeapon();
 	UTPSCharacterWeaponAnimSet* WeaponSet = Weapon ? Weapon->GetAnimSet() : nullptr;
+	UTPSCharacterWeaponAnimSet* NewSet	  = WeaponSet ? WeaponSet : DefaultAnimSet.Get();
 
-	AnimSet = WeaponSet ? WeaponSet : DefaultAnimSet.Get();
+	if (AnimSet == NewSet) return;
+
+	AnimSet = NewSet;
+
+	RequestSlotGroupInertialization(FAnimSlotGroup::DefaultGroupName, ArmedBlendTime);
 }
 
 
@@ -362,17 +374,22 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 }
 
 /**
- * 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
- *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이면 0, 아니면 1
+ * 무장 비율, 총 잡는 자세와 걷기 흔들림 가중치 갱신 (UpdateADSAlpha 다음에 호출)
+ *	- ArmedAlpha		: 무장 1, 비무장 0, ArmedBlendTime 동안 일정하게
+ *	- HoldPoseAlpha		: 팔·머리, 달리는 중(이동 상태 Sprinting)이거나 비무장이면 0, 아니면 1
  *						  점프·낙하 중에는 갱신하지 않음 (달리며 점프했다가 착지할 때 걷기용 자세가 잠깐 나오지 않게 마지막 값 유지)
  *	- SwayAlpha			: 걷기 흔들림, 땅에서 이동 중일 때만 켜고(출발·정지 때 부드럽게) 비조준·조준 세기를 ADSAlpha로 섞음
  *	- HoldSpineAlpha	: 허리, 걷는 동안 WalkTorsoScale만큼 줄여 걷기 클립의 숙임을 일부 따름
  */
 void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
 {
+	const bool bArmed = Character->IsArmed();
+
+	ArmedAlpha = FMath::FInterpConstantTo(ArmedAlpha, bArmed ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ArmedBlendTime, KINDA_SMALL_NUMBER));
+
 	if (!bIsFalling || bIsParkouring)
 	{
-		const float HoldTarget = (Character->GetMoveState() == ETPSMoveState::Sprinting) ? 0.f : 1.f;
+		const float HoldTarget = (bArmed && Character->GetMoveState() != ETPSMoveState::Sprinting) ? 1.f : 0.f;
 
 		HoldPoseAlpha = FMath::FInterpTo(HoldPoseAlpha, HoldTarget, DeltaSeconds, PoseAlphaInterpSpeed);
 	}
@@ -396,11 +413,11 @@ void UTPSCharacterAnimInstance::UpdateHoldPose(float DeltaSeconds)
  */
 void UTPSCharacterAnimInstance::UpdateMontageAlphas()
 {
-	UpperBodyAlpha = (CalcSlotMontageLocalWeight(UpperBodySlotName) > 0.f) ? 1.f : 0.f;
-	FullBodyAlpha  = FMath::Clamp(CalcSlotMontageLocalWeight(FullBodySlotName), 0.f, 1.f);
-	FireAlpha	   = (CalcSlotMontageLocalWeight(FireSlotName) > 0.f) ? 1.f : 0.f;
+	UpperBodyAlpha	  = (CalcSlotMontageLocalWeight(UpperBodySlotName) > 0.f) ? 1.f : 0.f;
+	FullBodyAlpha	  = FMath::Clamp(CalcSlotMontageLocalWeight(FullBodySlotName), 0.f, 1.f);
+	FullBodyHoldAlpha = FullBodyAlpha * ArmedAlpha;
+	FireAlpha		  = (CalcSlotMontageLocalWeight(FireSlotName) > 0.f) ? 1.f : 0.f;
 }
-
 
 //======================================================================
 // 7. 사격 (사격 애니메이션, 튕김 신호, 방아쇠 검지)
@@ -473,43 +490,52 @@ void UTPSCharacterAnimInstance::UpdateTriggerFinger(float DeltaSeconds)
  *	- 좌우: 부드러운 조준 Yaw - 캐릭터 Yaw (발 고정분은 ABP의 Orientation Warping 노드가 허리뼈로 되돌림)
  *	        캐릭터는 카메라 방향으로 즉시 돌기 때문에 이 차이 = 조준이 부드럽게 늦게 따라오는 양
  *	- 몸 방향이 고정된 동작(파쿠르 등) 중과 끝난 뒤 사격 준비 시간 동안은 몸 방향 그대로 (몸이 이미 부드럽게 카메라 쪽으로 돌고 있으므로 또 늦추지 않음)
- *	- 무기 없음: 카메라 각도 그대로
+ *	- 비무장: 조준점과 상체 보정 없이 부드러운 방향의 위아래·좌우를 모두 AO로 (카메라를 상체와 머리가 부드럽게 따라감)
  *	- 조준(ADS): 부드러운 방향을 ADSAlpha만큼 실제 카메라 방향 쪽으로 섞음 -> 조준하면 총신이 크로스헤어에 바로 붙음 (깊이 보간은 유지)
  */
 void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 {
 	const ATPSWeapon* Weapon = Character->GetWeapon();
 
+	// 1. 조준 방향을 부드럽게 따라감 (무장·비무장 공용)
+	FVector ViewLocation;
+	FVector ViewDirection;
+
+	Character->GetAimView(ViewLocation, ViewDirection);
+
+	const FRotator ViewRotation = ViewDirection.Rotation();
+
+	BodyTurnRemaining = Character->CanTurnBody() ? FMath::Max(BodyTurnRemaining - DeltaSeconds, 0.f) : Character->GetReadyTime();
+
+	if (BodyTurnRemaining > 0.f) SmoothedAimRotation = FRotator(ViewRotation.Pitch, Character->GetActorRotation().Yaw, 0.0);
+	else						 SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, Character->GetAimFollowSpeed());
+
+	// 조준(ADS) 중에는 실제 카메라 방향 쪽으로 섞음 (부드러운 조준 계산은 그대로 두고 결과만 섞음 -> 켜고 끌 때 ADSAlpha 빠르기로 부드럽게 전환)
+	const FRotator AimRotation = FQuat::Slerp(SmoothedAimRotation.Quaternion(), ViewRotation.Quaternion(), ADSAlpha).Rotator();
+
+	// 2. 좌우: 조준 방향이 캐릭터보다 늦은 만큼, 상하: 켜고 끄는 가중치
+	AimYaw		  = FRotator::NormalizeAxis(AimRotation.Yaw - Character->GetActorRotation().Yaw);
+	AimPitchAlpha = FMath::FInterpTo(AimPitchAlpha, Character->CanAimUpperBody() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
+
+	// 비무장: 겨눌 총구가 없으므로 조준점 없이 카메라의 위아래 각도 전부를 AO가 맡음
 	if (!Weapon)
 	{
 		bHasSmoothedAim = false;
-		AimPitch		= (Character->GetBaseAimRotation() - Character->GetActorRotation()).GetNormalized().Pitch;
-		AimYaw			= 0.f;
+		AimPitch		= FRotator::NormalizeAxis(AimRotation.Pitch) * AimPitchAlpha;
 
 		return;
 	}
 
-	// 1. 조준 방향과 깊이를 부드럽게 따라감 (처음에는 바로 맞춤)
-	FVector ViewLocation;
-	FVector ViewDirection;
-
-	Weapon->GetAimComponent()->GetAimView(ViewLocation, ViewDirection);
-
+	// 3. 조준점 깊이를 부드럽게 따라감 (처음에는 바로 맞춤)
 	// 깊이 기준 = 총구 깊이 (시점에서 조준 방향으로 총구까지), 조준점 깊이는 그 뒤로 얼마나 먼지로 (최소 = 조준 컴포넌트 MinAimDepth, 서버 검증과 같은 값)
-	FVector		   AimHitNormal;
-	const FVector  AimHitPoint   = Weapon->GetAimComponent()->GetAimPointAndNormal(AimHitNormal);
-	const float	   MuzzleDepth   = FMath::Max(FVector::DotProduct(Weapon->GetMuzzleLocation() - ViewLocation, ViewDirection), 0.f);
-	const float	   AimDepth		 = FVector::Dist(ViewLocation, AimHitPoint) - MuzzleDepth;
-	const FRotator ViewRotation  = ViewDirection.Rotation();
-	const float	   TargetInverse = 1.f / FMath::Max(AimDepth, Weapon->GetAimComponent()->GetMinAimDepth());
+	FVector		  AimHitNormal;
+	const FVector AimHitPoint	= Weapon->GetAimComponent()->GetAimPointAndNormal(AimHitNormal);
+	const float	  MuzzleDepth	= FMath::Max(FVector::DotProduct(Weapon->GetMuzzleLocation() - ViewLocation, ViewDirection), 0.f);
+	const float	  AimDepth		= FVector::Dist(ViewLocation, AimHitPoint) - MuzzleDepth;
+	const float	  TargetInverse = 1.f / FMath::Max(AimDepth, Weapon->GetAimComponent()->GetMinAimDepth());
 
 	if (bHasSmoothedAim)
 	{
-		BodyTurnRemaining = Character->CanTurnBody() ? FMath::Max(BodyTurnRemaining - DeltaSeconds, 0.f) : Character->GetReadyTime();
-
-		if (BodyTurnRemaining > 0.f) SmoothedAimRotation = FRotator(ViewRotation.Pitch, Character->GetActorRotation().Yaw, 0.0);
-		else						 SmoothedAimRotation = FMath::RInterpTo(SmoothedAimRotation, ViewRotation, DeltaSeconds, Character->GetAimFollowSpeed());
-
 		// 같은 면이 이어지는지 (이번 조준점이 이전 프레임에 맞은 면 위에 있는지, 둘 다 허공이면 같은 면)
 		const bool bSameSurface = PreviousAimHitNormal.IsZero()
 			? AimHitNormal.IsZero()
@@ -525,30 +551,22 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	}
 	else
 	{
-		SmoothedAimRotation = ViewRotation;
-		InverseAimDistance  = TargetInverse;
-		bHasSmoothedAim		= true;
+		InverseAimDistance = TargetInverse;
+		bHasSmoothedAim    = true;
 	}
 
 	PreviousTargetInverse = TargetInverse;
 	PreviousAimHitPoint   = AimHitPoint;
 	PreviousAimHitNormal  = AimHitNormal;
 
-	// 조준(ADS) 중에는 실제 카메라 방향 쪽으로 섞음 (부드러운 조준 계산은 그대로 두고 결과만 섞음 -> 켜고 끌 때 ADSAlpha 빠르기로 부드럽게 전환)
-	const FRotator AimRotation = FQuat::Slerp(SmoothedAimRotation.Quaternion(), ViewRotation.Quaternion(), ADSAlpha).Rotator();
-
 	SmoothedAimPoint = ViewLocation + AimRotation.Vector() * (MuzzleDepth + 1.f / InverseAimDistance);
 
-	// 2. 상하: 가슴 -> 부드러운 조준점 방향을 캐릭터 기준으로 바꾼 뒤, 위쪽 성분(Z)을 각도로
+	// 4. 상하: 가슴 -> 부드러운 조준점 방향을 캐릭터 기준으로 바꾼 뒤, 위쪽 성분(Z)을 각도로
 	const FVector ChestLocation  = GetSkelMeshComponent()->GetSocketLocation(ChestBoneName);
 	const FVector LocalDirection = Character->GetActorTransform().InverseTransformVectorNoScale((SmoothedAimPoint - ChestLocation).GetSafeNormal());
 	const float	  RawPitch		 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f)));
 
-	AimPitchAlpha = FMath::FInterpTo(AimPitchAlpha, Character->CanFireNow() ? 1.f : 0.f, DeltaSeconds, PoseAlphaInterpSpeed);
-	AimPitch	  = (RawPitch - FMath::Clamp(RawPitch, -SpinePitchLimit, SpinePitchLimit)) * AimPitchAlpha;
-
-	// 3. 좌우: 조준 방향이 캐릭터보다 늦은 만큼
-	AimYaw = FRotator::NormalizeAxis(AimRotation.Yaw - Character->GetActorRotation().Yaw);
+	AimPitch = (RawPitch - FMath::Clamp(RawPitch, -SpinePitchLimit, SpinePitchLimit)) * AimPitchAlpha;
 }
 
 bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const
