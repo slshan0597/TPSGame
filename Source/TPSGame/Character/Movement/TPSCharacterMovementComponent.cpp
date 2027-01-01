@@ -5,6 +5,8 @@
 #include "Character/Movement/TPSCharacterMoveStateComponent.h"
 #include "Character/Player/TPSPlayerCharacter.h"
 #include "Components/CapsuleComponent.h"
+#include "Engine/HitResult.h"
+#include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Net/UnrealNetwork.h"
 
@@ -253,6 +255,50 @@ void UTPSCharacterMovementComponent::OnMovementModeChanged(EMovementMode Previou
 	Super::OnMovementModeChanged(PreviousMovementMode, PreviousCustomMode);
 
 	if (SlideTimeRemaining > 0.f && !IsMovingOnGround()) EndSlide();
+}
+
+
+//======================================================================
+// 모서리 착지
+//======================================================================
+
+/**
+ * 설 수 있는 거리 밖에 걸쳤을 때 미끄러질지 검사할지
+ *	- 엔진은 중심에서 9cm(캡슐 반지름 - PerchRadiusThreshold) 밖에 걸치면 중심 쪽에 디딜 곳을 더 찾고, 없으면 미끄러지게 함
+ *	- 착지와 서 있기가 이 검사를 같이 쓰므로, 값을 키우지 않고 올라서는 중일 때만 건너뜀 -> 낭떠러지에서 떨어지는 기준은 그대로
+ */
+bool UTPSCharacterMovementComponent::ShouldComputePerchResult(const FHitResult& InHit, bool bCheckRadius) const
+{
+	return Super::ShouldComputePerchResult(InHit, bCheckRadius) && !IsClimbingEdge(InHit);
+}
+
+/**
+ * 걸친 모서리 위로 올라서는 중인지
+ *	- 위로 올라가는 중이면 아님 (점프가 중간에 끊기지 않게)
+ *	- 모서리가 EdgeLandingRadius 안에 있고, 그쪽으로 이동 키를 누르고 있어야 함 (벗어나는 중이거나 키를 떼면 엔진 기준대로 떨어짐)
+ *	- 모서리 안쪽에 설 자리가 있어야 함 (벽에서 조금 튀어나온 곳에 매달리지 않게)
+ *	- 위치와 입력만으로 정함 -> 본인과 서버가 같은 이동에서 같은 결과
+ */
+bool UTPSCharacterMovementComponent::IsClimbingEdge(const FHitResult& EdgeHit) const
+{
+	if (Velocity.Z > 0.0 || !IsWalkable(EdgeHit)) return false;
+
+	const FVector ToEdge	= EdgeHit.ImpactPoint - EdgeHit.Location;
+	const FVector Direction = ToEdge.GetSafeNormal2D();
+
+	if (ToEdge.Size2D() > EdgeLandingRadius || FVector::DotProduct(Acceleration, Direction) <= 0.0) return false;
+
+	// 올라선 자리: 모서리에서 설 수 있는 거리(9cm)만큼 떨어진 곳, 바닥에 닿지 않게 살짝 띄움
+	const FCollisionShape Capsule		= GetPawnCapsuleCollisionShape(SHRINK_None);
+	const FVector		  StandFeet		= EdgeHit.ImpactPoint - Direction * GetValidPerchRadius();
+	const FVector		  StandLocation = StandFeet + FVector(0.f, 0.f, Capsule.GetCapsuleHalfHeight() + MAX_FLOOR_DIST);
+
+	FCollisionQueryParams	 QueryParams(SCENE_QUERY_STAT(EdgeLanding), false, CharacterOwner);
+	FCollisionResponseParams ResponseParams;
+
+	InitCollisionParams(QueryParams, ResponseParams);
+
+	return !GetWorld()->OverlapBlockingTestByChannel(StandLocation, FQuat::Identity, UpdatedComponent->GetCollisionObjectType(), Capsule, QueryParams, ResponseParams);
 }
 
 
