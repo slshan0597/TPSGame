@@ -105,7 +105,7 @@ void ATPSHUD::DrawHUD()
  * 크로스헤어 (적응형)
  *	- 가운데 빈 간격 = 기본(조준 4 / 비조준 8) + 반동으로 총구가 크로스헤어에서 벗어난 각도를 화면 픽셀로 바꾼 값
  *	  -> 쏘면 벌어지고 반동이 가라앉으면 원래대로 (탄이 크로스헤어에서 벗어날 수 있는 정도, 실제 탄착은 총구 방향)
- *	- 각도 -> 픽셀: 화면 가로 절반 x tan(각도) / tan(가로 시야각의 절반) (조준 중 시야각 변화도 반영)
+ *	- 각도 -> 픽셀: 화면 가로 절반 x tan(각도) / tan(가로 시야각의 절반)
  */
 void ATPSHUD::DrawCrosshair(float CenterX, float CenterY, bool bAiming, float DeviationAngle)
 {

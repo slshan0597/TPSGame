@@ -99,7 +99,12 @@ void UTPSCharacterEquipmentComponent::RequestToggleWeapon()
 
 	if (!OwnerCharacter->CanSwitchWeaponNow() && !bCanWait) return;
 
-	if (CurrentWeapon) CurrentWeapon->GetFireComponent()->OnUnequipped();
+	// 쏜 발 수는 남겨 둠 (사격 자세가 끝나며 사격 종료 보이스·총구 연기에 쓰임, 총이 손을 떠날 때 UpdateWeaponPlacement가 지움)
+	if (CurrentWeapon)
+	{
+		CurrentWeapon->GetFireComponent()->StopFire();
+		CurrentWeapon->GetFireComponent()->CancelFire();
+	}
 
 	ServerToggleWeapon();
 }

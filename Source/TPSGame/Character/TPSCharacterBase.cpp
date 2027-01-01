@@ -414,7 +414,7 @@ void ATPSCharacterBase::Landed(const FHitResult& Hit)
 /**
  * 조준 시점 (무기의 조준점, 조준 시점 복제, 서버 검증 공용)
  *	- 'Controller'			: 내 캐릭터, 서버의 AI, 서버가 보는 원격 플레이어 (서버는 모든 캐릭터의 컨트롤러를 가짐 -> 서버 검증도 클라이언트와 같은 기준)
- *	- 플레이어 위치			: GetCameraLocation (정조준이면 총의 조준기 뒤, 이번 프레임 값, 'GetPlayerViewPoint'는 카메라 매니저가 모든 Tick 뒤에 갱신해서 이 시점에는 한 프레임 전 값)
+ *	- 플레이어 위치			: GetCameraLocation (정조준이면 총의 조준기 뒤, 비무장은 눈의 자리, 이번 프레임 값, 'GetPlayerViewPoint'는 카메라 매니저가 모든 Tick 뒤에 갱신해서 이 시점에는 한 프레임 전 값)
  *	- 'GetPlayerViewPoint'	: 카메라 컴포넌트가 없는 경우(AI 등) 위치, AI는 눈 위치
  *	- 'GetControlRotation'	: 이번 프레임 입력이 반영된 조준 회전 (카메라가 이 회전을 따르므로 방향은 이것을 사용, AI는 포커스 방향)
  *	- 컨트롤러 없음			: 클라이언트 화면의 다른 플레이어 -> 서버가 복제한 조준 시점 (쏜 사람 화면과 같은 조준선 -> 같은 조준점·자세)

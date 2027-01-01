@@ -75,7 +75,7 @@ private:
 
 public:
 	//~ [동작]
-	// 화면에 쓸 카메라 (캐릭터의 CalcCamera가 호출): 정조준이면 총의 조준기 뒤로 옮김
+	// 화면에 쓸 카메라 (캐릭터의 CalcCamera가 호출): 정조준이면 총의 조준기 뒤(비무장은 눈의 자리)로 옮김
 	void CalcView(float DeltaTime, FMinimalViewInfo& InOutView);
 
 	//~ [조회]
