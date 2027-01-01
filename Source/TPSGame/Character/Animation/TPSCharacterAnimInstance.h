@@ -163,7 +163,7 @@ protected:
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetLimit			= 90.f;	// 발을 제자리에 둘 수 있는 최대 각도 (AO 좌우 샘플 ±90), 넘으면 발이 끌려감
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float RootYawOffsetBlendOutSpeed = 10.f;	// 움직이거나 공중에 뜨면 하체가 몸 방향으로 돌아오는 속도
-	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceStartAngle		= 60.f;	// 서 있을 때 하체가 이만큼 뒤처지면 제자리 회전 시작 (RootYawOffsetLimit보다 작게)
+	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceStartAngle		= 75.f;	// 서 있을 때 하체가 이만큼 뒤처지면 제자리 회전 시작 (RootYawOffsetLimit보다 15도 이상 작게, 가까우면 빠르게 돌릴 때 발이 끌림)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlacePlayRate		= 1.5f;	// 제자리 회전 기본 재생 속도 (시작 각도에서)
 	UPROPERTY(EditDefaultsOnly, Category = "Settings") float TurnInPlaceMaxPlayRate		= 2.0f;	// 하체가 한계까지 뒤처졌을 때 재생 속도 (빨리 따라잡기)
 
