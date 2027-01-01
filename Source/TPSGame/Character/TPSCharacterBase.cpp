@@ -198,6 +198,14 @@ bool ATPSCharacterBase::CanFireNow() const
 	return IsArmed() && IsUpperBodyFree() && GetCurrentRules().bCanFire;
 }
 
+// 자세만 먼저 겨눔 (재장전이 끝난 뒤에 켜면 총이 내려갔다가 다시 올라옴), 사격은 재장전이 끝나야 가능 (CanFireNow)
+bool ATPSCharacterBase::CanAimWeapon() const
+{
+	if (CanFireNow()) return true;
+
+	return IsArmed() && !IsDead() && GetCurrentRules().bCanFire && GetWeapon()->GetReloadComponent()->IsReturning();
+}
+
 bool ATPSCharacterBase::CanStartActionNow() const
 {
 	return !IsDead() && GetActionState() == ETPSActionState::None && GetCurrentRules().bCanStartAction;

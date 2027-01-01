@@ -138,14 +138,17 @@ public:
 	// 재장전 중인지 (모두에게 복제 -> 캐릭터의 상체 동작 상태)
 	UFUNCTION(BlueprintPure, Category = "Reload") bool IsReloading() const { return bReloading; }
 
+	// 재장전의 마지막 단계를 지나 손이 총으로 돌아오는 중인지 (모든 화면, 상체 조준 보정을 미리 켜는 기준)
+	bool IsReturning() const { return bReloading && !HasPendingStateChange(); }
+
 protected:
 	//~ [설정]
 	/**
 	 * 재장전 시간 (초, 0 = 몽타주 길이 그대로)
 	 *	- 처음 ~ 몽타주 끝을 이 시간에 맞게 늘이거나 줄임 (노티파이 시각·몽타주 재생 속도 모두 같은 비율)
 	 */
-	UPROPERTY(EditDefaultsOnly, Category = "Reload", meta = (ClampMin = "0")) float TacticalReloadTime = 0.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Reload", meta = (ClampMin = "0")) float EmptyReloadTime    = 0.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Reload", meta = (ClampMin = "0")) float TacticalReloadTime = 1.5f;
+	UPROPERTY(EditDefaultsOnly, Category = "Reload", meta = (ClampMin = "0")) float EmptyReloadTime    = 2.f;
 
 private:
 	//~ [동작]
