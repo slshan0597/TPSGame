@@ -7,6 +7,7 @@
 #include "TPSPlayerCameraComponent.generated.h"
 
 class  ATPSPlayerCharacter;
+class  UPoseableMeshComponent;
 struct FMinimalViewInfo;
 
 /**
@@ -80,17 +81,39 @@ public:
 	void CalcView(float DeltaTime, FMinimalViewInfo& InOutView);
 
 	//~ [조회]
-	// 카메라 위치 (어깨 너머와 조준기 뒤를 ScopeAlpha로 섞은 위치, 화면과 조준 계산·서버 검증이 같은 값을 씀)
+	// 카메라 위치 (어깨 너머와 정조준 시점을 ScopeAlpha로 섞은 위치, 화면과 조준 계산·서버 검증이 같은 값을 씀)
 	void GetCameraLocation(FVector& OutLocation) const;
 
 protected:
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeBlendTime = 0.1f;	// 어깨 너머 시점과 정조준 시점 사이를 옮겨 가는 시간 (초)
 
+	// 비무장 정조준
+	//	- EyeOffset		: 카메라 자리 (목 뼈에서, 보는 방향의 앞 / 오른쪽 / 위, cm), 머리 가운데의 눈높이
+	//	- HeadBobScale	: 걸을 때 화면이 머리를 따라 흔들리는 비율 (0 = 거의 안 흔들림, 1 = 머리 그대로)
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope") FVector EyeOffset = FVector(0.0, 0.0, 8.8);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0", ClampMax = "1")) float HeadBobScale = 0.3f;
+
 private:
+	//~ [동작]
+	// 비무장 정조준에서 걸을 때의 머리 흔들림을 줄임 (화면을 그리기 전마다)
+	void UpdateHeadBob(float DeltaTime);
+
+	//~ [조회]
+	// 정조준 시점의 위치 (무장 = 총의 조준기 뒤, 비무장 = 눈의 자리), 조준기 소켓이 없는 무기면 false
+	bool GetScopeLocation(FVector& OutLocation) const;
+
+	// 목 뼈 위치 (발에서, 몸 방향 기준)
+	FVector GetNeckOffset() const;
+
 	//~ [상태]
-	// 정조준 시점으로 옮겨 간 정도 (0 = 어깨 너머, 1 = 조준기 뒤)
+	// 정조준 시점으로 옮겨 간 정도 (0 = 어깨 너머, 1 = 정조준 시점)
 	float ScopeAlpha = 0.f;
+
+	// 목의 평소 자리, 거기서 벗어난 만큼 중 카메라에서 뺄 양 (발에서, 몸 방향 기준)
+	FVector NeckRest   = FVector::ZeroVector;
+	FVector HeadBobCut = FVector::ZeroVector;
 
 
 	//~=====================================================================
@@ -151,10 +174,17 @@ private:
 	// 눈앞의 가늠자·총몸을 흐리게 함 (화면을 그리기 전마다)
 	void UpdateScopeBlur(FMinimalViewInfo& InOutView) const;
 
+	// 그림자용 메시 만들기 (처음 정조준할 때 한 번), 내 몸의 자세 복사 (정조준 중, 화면을 그리기 전마다)
+	void CreateShadowMesh();
+	void UpdateShadowPose();
+
 	//~ [상태]
 	// 총을 늦게 따라가는 눈의 자리 (발에서, 보는 방향 기준), 반동으로 총이 밀려와 있는 거리 (cm)
 	FVector ScopeEye  = FVector::ZeroVector;
 	double	ScopePush = 0.0;
+
+	// 그림자용 메시 (화면에는 그리지 않고 머리까지 있는 그림자만 만듦, 본인 화면에만 있음)
+	UPROPERTY(Transient) TObjectPtr<UPoseableMeshComponent> ShadowMesh;
 
 
 	//~=====================================================================

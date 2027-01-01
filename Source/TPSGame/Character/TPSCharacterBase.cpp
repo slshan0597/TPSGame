@@ -182,10 +182,10 @@ const FTPSActionRules& ATPSCharacterBase::GetCurrentRules() const
 	return Found ? *Found : DefaultRules;
 }
 
-// 조준·사격 공통 조건: 살아 있음 + 무장 + 상체 동작 없음 + 끊긴 동작 없음 (끊긴 재장전은 재개되어 끝날 때까지 상체가 그 동작 중)
+// 조준·사격 공통 조건: 살아 있음 + 상체 동작 없음 + 끊긴 동작 없음 (끊긴 재장전은 재개되어 끝날 때까지 상체가 그 동작 중)
 bool ATPSCharacterBase::IsUpperBodyFree() const
 {
-	return !IsDead() && IsArmed() && GetActionState() == ETPSActionState::None && !HasInterruptedAction();
+	return !IsDead() && GetActionState() == ETPSActionState::None && !HasInterruptedAction();
 }
 
 bool ATPSCharacterBase::CanADSNow() const
@@ -195,7 +195,7 @@ bool ATPSCharacterBase::CanADSNow() const
 
 bool ATPSCharacterBase::CanFireNow() const
 {
-	return IsUpperBodyFree() && GetCurrentRules().bCanFire;
+	return IsArmed() && IsUpperBodyFree() && GetCurrentRules().bCanFire;
 }
 
 bool ATPSCharacterBase::CanStartActionNow() const
@@ -250,7 +250,7 @@ void ATPSCharacterBase::Reload()
 
 /**
  * 사격 모드 변경 요청 (서버에서 호출하면 바로 실행됨)
- *	- 상체가 비어 있고(IsUpperBodyFree: 살아 있음·무장·상체 동작 없음) 쏘는 중이 아니며, 이동 상태 규칙이 허용할 때만
+ *	- 상체가 비어 있고(IsUpperBodyFree: 살아 있음·상체 동작 없음) 쏘는 중이 아니며, 이동 상태 규칙이 허용할 때만
  *	  -> 서 있음·걷기·조준·달리기·공중·슬라이딩: 가능
  *	  -> 재장전·쏘는 중(방아쇠 누름 또는 보장한 발 남음)·파쿠르: 무시
  *	- 쏘는 중에 막는 이유: 쏘는 도중 발 수 제한이 바뀌지 않게

@@ -363,7 +363,7 @@ float UTPSCharacterAnimInstance::GetTurnInPlacePlayRate() const
 
 /**
  * 조준 자세 가중치 갱신
- *	- 비조준(Hipfire)이 아니면 1 (조준, 정조준 모두 ADS 자세)
+ *	- 무장으로 조준하면 1 (조준, 정조준 모두 ADS 자세), 비무장은 조준해도 시점만 바뀌고 자세는 그대로라 0
  */
 void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 {
@@ -371,7 +371,7 @@ void UTPSCharacterAnimInstance::UpdateADSAlpha(float DeltaSeconds)
 
 	if (!Player) return;
 
-	const float Target = (Player->GetAimStage() != ETPSAimStage::Hipfire) ? 1.f : 0.f;
+	const float Target = (Player->IsArmed() && Player->IsADS()) ? 1.f : 0.f;
 
 	ADSAlpha = FMath::FInterpTo(ADSAlpha, Target, DeltaSeconds, PoseAlphaInterpSpeed);
 }

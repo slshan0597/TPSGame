@@ -121,7 +121,7 @@ protected:
 	// 현재 상태의 규칙
 	const FTPSActionRules& GetCurrentRules() const;
 
-	// 조준 단계에서 쓸 수 있는 공통 조건 (살아 있음 + 무장 + 동작 없음 + 끊긴 동작 없음)
+	// 조준·사격 공통 조건 (살아 있음 + 동작 없음 + 끊긴 동작 없음, 무장은 사격만 필요)
 	bool IsUpperBodyFree() const;
 
 	//~ [설정]

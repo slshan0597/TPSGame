@@ -13,6 +13,7 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
@@ -55,7 +56,7 @@ void UTPSPlayerCameraComponent::UpdateCrouchCamera(float DeltaSeconds)
 
 /**
  * 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick)
- *	- 조준하면 스프링암 길이와 시야각을 줄임 (줌), 부드럽게 보간
+ *	- 조준하면 스프링암 길이와 시야각을 줄임 (줌), 부드럽게 보간, 비무장은 시야각을 줄이지 않음
  *	- 정조준이면 시점을 옮겨 갈 정도(ScopeAlpha)도 갱신, 실제로 옮기는 것은 CalcView
  *	- 서버도 계산하는 이유: 등 뒤가 벽이면 엔진이 카메라를 당기면서 옆·위로 벗어난 거리도 같은 비율로 줄임
  *	  -> 스프링암 길이가 다르면 조준선이 달라지므로, 사격 검증의 조준 시점이 쏜 사람 화면과 어긋남
@@ -67,7 +68,7 @@ void UTPSPlayerCameraComponent::UpdateADSCamera(float DeltaSeconds)
 	UCameraComponent*		   FollowCamera = Player->GetFollowCamera();
 
 	const float TargetArm = Player->IsADS() ? ADSArmLength : DefaultArmLength;
-	const float TargetFOV = Player->IsADS() ? ADSFOV : DefaultFOV;
+	const float TargetFOV = (Player->IsADS() && Player->IsArmed()) ? ADSFOV : DefaultFOV;
 
 	// 현재 스프링암 길이 보간
 	// 'FMath::FInterpTo(현재값, 목표값, 지난 시간, 속도)	: 보간 함수
@@ -77,12 +78,11 @@ void UTPSPlayerCameraComponent::UpdateADSCamera(float DeltaSeconds)
 	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaSeconds, ADSInterpSpeed));
 
 	// 정조준 시점 (ScopeBlendTime 동안 일정한 빠르기로, 조준기 소켓이 없는 무기는 어깨 너머 그대로)
-	const ATPSWeapon* Weapon = Player->GetWeapon();
-	FVector			  SightLocation;
+	FVector ScopeLocation;
 
-	const bool bUseSight = Player->IsScoped() && Weapon && Weapon->GetSightLocation(SightLocation);
+	const bool bUseScope = Player->IsScoped() && GetScopeLocation(ScopeLocation);
 
-	ScopeAlpha = FMath::FInterpConstantTo(ScopeAlpha, bUseSight ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ScopeBlendTime, KINDA_SMALL_NUMBER));
+	ScopeAlpha = FMath::FInterpConstantTo(ScopeAlpha, bUseScope ? 1.f : 0.f, DeltaSeconds, 1.f / FMath::Max(ScopeBlendTime, KINDA_SMALL_NUMBER));
 }
 
 /**
@@ -116,13 +116,15 @@ void UTPSPlayerCameraComponent::UpdateViewLimit()
 /**
  * 화면에 쓸 카메라 (캐릭터의 CalcCamera가 호출: 엔진의 카메라 관리자가 애니메이션이 끝난 뒤 부름)
  *	- 평소: 받은 값(FollowCamera) 그대로
- *	- 정조준: 위치만 총의 조준기 뒤로 옮김, 방향은 그대로 마우스 방향 -> 반동은 화면이 아니라 총이 튀는 것으로 보임
- *	- 여기서 옮기는 이유: 총의 위치는 애니메이션이 끝나야 정해짐, 카메라 컴포넌트는 그보다 먼저 갱신되어 총과 한 프레임 어긋남
+ *	- 정조준: 위치만 총의 조준기 뒤(비무장은 눈의 자리)로 옮김, 방향은 그대로 마우스 방향 -> 반동은 화면이 아니라 총이 튀는 것으로 보임
+ *	- 여기서 옮기는 이유: 총과 눈의 위치는 애니메이션이 끝나야 정해짐, 카메라 컴포넌트는 그보다 먼저 갱신되어 한 프레임 어긋남
  *	- 'PerspectiveNearClipPlane'	: 이보다 가까운 것은 그리지 않음 (엔진 기본값 10cm는 눈앞의 총이 잘려 속이 보임), 매 프레임 기본값에서 시작하므로 되돌릴 필요 없음
  */
 void UTPSPlayerCameraComponent::CalcView(float DeltaTime, FMinimalViewInfo& InOutView)
 {
 	const ATPSPlayerCharacter* Player = GetOwnerPlayer();
+
+	UpdateHeadBob(DeltaTime);
 
 	if (ScopeAlpha > 0.f)
 	{
@@ -135,6 +137,7 @@ void UTPSPlayerCameraComponent::CalcView(float DeltaTime, FMinimalViewInfo& InOu
 
 	if (!Player->IsLocallyControlled()) return;
 
+	UpdateShadowPose();
 	KeepAimPoint(DeltaTime, InOutView);
 	UpdateScopeEye(DeltaTime, InOutView);	// 겨누던 곳 계산에 들어가지 않게 그 뒤에
 	UpdateScopeBlur(InOutView);
@@ -147,16 +150,62 @@ void UTPSPlayerCameraComponent::CalcView(float DeltaTime, FMinimalViewInfo& InOu
  */
 void UTPSPlayerCameraComponent::GetCameraLocation(FVector& OutLocation) const
 {
-	const ATPSPlayerCharacter* Player = GetOwnerPlayer();
-	const ATPSWeapon*		   Weapon = Player->GetWeapon();
-	FVector					   SightLocation;
+	FVector ScopeLocation;
 
-	OutLocation = Player->GetFollowCamera()->GetComponentLocation();
+	OutLocation = GetOwnerPlayer()->GetFollowCamera()->GetComponentLocation();
 
-	if (ScopeAlpha > 0.f && Weapon && Weapon->GetSightLocation(SightLocation))
+	if (ScopeAlpha > 0.f && GetScopeLocation(ScopeLocation))
 	{
-		OutLocation = FMath::Lerp(OutLocation, SightLocation, static_cast<double>(FMath::SmoothStep(0.f, 1.f, ScopeAlpha)));
+		OutLocation = FMath::Lerp(OutLocation, ScopeLocation, static_cast<double>(FMath::SmoothStep(0.f, 1.f, ScopeAlpha)));
 	}
+}
+
+/**
+ * 정조준 시점의 위치
+ *	- 무장	: 총의 조준기 뒤
+ *	- 비무장	: 목 뼈에서 눈까지 (EyeOffset, 보는 방향과 함께 돎), 걸을 때의 흔들림은 UpdateHeadBob이 구한 만큼 뺌
+ */
+bool UTPSPlayerCameraComponent::GetScopeLocation(FVector& OutLocation) const
+{
+	const ATPSPlayerCharacter* Player = GetOwnerPlayer();
+
+	if (const ATPSWeapon* Weapon = Player->GetWeapon()) return Weapon->GetSightLocation(OutLocation);
+
+	OutLocation = Player->GetCharacterMovement()->GetActorFeetLocation()
+		+ Player->GetActorRotation().RotateVector(GetNeckOffset() - HeadBobCut)
+		+ Player->GetControlRotation().RotateVector(EyeOffset);
+
+	return true;
+}
+
+// 머리 뼈 대신 목 뼈(머리의 부모): 정조준 중에는 머리 뼈를 숨기는데, 엔진은 숨긴 뼈의 위치를 계산하지 않음
+FVector UTPSPlayerCameraComponent::GetNeckOffset() const
+{
+	const ATPSPlayerCharacter*    Player = GetOwnerPlayer();
+	const USkeletalMeshComponent* Mesh   = Player->GetMesh();
+
+	return Player->GetActorRotation().UnrotateVector(Mesh->GetSocketLocation(Mesh->GetParentBone(HeadBoneName)) - Player->GetCharacterMovement()->GetActorFeetLocation());
+}
+
+/**
+ * 비무장 정조준에서 걸을 때의 머리 흔들림 줄이기 (화면을 그리기 전마다)
+ *	- 걸으면 머리가 걸음마다 약 8cm 오르내려, 눈을 그대로 붙이면 멀미가 남
+ *	- 평소 자리(NeckRest)가 목을 천천히 따라감 -> 거기서 벗어난 만큼이 흔들림, 그중 HeadBobScale만큼만 남기고 뺌
+ *	- 'Tanh'	: 흔들림 같은 작은 움직임은 대부분 빼고, 앉기 같은 큰 움직임은 MaxBob까지만 뺌 -> 카메라가 몸을 늦게 따라가지 않음
+ *	- 정조준이 아니면 흔들림 0에서 다시 시작
+ */
+void UTPSPlayerCameraComponent::UpdateHeadBob(float DeltaTime)
+{
+	constexpr double RestFollowSpeed = 2.0;		// 평소 자리가 목을 따라가는 빠르기 (걸음보다 느리게)
+	constexpr double MaxBob			 = 10.0;	// 흔들림으로 보는 한계 (cm)
+
+	const FVector Neck = GetNeckOffset();
+
+	NeckRest = ScopeAlpha > 0.f ? FMath::Lerp(NeckRest, Neck, 1.0 - FMath::Exp(-RestFollowSpeed * DeltaTime)) : Neck;
+
+	const FVector Bob = Neck - NeckRest;
+
+	HeadBobCut = Bob.GetSafeNormal() * (MaxBob * FMath::Tanh(Bob.Size() / MaxBob) * (1.0 - HeadBobScale));
 }
 
 
@@ -306,7 +355,8 @@ void UTPSPlayerCameraComponent::UpdateScopeBlur(FMinimalViewInfo& InOutView) con
 
 	const float Strength = ScopeBlurStrength * ScopeAlpha;
 
-	if (Strength <= KINDA_SMALL_NUMBER) return;
+	// 비무장은 눈앞에 총이 없으므로 끔
+	if (Strength <= KINDA_SMALL_NUMBER || !GetOwnerPlayer()->IsArmed()) return;
 
 	FPostProcessSettings& Settings = InOutView.PostProcessSettings;
 
@@ -319,7 +369,9 @@ void UTPSPlayerCameraComponent::UpdateScopeBlur(FMinimalViewInfo& InOutView) con
 /**
  * 정조준 중 내 머리 숨기기 (본인 화면, Tick)
  *	- 카메라가 얼굴 앞에 있어 머리카락이 화면을 가림 -> 시점을 절반 넘게 옮겨 간 동안 머리 뼈를 숨김 (바뀔 때만 적용)
- *	- 'HideBoneByName'	: 이 뼈와 그 아래 뼈를 그리지 않음 (다른 화면은 각자의 메시라 그대로, 서버는 숨긴 뼈도 계속 계산하므로 피격 판정도 그대로)
+ *	- 'HideBoneByName'		: 이 뼈와 그 아래 뼈를 그리지 않음 (다른 화면은 각자의 메시라 그대로, 서버는 숨긴 뼈도 계속 계산하므로 피격 판정도 그대로)
+ *	- 숨긴 뼈는 그림자에서도 사라짐 -> 그동안 그림자용 메시가 머리까지 있는 그림자를 만듦
+ *	- 'SetCastHiddenShadow'	: 화면에 그리지 않는 메시도 그림자를 만들게 함
  */
 void UTPSPlayerCameraComponent::UpdateHeadVisibility()
 {
@@ -328,8 +380,43 @@ void UTPSPlayerCameraComponent::UpdateHeadVisibility()
 
 	if (Mesh->IsBoneHiddenByName(HeadBoneName) == bHide) return;
 
+	if (!ShadowMesh) CreateShadowMesh();
+
 	if (bHide) Mesh->HideBoneByName(HeadBoneName, PBO_None);
 	else	   Mesh->UnHideBoneByName(HeadBoneName);
+
+	ShadowMesh->SetCastHiddenShadow(bHide);
+}
+
+/**
+ * 그림자용 메시 만들기 (본인 화면에서 처음 정조준할 때 한 번)
+ *	- 내 몸과 같은 메시를 같은 자리에 붙이고 화면에는 그리지 않음
+ *	- 'UPoseableMeshComponent'	: 다른 메시의 자세를 복사해 쓰는 메시 (자세를 따라가기만 하는 Leader Pose는 뼈 숨김까지 따라가 머리가 같이 사라짐)
+ *	- 'AlwaysTickPoseAndRefreshBones'	: 숨긴 머리 뼈도 계속 계산하게 함 (클라이언트는 숨긴 뼈의 계산을 멈춰 복사할 머리 자세가 굳음)
+ */
+void UTPSPlayerCameraComponent::CreateShadowMesh()
+{
+	USkeletalMeshComponent* Mesh = GetOwnerPlayer()->GetMesh();
+
+	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+
+	ShadowMesh = NewObject<UPoseableMeshComponent>(GetOwner(), TEXT("ScopeShadowMesh"));
+
+	ShadowMesh->PrimaryComponentTick.bCanEverTick = false;	// 자세는 UpdateShadowPose가 복사
+	ShadowMesh->SetupAttachment(Mesh);
+	ShadowMesh->SetSkinnedAssetAndUpdate(Mesh->GetSkeletalMeshAsset());
+	ShadowMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	ShadowMesh->SetHiddenInGame(true);
+	ShadowMesh->RegisterComponent();
+}
+
+// 그림자용 메시에 내 몸의 자세 복사 (정조준 중, 애니메이션이 끝난 뒤라 이번 프레임의 자세)
+void UTPSPlayerCameraComponent::UpdateShadowPose()
+{
+	if (!ShadowMesh || !ShadowMesh->bCastHiddenShadow) return;
+
+	ShadowMesh->CopyPoseFromSkeletalComponent(GetOwnerPlayer()->GetMesh());
+	ShadowMesh->RefreshBoneTransforms(nullptr);
 }
 
 
