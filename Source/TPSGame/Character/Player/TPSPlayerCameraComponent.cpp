@@ -13,12 +13,12 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/CapsuleComponent.h"
-#include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Materials/MaterialInterface.h"
 
 UTPSPlayerCameraComponent::UTPSPlayerCameraComponent()
 {
@@ -132,7 +132,6 @@ void UTPSPlayerCameraComponent::CalcView(float DeltaTime, FMinimalViewInfo& InOu
 
 	if (!Player->IsLocallyControlled()) return;
 
-	UpdateShadowPose();
 	KeepAimPoint(DeltaTime, InOutView);
 	UpdateScopeEye(DeltaTime, InOutView);	// 겨누던 곳 계산에 들어가지 않게 그 뒤에
 	UpdateScopeBlur(InOutView);
@@ -173,7 +172,7 @@ bool UTPSPlayerCameraComponent::GetScopeLocation(FVector& OutLocation) const
 	return true;
 }
 
-// 머리 뼈 대신 목 뼈(머리의 부모): 정조준 중에는 머리 뼈를 숨기는데, 엔진은 숨긴 뼈의 위치를 계산하지 않음
+// 목 뼈(머리의 부모) 위치: 여기서 눈까지(EyeOffset)는 보는 방향으로 돌리므로, 애니메이션의 고갯짓이 화면에 섞이지 않음
 FVector UTPSPlayerCameraComponent::GetNeckOffset() const
 {
 	const ATPSPlayerCharacter*    Player = GetOwnerPlayer();
@@ -362,56 +361,20 @@ void UTPSPlayerCameraComponent::UpdateScopeBlur(FMinimalViewInfo& InOutView) con
 }
 
 /**
- * 정조준 중 내 머리 숨기기 (본인 화면, Tick)
- *	- 카메라가 얼굴 바로 앞(비무장은 머리 안)에 있어 얼굴과 머리카락이 화면을 가림 -> 시점을 절반 넘게 옮겨 간 동안 머리 뼈를 숨김 (바뀔 때만 적용)
- *	- 'HideBoneByName'		: 이 뼈와 그 아래 뼈를 그리지 않음 (다른 화면은 각자의 메시라 그대로, 서버는 숨긴 뼈도 계속 계산하므로 피격 판정도 그대로)
- *	- 숨긴 뼈는 그림자에서도 사라짐 -> 그동안 그림자용 메시가 머리까지 있는 그림자를 만듦
- *	- 'SetCastHiddenShadow'	: 화면에 그리지 않는 메시도 그림자를 만들게 함
+ * 정조준 중 내 얼굴과 앞머리 숨기기 (본인 화면, Tick)
+ *	- 카메라가 얼굴 바로 앞(비무장은 머리 안)에 있어 얼굴과 앞머리가 화면을 가림 -> 시점을 절반 넘게 옮겨 간 동안 숨김 (바뀔 때만 적용), 뒷머리는 시야를 가리지 않아 그대로 보임
+ *	- 그 부분의 머티리얼을 그림자만 만드는 머티리얼로 바꿈 -> 화면에서만 사라지고 그림자에는 머리가 그대로 있음 (다른 화면은 각자의 메시라 그대로)
+ *	- 'SetMaterialByName'	: 이 칸에만 다른 머티리얼을 씀, nullptr을 넣으면 메시의 원래 머티리얼로
  */
 void UTPSPlayerCameraComponent::UpdateHeadVisibility()
 {
-	USkeletalMeshComponent* Mesh  = GetOwnerPlayer()->GetMesh();
-	const bool				bHide = ScopeAlpha > 0.5f;
+	const bool bHide = ScopeAlpha > 0.5f;
 
-	if (Mesh->IsBoneHiddenByName(HeadBoneName) == bHide) return;
+	if (bHeadHidden == bHide) return;
 
-	if (!ShadowMesh) CreateShadowMesh();
+	bHeadHidden = bHide;
 
-	if (bHide) Mesh->HideBoneByName(HeadBoneName, PBO_None);
-	else	   Mesh->UnHideBoneByName(HeadBoneName);
-
-	ShadowMesh->SetCastHiddenShadow(bHide);
-}
-
-/**
- * 그림자용 메시 만들기 (본인 화면에서 처음 정조준할 때 한 번)
- *	- 내 몸과 같은 메시를 같은 자리에 붙이고 화면에는 그리지 않음
- *	- 'UPoseableMeshComponent'	: 다른 메시의 자세를 복사해 쓰는 메시 (자세를 따라가기만 하는 Leader Pose는 뼈 숨김까지 따라가 머리가 같이 사라짐)
- *	- 'AlwaysTickPoseAndRefreshBones'	: 숨긴 머리 뼈도 계속 계산하게 함 (클라이언트는 숨긴 뼈의 계산을 멈춰 복사할 머리 자세가 굳음)
- */
-void UTPSPlayerCameraComponent::CreateShadowMesh()
-{
-	USkeletalMeshComponent* Mesh = GetOwnerPlayer()->GetMesh();
-
-	Mesh->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
-
-	ShadowMesh = NewObject<UPoseableMeshComponent>(GetOwner(), TEXT("ScopeShadowMesh"));
-
-	ShadowMesh->PrimaryComponentTick.bCanEverTick = false;	// 자세는 UpdateShadowPose가 복사
-	ShadowMesh->SetupAttachment(Mesh);
-	ShadowMesh->SetSkinnedAssetAndUpdate(Mesh->GetSkeletalMeshAsset());
-	ShadowMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	ShadowMesh->SetHiddenInGame(true);
-	ShadowMesh->RegisterComponent();
-}
-
-// 그림자용 메시에 내 몸의 자세 복사 (정조준 중, 애니메이션이 끝난 뒤라 이번 프레임의 자세)
-void UTPSPlayerCameraComponent::UpdateShadowPose()
-{
-	if (!ShadowMesh || !ShadowMesh->bCastHiddenShadow) return;
-
-	ShadowMesh->CopyPoseFromSkeletalComponent(GetOwnerPlayer()->GetMesh());
-	ShadowMesh->RefreshBoneTransforms(nullptr);
+	for (const FName& SlotName : ScopeHiddenSlots) GetOwnerPlayer()->GetMesh()->SetMaterialByName(SlotName, bHide ? ScopeShadowMaterial.Get() : nullptr);
 }
 
 

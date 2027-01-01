@@ -7,7 +7,7 @@
 #include "TPSPlayerCameraComponent.generated.h"
 
 class  ATPSPlayerCharacter;
-class  UPoseableMeshComponent;
+class  UMaterialInterface;
 struct FMinimalViewInfo;
 
 /**
@@ -161,7 +161,13 @@ protected:
 	// 정조준에서 눈앞의 가늠자·총몸이 흐려지는 세기 (0 = 끔, 1 = 가로 2560 화면에서 가늠자가 약 10픽셀 번짐)
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeBlurStrength = 0.65f;
 
-	// 정조준 중 내 화면에서 숨길 뼈 (이 뼈와 그 아래 전부: 얼굴, 머리카락)
+	// 정조준 중 내 화면에서 숨길 부분 (그림자는 그대로)
+	//	- ScopeHiddenSlots		: 숨길 머티리얼 칸 이름 (캐릭터 메시의 Material Slots, 얼굴과 앞머리)
+	//	- ScopeShadowMaterial	: 그동안 그 칸에 넣을 머티리얼 (화면에는 그리지 않고 그림자만 만듦)
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope") TArray<FName>				  ScopeHiddenSlots = { TEXT("M_Asuka_Face"), TEXT("M_Asuka_Hair_Front") };
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope") TObjectPtr<UMaterialInterface> ScopeShadowMaterial;
+
+	// 머리 뼈 (비무장 정조준의 눈 자리를 재는 목 뼈를 찾는 데 씀: 머리의 부모)
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope") FName HeadBoneName = TEXT("CC_Base_Head");
 
 private:
@@ -172,17 +178,13 @@ private:
 	// 눈앞의 가늠자·총몸을 흐리게 함 (화면을 그리기 전마다)
 	void UpdateScopeBlur(FMinimalViewInfo& InOutView) const;
 
-	// 그림자용 메시 만들기 (처음 정조준할 때 한 번), 내 몸의 자세 복사 (정조준 중, 화면을 그리기 전마다)
-	void CreateShadowMesh();
-	void UpdateShadowPose();
-
 	//~ [상태]
 	// 총을 늦게 따라가는 눈의 자리 (발에서, 보는 방향 기준), 반동으로 총이 밀려와 있는 거리 (cm)
 	FVector ScopeEye  = FVector::ZeroVector;
 	double	ScopePush = 0.0;
 
-	// 그림자용 메시 (화면에는 그리지 않고 머리까지 있는 그림자만 만듦, 본인 화면에만 있음)
-	UPROPERTY(Transient) TObjectPtr<UPoseableMeshComponent> ShadowMesh;
+	// 지금 얼굴과 앞머리를 숨겼는지 (바뀔 때만 머티리얼을 바꾸기 위해)
+	bool bHeadHidden = false;
 
 
 	//~=====================================================================

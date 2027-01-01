@@ -298,7 +298,7 @@ void ATPSPlayerCharacter::Tick(float DeltaSeconds)
 	// 조준 카메라 (줌)
 	PlayerCameraComponent->UpdateADSCamera(DeltaSeconds);
 
-	// 정조준 중 내 머리 숨기기
+	// 정조준 중 내 얼굴과 앞머리 숨기기
 	PlayerCameraComponent->UpdateHeadVisibility();
 
 	// 슬라이딩 중 카메라 좌우 각도 제한
