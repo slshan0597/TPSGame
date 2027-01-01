@@ -38,7 +38,7 @@ public:
 	// 앉기 카메라 높이 갱신 (Tick: 부드럽게 이동, 앉기 시작·끝: DeltaSeconds 0으로 캡슐이 바뀐 만큼만 되돌림)
 	void UpdateCrouchCamera(float DeltaSeconds);
 
-	// 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick: 조준하면 스프링암 길이와 시야각을 줄임)
+	// 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick: 조준하면 스프링암 길이를 줄임)
 	void UpdateADSCamera(float DeltaSeconds);
 
 	// 슬라이딩 중 카메라 좌우 각도 제한 (본인 화면, Tick)
@@ -53,13 +53,11 @@ public:
 protected:
 	//~ [설정]
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultArmLength = 300.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSArmLength		= 150.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultFOV		= 90.f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSFOV			= 65.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSArmLength		= 165.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float DefaultFOV		= 90.f;	// 모든 상태에서 같음 (조준할 때 바뀌면 총과 물체의 크기가 달라져 거리를 가늠하기 어려움)
 	UPROPERTY(EditDefaultsOnly, Category = "Camera") float ADSInterpSpeed	= 12.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax = 80.f;	// 카메라(위)의 최대 각도
-	UPROPERTY(EditDefaultsOnly, Category = "Camera") float MaxViewYaw	  = 90.f;	// 슬라이딩 중 카메라 좌우 최대 각도 (미끄러지는 방향 기준)
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float CameraPitchMax	= 80.f;	// 카메라(위)의 최대 각도
+	UPROPERTY(EditDefaultsOnly, Category = "Camera") float MaxViewYaw		= 90.f;	// 슬라이딩 중 카메라 좌우 최대 각도 (미끄러지는 방향 기준)
 
 	// 앉기 카메라 (서 있을 때 높이에서 CrouchCameraDrop만큼 부드럽게 내려감, 캡슐이 줄어드는 양과 무관한 최종 높이 차이)
 	UPROPERTY(EditDefaultsOnly, Category = "Camera", meta = (ClampMin = "0")) float CrouchCameraDrop		= 40.f;
@@ -156,7 +154,7 @@ protected:
 	//	- PushReturnSpeed	: 밀려온 총이 돌아가는 빠르기 (작을수록 연사 중 밀린 채로 유지됨)
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeEyeFollowSpeed  = 30.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeEyeSideScale    = 0.1f;
-	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeRecoilPush	   = 10.f;
+	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopeRecoilPush	   = 6.5f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopePushAngle	   = 2.f;
 	UPROPERTY(EditDefaultsOnly, Category = "Camera|Scope", meta = (ClampMin = "0")) float ScopePushReturnSpeed = 4.f;
 

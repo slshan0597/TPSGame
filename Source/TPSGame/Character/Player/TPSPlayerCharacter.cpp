@@ -83,7 +83,7 @@ ATPSPlayerCharacter::ATPSPlayerCharacter(const FObjectInitializer& ObjectInitial
 	CameraBoom->SetupAttachment(RootComponent);						// 스프링암을 캐릭터의 루트 컴포넌트(캡슐)에 부착
 	CameraBoom->TargetArmLength			= PlayerCameraComponent->GetDefaultArmLength();
 	CameraBoom->bUsePawnControlRotation = true;						// 마우스 방향(컨트롤러 회전)을 따라 회전
-	CameraBoom->SocketOffset			= FVector(0.f, 60.f, 60.f);	// 스프링암 끝(카메라 위치, 오른쪽 어깨 너머 시점)
+	CameraBoom->SocketOffset			= FVector(0.f, 50.f, 60.f);	// 스프링암 끝(카메라 위치, 오른쪽 어깨 너머 시점)
 	CameraBoom->bEnableCameraLag		= true;						// 카메라 Follow 보간(캐릭터를 부드럽게 따라감)
 	CameraBoom->CameraLagSpeed			= 20.f;						// 보간 속도
 

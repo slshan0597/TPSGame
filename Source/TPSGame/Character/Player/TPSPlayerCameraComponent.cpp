@@ -56,26 +56,21 @@ void UTPSPlayerCameraComponent::UpdateCrouchCamera(float DeltaSeconds)
 
 /**
  * 조준 카메라 (본인 화면 + 서버의 원격 플레이어, Tick)
- *	- 조준하면 스프링암 길이와 시야각을 줄임 (줌), 부드럽게 보간, 비무장은 시야각을 줄이지 않음
+ *	- 조준하면 스프링암 길이를 줄여 가까이 감, 부드럽게 보간 (시야각은 바꾸지 않음)
  *	- 정조준이면 시점을 옮겨 갈 정도(ScopeAlpha)도 갱신, 실제로 옮기는 것은 CalcView
  *	- 서버도 계산하는 이유: 등 뒤가 벽이면 엔진이 카메라를 당기면서 옆·위로 벗어난 거리도 같은 비율로 줄임
  *	  -> 스프링암 길이가 다르면 조준선이 달라지므로, 사격 검증의 조준 시점이 쏜 사람 화면과 어긋남
  */
 void UTPSPlayerCameraComponent::UpdateADSCamera(float DeltaSeconds)
 {
-	const ATPSPlayerCharacter* Player		= GetOwnerPlayer();
-	USpringArmComponent*	   CameraBoom	= Player->GetCameraBoom();
-	UCameraComponent*		   FollowCamera = Player->GetFollowCamera();
+	const ATPSPlayerCharacter* Player	  = GetOwnerPlayer();
+	USpringArmComponent*	   CameraBoom = Player->GetCameraBoom();
 
 	const float TargetArm = Player->IsADS() ? ADSArmLength : DefaultArmLength;
-	const float TargetFOV = (Player->IsADS() && Player->IsArmed()) ? ADSFOV : DefaultFOV;
 
 	// 현재 스프링암 길이 보간
 	// 'FMath::FInterpTo(현재값, 목표값, 지난 시간, 속도)	: 보간 함수
 	CameraBoom->TargetArmLength = FMath::FInterpTo(CameraBoom->TargetArmLength, TargetArm, DeltaSeconds, ADSInterpSpeed);
-
-	// 시야각 보간
-	FollowCamera->SetFieldOfView(FMath::FInterpTo(FollowCamera->FieldOfView, TargetFOV, DeltaSeconds, ADSInterpSpeed));
 
 	// 정조준 시점 (ScopeBlendTime 동안 일정한 빠르기로, 조준기 소켓이 없는 무기는 어깨 너머 그대로)
 	FVector ScopeLocation;
@@ -306,7 +301,7 @@ void UTPSPlayerCameraComponent::UpdateScopeEye(float DeltaTime, FMinimalViewInfo
 {
 	const ATPSPlayerCharacter* Player = GetOwnerPlayer();
 
-	constexpr double MaxPush	 = 5.0;		// 앞뒤 한계 (cm)
+	constexpr double MaxPush	 = 4.0;		// 앞뒤 한계 (cm)
 	constexpr double MaxSide	 = 0.15;	// 좌우·위아래 한계 (cm)
 	constexpr double PushSpeed   = 20.0;	// 밀려오는 빠르기
 	constexpr double WanderSpeed = 1.5;		// 비켜나는 방향이 바뀌는 빠르기 (클수록 급함)
@@ -343,7 +338,7 @@ void UTPSPlayerCameraComponent::UpdateScopeEye(float DeltaTime, FMinimalViewInfo
 /**
  * 정조준에서 눈앞의 가늠자·총몸을 흐리게 함 (본인 화면, 화면을 그리기 전마다)
  *	- 엔진의 피사계 심도: 초점 거리에서 벗어난 만큼 흐려짐 -> 거리에 따라 저절로 정해져 모델·머티리얼은 그대로
- *	- 초점 1.2m: 가늠쇠(약 60cm)와 먼 곳이 똑같이 조금만 흐려지는 거리 (가늠자의 약 1/9)
+ *	- 초점 1.2m: 가늠쇠(약 56cm)와 먼 곳이 비슷하게 조금만 흐려지는 거리 (가늠자의 약 1/12)
  *	- 'DepthOfFieldFocalDistance'	: 초점 거리 (cm, 엔진 기본값 0 = 끔), 매 프레임 기본값에서 시작하므로 되돌릴 필요 없음
  *	- 'DepthOfFieldFstop'			: 조리개 (작을수록 많이 흐림), 흐림이 세기에 비례하도록 나눔
  *	- 엔진의 후처리 품질이 Low면 꺼지고, 낮을수록 최대 흐림이 작아짐
@@ -351,7 +346,7 @@ void UTPSPlayerCameraComponent::UpdateScopeEye(float DeltaTime, FMinimalViewInfo
 void UTPSPlayerCameraComponent::UpdateScopeBlur(FMinimalViewInfo& InOutView) const
 {
 	constexpr float FocalDistance = 120.f;	// 초점 거리 (cm)
-	constexpr float BaseFstop	  = 15.f;	// 세기 1의 조리개
+	constexpr float BaseFstop	  = 10.f;	// 세기 1의 조리개
 
 	const float Strength = ScopeBlurStrength * ScopeAlpha;
 

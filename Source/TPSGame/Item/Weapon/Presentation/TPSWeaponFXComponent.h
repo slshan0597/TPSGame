@@ -88,7 +88,7 @@ protected:
 	TSubclassOf<UCameraShakeBase> FireCameraShake;
 
 	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleHip = 1.f;
-	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleADS = 0.25f;
+	UPROPERTY(EditDefaultsOnly, Category = "FX|CameraShake", meta = (ClampMin = "0")) float FireCameraShakeScaleADS = 0.5f;
 
 private:
 	//~ [동작]

@@ -39,7 +39,9 @@ public:
 
 private:
 	//~ [동작]
+	// 무장: 벌어지는 십자 / 비무장: 가운데 점
 	void DrawCrosshair(float CenterX, float CenterY, bool bAiming, float DeviationAngle);
+	void DrawCenterDot(float CenterX, float CenterY);
 
 
 	//~=====================================================================

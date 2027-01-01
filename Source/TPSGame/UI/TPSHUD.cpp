@@ -75,10 +75,15 @@ void ATPSHUD::DrawHUD()
 	//							: 화면 좌표는 왼쪽 위가 (0,0), 아래로 갈 수록 Y가 증가
 	const ATPSWeapon* Weapon = Player->GetWeapon();
 
-	// 크로스헤어를 그리지 않을 때: 비무장, 무기를 넣고 꺼내는 중(쏠 수 없음), 정조준(총의 조준기로 겨눔), 프리룩(화면 가운데가 조준점이 아님)
-	if (Weapon && !Player->IsSwitchingWeapon() && !Player->IsScoped() && !Player->IsFreeLooking())
+	// 크로스헤어: 무장은 십자, 비무장은 점 (넣고 꺼낼 때는 손에 든 무기가 바뀌는 체크포인트에 전환)
+	//	- 그리지 않을 때: 프리룩(화면 가운데가 조준점이 아님), 정조준(무장은 총의 조준기로 겨눔, 비무장도 같게)
+	if (!Player->IsFreeLooking() && !Player->IsScoped())
 	{
-		DrawCrosshair(Canvas->ClipX * 0.5f, Canvas->ClipY * 0.5f, Player->IsADS(), Weapon->GetFireComponent()->GetRecoilDeviation());
+		const float CenterX = Canvas->ClipX * 0.5f;
+		const float CenterY = Canvas->ClipY * 0.5f;
+
+		if (Weapon) DrawCrosshair(CenterX, CenterY, Player->IsADS(), Weapon->GetFireComponent()->GetRecoilDeviation());
+		else		DrawCenterDot(CenterX, CenterY);
 	}
 
 	DrawHealth(Player, Font);
@@ -121,6 +126,14 @@ void ATPSHUD::DrawCrosshair(float CenterX, float CenterY, bool bAiming, float De
 	DrawLine(CenterX + Gap, CenterY, CenterX + Gap + Len, CenterY, Color, 2.f);	// 오른쪽
 	DrawLine(CenterX, CenterY - Gap - Len, CenterX, CenterY - Gap, Color, 2.f);	// 위
 	DrawLine(CenterX, CenterY + Gap, CenterX, CenterY + Gap + Len, Color, 2.f);	// 아래
+}
+
+// 비무장 크로스헤어 (화면 가운데 점)
+void ATPSHUD::DrawCenterDot(float CenterX, float CenterY)
+{
+	constexpr float DotSize = 4.f;	// 점의 크기 (픽셀)
+
+	DrawRect(FLinearColor::White, CenterX - DotSize * 0.5f, CenterY - DotSize * 0.5f, DotSize, DotSize);
 }
 
 
