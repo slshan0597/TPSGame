@@ -36,6 +36,9 @@ protected:
 	// 무장 비율 (마네킹 ABP의 값, 비무장 0, 무장 1 -> 리타게터의 오른손 위치 보정(총 잡는 자세용), 왼손 IK, 상체 조준 보정, 에디터 미리보기는 1)
 	UPROPERTY(BlueprintReadOnly, Category = "Retarget") float ArmedAlpha = 1.f;
 
+	// 땅에서 이동 중인 비율 (마네킹 ABP의 값 -> Leg IK 노드의 Soft Alpha, 걷고 달릴 때만 다리가 끝까지 펴지지 않게)
+	UPROPERTY(BlueprintReadOnly, Category = "Retarget") float MoveAlpha = 0.f;
+
 private:
 	//~ [상태]
 	UPROPERTY(Transient) TObjectPtr<ATPSCharacterBase> Character;

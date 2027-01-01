@@ -190,6 +190,9 @@ public:
 	// 무장 비율 (오른손 위치 보정, 왼손 IK, 상체 조준 보정을 켜고 끄는 데 씀)
 	float GetArmedAlpha() const { return ArmedAlpha; }
 
+	// 땅에서 이동 중인 비율 (걷고 달릴 때만 다리가 끝까지 펴지지 않게 하는 데 씀)
+	float GetMoveAlpha() const { return MoveAlpha; }
+
 protected:
 	//~ [상태] ABP가 읽는 값
 	// 조준(ADS) 단계 (비조준(Hipfire)이 아닐 때 1, 정조준(Scope)도 ADS 자세 공용)

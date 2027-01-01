@@ -36,6 +36,9 @@ void UTPSCharacterRetargetAnimInstance::NativeUpdateAnimation(float DeltaSeconds
 	// 무장 비율 (숨은 마네킹이 없으면 무기가 있는지로 바로 정함)
 	if (Character) ArmedAlpha = Source ? Source->GetArmedAlpha() : (Weapon ? 1.f : 0.f);
 
+	// 땅에서 이동 중인 비율 (숨은 마네킹이 없으면 0)
+	MoveAlpha = Source ? Source->GetMoveAlpha() : 0.f;
+
 	UpdateSpineAim(DeltaSeconds, Weapon);
 	UpdateLeftHandIK(Weapon);
 	UpdateLedgeHandIK(Weapon);
