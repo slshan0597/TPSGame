@@ -592,7 +592,8 @@ void UTPSCharacterAnimInstance::UpdateAim(float DeltaSeconds)
 	const FVector LocalDirection = Character->GetActorTransform().InverseTransformVectorNoScale((SmoothedAimPoint - ChestLocation).GetSafeNormal());
 	const float	  RawPitch		 = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(LocalDirection.Z, -1.f, 1.f)));
 
-	AimPitch = (RawPitch - FMath::Clamp(RawPitch, -SpinePitchLimit, SpinePitchLimit) * SpinePitchShare) * AimPitchAlpha;
+	SpinePitch = FMath::Clamp(RawPitch, -SpinePitchLimit, SpinePitchLimit) * SpinePitchShare;
+	AimPitch   = (RawPitch - SpinePitch) * AimPitchAlpha;
 }
 
 bool UTPSCharacterAnimInstance::GetSmoothedAimPoint(FVector& OutAimPoint) const

@@ -54,6 +54,8 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") FVector SpineBodyRight		  = FVector::RightVector;	// 몸의 오른쪽 축 (컴포넌트 공간)
 	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") float	 SpineAlpha			  = 0.f;					// 켜기/끄기 가중치 (사격 가능 여부를 SpineBlendTime 동안 0-1로, 노드의 Alpha)
 	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") bool	 bSpineHold			  = false;					// 마지막 보정 각도를 유지한 채 끔 (무기를 넣을 때)
+	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") float	 SpineFollowPitch	  = 0.f;					// 총과 상관없이 따라갈 위아래 각도 (도)
+	UPROPERTY(BlueprintReadOnly, Category = "Spine Aim") float	 SpineAimWeight		  = 1.f;					// 겨누는 비율 (재장전 중 0 = 위아래 각도만 따라감)
 
 	//~ [설정]
 	// 조절 값 (뼈 이름·각도·거리는 TPS Spine Aim 노드 디테일에서)
@@ -65,6 +67,7 @@ private:
 
 	//~ [상태]
 	float SpineBlend = 0.f;	// 켜기/끄기 진행 비율 (SpineBlendTime 동안 일정하게 0-1, SpineAlpha는 이 값을 부드럽게 바꾼 것)
+	float AimBlend   = 1.f;	// 겨누기 진행 비율 (같은 방식, SpineAimWeight)
 
 
 	//~=====================================================================

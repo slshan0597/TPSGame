@@ -49,6 +49,9 @@ void FAnimNode_TPSCharacterSpine::EvaluateSkeletalControl_AnyThread(FComponentSp
 	const FVector TwistAxis  = FVector::CrossProduct(BodyRight.GetSafeNormal(), MuzzleDir).GetSafeNormal();
 	const double  MaxRadians = FMath::DegreesToRadians(MaxAngle);
 
+	// 겨누지 않을 때의 회전: 몸의 오른쪽 축으로 위아래만 (위를 보면 뒤로 젖힘)
+	const FQuat FollowRotation(BodyRight.GetSafeNormal(), -FMath::DegreesToRadians(FollowPitch));
+
 	// 2. 반복 (Accumulated: 직전 계산에서 허리가 돈 만큼 가슴·총이 옮겨 간 변환)
 	constexpr int32 SolveCount  = 3;
 	FTransform		Accumulated = FTransform::Identity;
@@ -80,8 +83,9 @@ void FAnimNode_TPSCharacterSpine::EvaluateSkeletalControl_AnyThread(FComponentSp
 			Desired = FQuat::FindBetweenNormals(MuzzleDir, TargetDir);
 		}
 
-		// 5. 안전 한도
+		// 5. 안전 한도, 겨누는 비율 (재장전 중에는 총이 기울어 있어 총에 맞추면 허리가 비틀림 -> 위아래 각도만)
 		if (Desired.GetAngle() > MaxRadians) Desired = FQuat(Desired.GetRotationAxis(), MaxRadians);
+		if (AimWeight < 1.f)				 Desired = FQuat::Slerp(FollowRotation, Desired, AimWeight);
 
 		if (bHold) Desired		= LastRotation;
 		else	   LastRotation = Desired;

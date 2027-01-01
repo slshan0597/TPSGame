@@ -26,6 +26,8 @@ struct TPSGAME_API FAnimNode_TPSCharacterSpine : public FAnimNode_SkeletalContro
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) FVector MuzzleDirectionInHand = FVector::ForwardVector;	// 총구 방향 (오른손 뼈 기준)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) FVector BodyRight			  = FVector::RightVector;	// 몸의 오른쪽 축 (컴포넌트 공간)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) bool	bHold				  = false;					// 새로 계산하지 않고 마지막 보정 각도를 유지
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) float	FollowPitch			  = 0.f;					// 총과 상관없이 따라갈 위아래 각도 (도, 위가 +)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Input", meta = (PinShownByDefault)) float	AimWeight			  = 1.f;					// 겨누는 비율 (1 = 총 방향을 조준점에 맞춤, 0 = FollowPitch만큼만 기울임)
 
 	// 설정 (뼈대마다 다름, 노드 디테일에서 지정)
 	UPROPERTY(EditAnywhere, Category = "Settings") FBoneReference		  HandBone;			// 총이 붙은 오른손 뼈

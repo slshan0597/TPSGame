@@ -334,6 +334,9 @@ public:
 	// 부드럽게 따라가는 조준점 (월드, AO와 리타겟 ABP 상체 보정이 같이 씀, 무기가 없으면 false)
 	bool GetSmoothedAimPoint(FVector& OutAimPoint) const;
 
+	// 위아래 각도 중 허리가 맡는 몫 (도, 위가 +, 재장전 중 리타겟 ABP의 상체 보정이 따라감)
+	float GetSpinePitch() const { return SpinePitch; }
+
 protected:
 	//~ [상태] ABP가 읽는 값
 	// AO 상하 입력
@@ -370,6 +373,7 @@ private:
 	float	 AimPitchAlpha		   = 0.f;					// AO 상하 가중치 (상체가 조준을 따르는 상태면 1, 켜고 끌 때만 서서히)
 	bool	 bUseUnarmedAimOffset  = false;					// 비조준 AO로 비무장 세트의 것을 쓰는지 (넣기 시작 ~ 상체 조준 보정이 각도를 다 돌려받을 때까지)
 	float	 SpinePitchShare	   = 1.f;					// 상하 각도 중 SpinePitchLimit까지를 상체 조준 보정에 맡기는 비율 (무장 1, 비무장·넣기·꺼내기 0 = 전부 AO가 맡음)
+	float	 SpinePitch			   = 0.f;					// 그 비율로 허리가 맡은 각도 (도, 위가 +)
 	bool	 bHasSmoothedAim	   = false;					// 무기가 있고 부드러운 조준이 계산됨
 	float	 BodyTurnRemaining	   = 0.f;					// 조준이 몸 방향을 그대로 따르는 남은 시간 (몸 방향이 고정된 동작 중에는 계속 가득, 끝난 뒤 줄어듦)
 

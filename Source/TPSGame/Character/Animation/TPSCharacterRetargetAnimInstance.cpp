@@ -69,11 +69,20 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 		return;
 	}
 
-	// 1. 켜기/끄기 가중치 (총을 겨누는 자세가 바뀌어도 자세 전환 동안 서서히, 비무장이면 겨눌 총이 없으므로 0으로)
+	// 1. 켜기/끄기 가중치 (상체가 위아래를 따라가는 상태가 바뀌어도 자세 전환 동안 서서히, 비무장이거나 넣고 꺼내는 중이면 0으로)
 	//	- 천천히 시작해 천천히 끝남 (일정한 빠르기로 켜면 꺼낸 직후 총이 덜 올라온 만큼 허리가 갑자기 젖혀졌다 멈춤)
-	const float TargetAlpha = (ArmedAlpha >= 1.f && Character->CanAimWeapon()) ? 1.f : 0.f;
+	const float TargetAlpha  = (ArmedAlpha >= 1.f && !Character->IsSwitchingWeapon() && Character->CanAimUpperBody()) ? 1.f : 0.f;
+	const float TargetWeight = Character->CanAimWeapon() ? 1.f : 0.f;
+	const float BlendSpeed   = 1.f / FMath::Max(SpineBlendTime, KINDA_SMALL_NUMBER);
 
-	SpineBlend = FMath::FInterpConstantTo(SpineBlend, TargetAlpha, DeltaSeconds, 1.f / FMath::Max(SpineBlendTime, KINDA_SMALL_NUMBER));
+	// 겨누는 비율: 재장전 중에는 0 (위아래 각도만 따라감), 손이 총으로 돌아올 때 다시 1
+	//	- 꺼져 있었으면 바로 맞추고, 꺼지는 동안에는 그대로 둠 (달리기·착지·꺼내기에서 켜고 꺼지는 움직임이 달라지지 않게)
+	if		(SpineBlend <= 0.f)	AimBlend = TargetWeight;
+	else if (TargetAlpha > 0.f) AimBlend = FMath::FInterpConstantTo(AimBlend, TargetWeight, DeltaSeconds, BlendSpeed);
+
+	SpineAimWeight = FMath::SmoothStep(0.f, 1.f, AimBlend);
+
+	SpineBlend = FMath::FInterpConstantTo(SpineBlend, TargetAlpha, DeltaSeconds, BlendSpeed);
 	SpineAlpha = FMath::SmoothStep(0.f, 1.f, SpineBlend);
 	bSpineHold = TargetAlpha <= 0.f && (bSpineHold || Character->GetActionState() == ETPSActionState::Stowing);
 
@@ -97,6 +106,7 @@ void UTPSCharacterRetargetAnimInstance::UpdateSpineAim(float DeltaSeconds, const
 	SpineMuzzleLocation  = HandTM.InverseTransformPosition(Weapon->GetMuzzleLocation());
 	SpineMuzzleDirection = HandTM.InverseTransformVectorNoScale(Weapon->GetMuzzleDirection()).GetSafeNormal();
 	SpineBodyRight		 = CompTM.InverseTransformVectorNoScale(Character->GetActorRightVector()).GetSafeNormal();
+	SpineFollowPitch	 = Source ? Source->GetSpinePitch() : 0.f;
 }
 
 

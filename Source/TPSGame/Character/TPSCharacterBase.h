@@ -112,8 +112,8 @@ public:
 	// 총을 조준점에 겨누는 자세인지 (사격할 수 있을 때 + 재장전 끝에 손이 총으로 돌아오는 동안 -> 돌아오는 동작과 상체 보정이 하나로 이어짐)
 	bool CanAimWeapon() const;
 
-	// 상체가 카메라의 위아래를 따라가는지 (무장이면 총을 겨누는 자세일 때, 비무장이거나 무기를 넣고 꺼내는 중이면 사격이 막히지 않은 이동 상태일 때 -> 달리기·공중 등에서는 정면)
-	bool CanAimUpperBody() const { return (IsArmed() && !IsSwitchingWeapon()) ? CanAimWeapon() : GetCurrentRules().bCanFire; }
+	// 상체가 카메라의 위아래를 따라가는지 (무장이면 사격할 수 있을 때, 비무장이거나 상체 동작 중(재장전·넣기·꺼내기)이면 사격이 막히지 않은 이동 상태일 때 -> 달리기·공중 등에서는 정면)
+	bool CanAimUpperBody() const { return (IsArmed() && GetActionState() == ETPSActionState::None) ? CanFireNow() : GetCurrentRules().bCanFire; }
 
 protected:
 	//~ [동작]
