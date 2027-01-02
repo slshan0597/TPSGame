@@ -233,7 +233,7 @@ bool ATPSCharacterBase::IsArmed() const
 
 bool ATPSCharacterBase::CanSwitchWeaponNow() const
 {
-	return !IsDead() && GetCurrentRules().bCanStartAction;
+	return !IsDead() && !IsSwitchingWeapon() && GetCurrentRules().bCanStartAction;
 }
 
 
@@ -312,7 +312,7 @@ void ATPSCharacterBase::InterruptAction()
 
 /**
  * 끊긴 상체 동작 재개 (서버 전용, 착지 등)
- *	- 무기 전환	: 취소된 넣기·꺼내기를 처음부터, 빈손인 동안 꺼내기를 눌렀으면 이제 꺼냄
+ *	- 무기 전환	: 끊긴 넣기·꺼내기가 남아 있으면 이어서 시작
  *	- 재장전	: 끊긴 재장전이 있으면 총 상태에 맞는 단계부터 재개 (재장전 컴포넌트의 StartReload가 동작 시작 가능 여부를 다시 확인, 사망이면 무시)
  *	- 무기를 넣어 그만둔 재장전은 여기서 재개하지 않음 (다시 꺼내면 총 상태에 맞는 단계부터 새로 시작)
  */

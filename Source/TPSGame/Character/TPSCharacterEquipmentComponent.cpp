@@ -82,22 +82,18 @@ void UTPSCharacterEquipmentComponent::DestroyWeapons()
 
 /**
  * 꺼내기·넣기 요청 (서버에서 호출하면 바로 실행됨)
- *	- 넣기·꺼내기 중과 끝난 뒤 SwitchInterval 동안은 무시 (연타해도 비무장·무장 자세가 한 번씩 끝까지 보이게)
- *	- 지금 시작할 수 없을 때: 빈손으로 공중·파쿠르 중이면 요청함 (서버가 기억했다가 착지하면 꺼냄), 그 외(무기를 들고 있음, 슬라이딩)는 무시
+ *	- 다른 행위 중(넣기·꺼내기, 공중·파쿠르·슬라이딩)에 누른 키는 무시하고 기억하지 않음 (CanSwitchWeaponNow)
+ *	- 끝난 뒤 SwitchInterval 동안도 무시 (연타해도 비무장·무장 자세가 한 번씩 끝까지 보이게)
  *	- 넣을 때: 방아쇠를 먼저 놓음 (서버가 넣기를 시작하기 전까지 더 쏘지 않게)
  */
 void UTPSCharacterEquipmentComponent::RequestToggleWeapon()
 {
 	const ATPSCharacterBase* OwnerCharacter = GetOwnerCharacter();
 
-	if (!OwnerCharacter || OwnerCharacter->IsDead() || SwitchState != ETPSActionState::None) return;
+	if (!OwnerCharacter || !OwnerCharacter->CanSwitchWeaponNow()) return;
 
 	// 방금 끝난 동작의 자세가 보일 때까지
 	if (GetWorld()->GetTimeSeconds() - SwitchEndTime < SwitchInterval) return;
-
-	const bool bCanWait = !CurrentWeapon && !OwnerCharacter->GetCharacterMovement()->IsMovingOnGround();
-
-	if (!OwnerCharacter->CanSwitchWeaponNow() && !bCanWait) return;
 
 	// 쏜 발 수는 남겨 둠 (사격 자세가 끝나며 사격 종료 보이스·총구 연기에 쓰임, 총이 손을 떠날 때 UpdateWeaponPlacement가 지움)
 	if (CurrentWeapon)
@@ -111,14 +107,14 @@ void UTPSCharacterEquipmentComponent::RequestToggleWeapon()
 
 /**
  * 꺼내기·넣기 전환 (서버): 원하는 무기만 바꾸고, 진행은 StartNextSwitch
- *	- 원하는 무기가 있으면 비무장으로, 비무장이면 첫 번째 칸의 무기로 (칸을 골라 꺼내는 것은 무기 교체 단계에서)
- *	- 넣기·꺼내기 중이면 무시 (요청한 쪽이 아직 모르고 보냈을 수 있음)
+ *	- 들고 있으면 비무장으로, 비무장이면 첫 번째 칸의 무기로 (칸을 골라 꺼내는 것은 무기 교체 단계에서)
+ *	- 넣기·꺼내기 중이거나 끊긴 전환이 남아 있으면(손에 든 무기와 원하는 무기가 다름) 무시 (요청한 쪽이 아직 모르고 보냈을 수 있음)
  */
 void UTPSCharacterEquipmentComponent::ServerToggleWeapon_Implementation()
 {
-	if (WeaponSlots.IsEmpty() || SwitchState != ETPSActionState::None) return;
+	if (WeaponSlots.IsEmpty() || SwitchState != ETPSActionState::None || CurrentWeapon != TargetWeapon) return;
 
-	TargetWeapon = TargetWeapon ? nullptr : WeaponSlots[0].Get();
+	TargetWeapon = CurrentWeapon ? nullptr : WeaponSlots[0].Get();
 
 	StartNextSwitch();
 }

@@ -60,13 +60,13 @@ private:
 
 public:
 	//~ [동작]
-	// 꺼내기·넣기 요청 (조작 주체가 호출, 들고 있으면 넣고 비무장이면 꺼냄, 넣기·꺼내기가 끝나고 SwitchInterval이 지날 때까지는 무시)
+	// 꺼내기·넣기 요청 (조작 주체가 호출, 들고 있으면 넣고 비무장이면 꺼냄, 다른 행위 중이거나 끝난 뒤 SwitchInterval 동안은 무시하고 기억하지 않음)
 	void RequestToggleWeapon();
 
 	/**
 	 * 끊기·이어 가기 (서버, 캐릭터의 InterruptAction·ResumeAction이 호출)
 	 *	- InterruptSwitch	: 하던 넣기·꺼내기를 멈춤 (공중·파쿠르·사망, 체크포인트 전이면 취소, 뒤면 완료)
-	 *	- ResumeSwitch		: 취소된 넣기·꺼내기나 빈손으로 공중에서 요청한 꺼내기를 처음부터 시작 (착지 등)
+	 *	- ResumeSwitch		: 끊긴 넣기·꺼내기가 남아 있으면 이어서 시작 (착지 등)
 	 */
 	void InterruptSwitch();
 	void ResumeSwitch();
